@@ -813,6 +813,8 @@ function fixBfArt() {
   document.querySelectorAll('.bf.hasart').forEach(el => {
     const m = /url\('([^']+)'\)/.exec(el.getAttribute('style') || ''); if (!m) return;
     const u = m[1], k = ART_ORI[u];
+    // until the image's size is known, crop it as the usual landscape battlefield so the raw card never shows
+    if (!k && k !== false) cropArt(el, { w: 1038, h: 744 }, el.clientWidth, el.clientHeight, ART_KEEP.land, true);
     if (k === undefined) { ART_ORI[u] = null; const im = new Image(); im.onload = () => { ART_ORI[u] = { w: im.naturalWidth, h: im.naturalHeight, port: im.naturalHeight > im.naturalWidth }; fixBfArt(); }; im.onerror = () => { ART_ORI[u] = false; }; im.src = u; return; }
     if (!k) return;
     if (k.port) {
@@ -825,13 +827,16 @@ function fixBfArt() {
 }
 // cover-fit the kept part of the image into a w by h box
 /* Scale the kept part of the art to the tile. Landscape battlefields fit the kept part's full width, so the card's
-   name and rules text are never cut at the sides, and line its bottom up with the tile's bottom; the art above fills
-   the rest. When the tile is too tall for that, fall back to covering it. */
+   name and rules text are never cut at the sides, and line its bottom up with the tile's bottom. When the tile is too
+   tall for that even with the card's footer, fall back to covering it. */
 function artFit(k, w, h, keep, wide) {
   const [x0, y0, x1, y1] = keep, rw = (x1 - x0) * k.w, rh = (y1 - y0) * k.h;
   if (wide) {
     const s = w / rw, H = k.h * s;
-    if (H >= h) { const Y = Math.min(0, Math.max(h - H, h - y1 * k.h * s)); return { W: k.w * s, H, X: -x0 * k.w * s, Y }; }
+    // never show above the kept part (on battlefields that is the upside-down copy of the text meant for the opponent);
+    // a tile taller than the kept part shows the card's footer below it instead
+    const Y = Math.min(-y0 * k.h * s, h - y1 * k.h * s);
+    if (Y + H >= h - 0.5) return { W: k.w * s, H, X: -x0 * k.w * s, Y };
   }
   const s = Math.max(w / rw, h / rh);
   return { W: k.w * s, H: k.h * s, X: -x0 * k.w * s - (rw * s - w) / 2, Y: -y0 * k.h * s - (rh * s - h) / 2 };
