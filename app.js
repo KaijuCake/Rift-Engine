@@ -1126,6 +1126,7 @@ function showPlay(p, n) {
   el.addEventListener('click', () => { el.remove(); openPlays(); });
   document.body.appendChild(el);
   const ms = RM() ? 2600 : 2400;
+  if (!RM()) { const rr = el.getBoundingClientRect(); pSigil(mid(rr), domCol(c), Math.min(170, rr.width * .75), { ms: 1300, delay: 60 }); pSparks(mid(rr), domCol(c), 18, { speed: 7, g: 0, delay: 120 }); }
   if (!RM()) el.animate([{ opacity: 0, transform: 'translate(-50%,-46%) scale(.86)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.12 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.85 }, { opacity: 0, transform: 'translate(-50%,-52%) scale(.97)' }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
   setTimeout(() => el.remove(), ms + 50);
 }
@@ -1196,7 +1197,8 @@ function playVfx(list, before) {
   for (const e of list) if (e.k === 'elder') { try { elderIntro(e, before); } catch (er) { console.warn(er); } }
   const busy = S.elderHide ? S.elderHide.until - Date.now() : 0; let k = 0;
   for (const e of list) if (e.k === 'burn') { try { burnFx(e, before, busy + 200 + k++ * 170); } catch (er) { console.warn(er); } }
-  for (const e of list) if (e.k === 'showoff' && !e.hand && S.anim !== false && !RM()) { const el = document.querySelector(`#board [data-u="${e.uid}"]`) || document.querySelector(`[data-u="${e.uid}"]`); if (el) el.animate([{ boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }, { boxShadow: '0 0 0 4px rgba(255,215,110,.95), 0 0 30px rgba(255,215,110,.8)', transform: 'scale(1.08)', offset: .35 }, { boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }], { duration: 1100, easing: 'ease-out' }); }
+  for (const e of list) if (e.k === 'showoff' && !RM()) { const pile = e.hand && document.querySelector(`[data-pile="hand${e.by}"]`); if (pile) { const r = pile.getBoundingClientRect(); pSigil(mid(r), '#ffd76a', 40, { ms: 800 }); pMotes(r, '#ffd76a', 10, -1); } }
+  for (const e of list) if (e.k === 'showoff' && !e.hand && S.anim !== false && !RM()) { const sr = document.querySelector(`[data-u="${e.uid}"]`); if (sr) { const r = sr.getBoundingClientRect(); pColumn(r, '#ffd76a', { n: 16, h: 1.4 }); pSparks(mid(r), '#ffd76a', 14, { speed: 5, g: 0 }); } const el = document.querySelector(`#board [data-u="${e.uid}"]`) || document.querySelector(`[data-u="${e.uid}"]`); if (el) el.animate([{ boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }, { boxShadow: '0 0 0 4px rgba(255,215,110,.95), 0 0 30px rgba(255,215,110,.8)', transform: 'scale(1.08)', offset: .35 }, { boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }], { duration: 1100, easing: 'ease-out' }); }
 }
 function runAnim(before, skip) {
   const G = S.G, me = S.me;
@@ -1215,23 +1217,23 @@ function runAnim(before, skip) {
         // long moves lift off the table and land; short shuffles (a neighbour leaving) just slide
         el.animate(far ? [{ translate: `${dx}px ${dy}px`, scale: `${s}`, zIndex: 5 }, { translate: `${dx * 0.45}px ${dy * 0.45 - 18}px`, scale: `${(s + 1) / 2 * 1.08}`, filter: 'drop-shadow(0 14px 14px rgba(0,0,0,.45))', zIndex: 5, offset: 0.5 }, { translate: '0 0', scale: '1', zIndex: 5 }]
           : [{ translate: `${dx}px ${dy}px`, scale: `${s}` }, { translate: '0 0', scale: '1' }], { duration: far ? 520 : 360, easing: EASE });
-        if (played || (far && (zn === 'bf' || zn === 'base') && (b.zn === 'bf' || b.zn === 'base'))) { const rr = r; setTimeout(() => { if (!RM()) { ring(rr, played ? 'var(--acc)' : 'rgba(255,255,255,.75)', played ? 1.25 : 1); if (el.isConnected) el.animate([{ scale: '1' }, { scale: '1.05' }, { scale: '1' }], { duration: 220, easing: 'ease-out' }); } }, far ? 470 : 330); }
+        if (played || (far && (zn === 'bf' || zn === 'base') && (b.zn === 'bf' || b.zn === 'base'))) { const rr = r, cc = G.O[u] && card(G.O[u].c), big = played && cc && cc.e >= 6; setTimeout(() => { if (!RM()) { if (played) { pImpact(el.isConnected ? el.getBoundingClientRect() : rr, domCol(cc), big ? 1.5 : 1); if (big) pShake(5); } else pImpact(el.isConnected ? el.getBoundingClientRect() : rr, '#dfeeea', .55); if (el.isConnected) el.animate([{ scale: '1' }, { scale: big ? '1.1' : '1.05' }, { scale: '1' }], { duration: 240, easing: 'ease-out' }); } }, far ? 470 : 330); }
       }
-      if (b.back && !isBack) { count++; el.animate([{ transform: 'perspective(600px) rotateY(90deg)' }, { transform: 'perspective(600px) rotateY(0)' }], { duration: 420, easing: EASE, delay: 120, fill: 'backwards' }); }
+      if (b.back && !isBack) { count++; const cc = G.O[u] && card(G.O[u].c); setTimeout(() => { if (el.isConnected) pSparks(mid(el.getBoundingClientRect()), domCol(cc), 12, { speed: 5, g: 0 }); }, 330); el.animate([{ transform: 'perspective(600px) rotateY(90deg)' }, { transform: 'perspective(600px) rotateY(0)' }], { duration: 420, easing: EASE, delay: 120, fill: 'backwards' }); }
       const ex = el.classList.contains('exh');
       if (b.exh !== ex) el.animate([{ transform: b.exh ? 'rotate(8deg) scale(.95)' : 'none' }, { transform: ex ? 'rotate(8deg) scale(.95)' : 'none' }], { duration: 320, easing: EASE });
       const d = +(el.dataset.dmg || 0);
       if (b.mt !== undefined && b.mt !== '' && el.dataset.m !== '' && b.zn === el.dataset.zn && (b.zn === 'base' || b.zn === 'bf')) {
         const dm = +el.dataset.m - +b.mt;
-        if (dm) { const mt = el.querySelector('.mt'); if (mt) mt.animate([{ scale: '1' }, { scale: '1.7', filter: `drop-shadow(0 0 8px ${dm > 0 ? '#5fd38a' : '#b07cff'})` }, { scale: '1' }], { duration: 520, easing: EASE }); burst(r, dm > 0 ? '#5fd38a' : '#b07cff', (dm > 0 ? '+' : '−') + Math.abs(dm) + ' might'); }
+        if (dm) { const mt = el.querySelector('.mt'); if (mt) mt.animate([{ scale: '1' }, { scale: '1.7', filter: `drop-shadow(0 0 8px ${dm > 0 ? '#5fd38a' : '#b07cff'})` }, { scale: '1' }], { duration: 520, easing: EASE }); burst(r, dm > 0 ? '#5fd38a' : '#b07cff', (dm > 0 ? '+' : '−') + Math.abs(dm) + ' might'); pMotes(r, dm > 0 ? '#5fd38a' : '#b07cff', 12, dm > 0 ? -1 : 1, { ch: dm > 0 ? '▲' : '▼' }); }
       }
       const eqn = +(el.dataset.eqn || 0);
-      if (eqn > b.eqn) { el.animate([{ filter: 'none' }, { filter: 'brightness(1.5) drop-shadow(0 0 14px #e8c35a)' }, { filter: 'none' }], { duration: 600, easing: 'ease-out' }); ring(r, '#e8c35a', 1.1); burst(r, '#e8c35a', 'Equipped'); }
+      if (eqn > b.eqn) { el.animate([{ filter: 'none' }, { filter: 'brightness(1.5) drop-shadow(0 0 14px #e8c35a)' }, { filter: 'none' }], { duration: 600, easing: 'ease-out' }); ring(r, '#e8c35a', 1.1); burst(r, '#e8c35a', 'Equipped'); pSparks(mid(r), '#ffd76a', 16, { speed: 6, g: .05, white: .4 }); pMotes(r, '#ffd76a', 8, -1, { ch: '✦' }); }
       const fx = el.dataset.fx || '';
-      if (fx.includes('s') && !b.fx.includes('s')) { el.animate([{ rotate: '0deg' }, { rotate: '-3deg' }, { rotate: '3deg' }, { rotate: '0deg' }], { duration: 360 }); burst(r, '#8fb7ff', 'Stunned'); }
-      if (fx.includes('b') && !b.fx.includes('b')) { ring(r, '#5fd38a', 1); burst(r, '#5fd38a', 'Buff'); }
-      if (fx.includes('e') && !b.fx.includes('e')) { ring(r, '#e8c35a', 1.2); burst(r, '#e8c35a', 'Empowered'); }
-      if (d > b.dmg) { count++; el.animate([{ rotate: '0deg', filter: 'none' }, { rotate: '-5deg', filter: 'brightness(1.6) drop-shadow(0 0 12px #e0483e)' }, { rotate: '4deg' }, { rotate: '-2deg' }, { rotate: '0deg', filter: 'none' }], { duration: 480, easing: 'ease-out' }); burst(r, 'var(--warn)', '-' + (d - b.dmg)); }
+      if (fx.includes('s') && !b.fx.includes('s')) { el.animate([{ rotate: '0deg' }, { rotate: '-3deg' }, { rotate: '3deg' }, { rotate: '0deg' }], { duration: 360 }); burst(r, '#8fb7ff', 'Stunned'); pStun(r); }
+      if (fx.includes('b') && !b.fx.includes('b')) { ring(r, '#5fd38a', 1); burst(r, '#5fd38a', 'Buff'); pMotes(r, '#5fd38a', 14, -1, { ch: '+' }); }
+      if (fx.includes('e') && !b.fx.includes('e')) { ring(r, '#e8c35a', 1.2); burst(r, '#e8c35a', 'Empowered'); pColumn(r, '#ffcf4a', { n: 22 }); }
+      if (d > b.dmg) { count++; el.animate([{ rotate: '0deg', filter: 'none' }, { rotate: '-5deg', filter: 'brightness(1.6) drop-shadow(0 0 12px #e0483e)' }, { rotate: '4deg' }, { rotate: '-2deg' }, { rotate: '0deg', filter: 'none' }], { duration: 480, easing: 'ease-out' }); burst(r, 'var(--warn)', '-' + (d - b.dmg)); pSlash(r, '#ff4a3a', d - b.dmg >= 3 ? 9 : 6); if (d - b.dmg >= 4) pShake(3); }
     } else {
       const o = G.O[u]; if (!o) continue;
       count++;
@@ -1245,8 +1247,8 @@ function runAnim(before, skip) {
         if (flip || (o.zone === 'hand' && o.own === me)) el.animate([{ transform: 'perspective(600px) rotateY(180deg)', filter: 'brightness(.4)' }, { transform: 'perspective(600px) rotateY(0)', filter: 'none' }], { duration: 560, easing: EASE, delay: Math.min(count, 6) * 40, fill: 'backwards' });
       } else {
         el.animate([{ scale: '.4', opacity: 0, filter: 'brightness(2.2)' }, { scale: '1.08', opacity: 1, offset: 0.7 }, { scale: '1', filter: 'none' }], { duration: 420, easing: EASE });
-        if (o.tok) { ring(r, '#7fe0d0', 1.3); burst(r, '#7fe0d0', 'Token'); }
-        else if (o.zone === 'base' || o.zone === 'bf') ring(r, 'rgba(255,255,255,.7)', 1);
+        if (o.tok) { burst(r, '#7fe0d0', 'Token'); pPortal(r, '#7fe0d0'); }
+        else if (o.zone === 'base' || o.zone === 'bf') pImpact(r, domCol(C_(o)), .8);
       }
     }
   }
@@ -1256,8 +1258,8 @@ function runAnim(before, skip) {
     if (now.has(u) || (skip && skip.has(u))) continue;
     const o = G.O[u];
     if (!o) { ghost(b, null, { die: true }); continue; }
-    if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); continue; }
-    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { ring(b.r, '#e0483e', 1.1); burst(b.r, '#e0483e', 'Dies'); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
+    if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); if (!RM()) { const cc = C_(o), at = { x: innerWidth / 2, y: innerHeight * 0.42 }, sz = Math.min(150, innerWidth * .28); pSigil(at, domCol(cc), sz, { delay: 260, ms: 950 }); pSparks(at, domCol(cc), 26, { speed: 9, g: .05, delay: 1000, white: .4 }); } continue; }
+    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { burst(b.r, '#e0483e', 'Dies'); pShatter(b.r, domCol(C_(o))); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
     else if (o.zone === 'deck') ghost(b, piles['deck' + o.own]);
     else if (o.zone === 'hand') ghost(b, piles['hand' + o.own]);
   }
@@ -1271,16 +1273,17 @@ function runAnim(before, skip) {
     for (const el of document.querySelectorAll(`#app [data-rx^="${pi}:"]`)) {
       const b = before.runes.get(el.dataset.rx), x = el.classList.contains('x');
       if (!b && nr > was) { const src = piles['rdeck' + pi], r = el.getBoundingClientRect(), a = src ? center(src) : null, t = center(r);
-        el.animate([{ translate: a ? `${a.x - t.x}px ${a.y - t.y}px` : '0 -20px', scale: '.3', opacity: 0 }, { translate: '0 0', scale: '1.35', opacity: 1, offset: 0.75 }, { translate: '0 0', scale: '1' }], { duration: 520, easing: EASE, fill: 'backwards' }); }
-      else if (b && nr === was && b.x !== x) el.animate(x ? [{ scale: '1.3', filter: 'brightness(1.8)' }, { scale: '1', filter: 'none' }] : [{ scale: '.7', filter: 'brightness(2.2)' }, { scale: '1.2' }, { scale: '1', filter: 'none' }], { duration: 340, easing: EASE });
+        el.animate([{ translate: a ? `${a.x - t.x}px ${a.y - t.y}px` : '0 -20px', scale: '.3', opacity: 0 }, { translate: '0 0', scale: '1.35', opacity: 1, offset: 0.75 }, { translate: '0 0', scale: '1' }], { duration: 520, easing: EASE, fill: 'backwards' }); const rc = runeCol(el); if (a) pFly(a, t, rc, { ms: 400, size: 3.5, lift: 30 }); setTimeout(() => pSparks(t, rc, 9, { speed: 4, g: 0 }), 400); }
+      else if (b && nr === was && b.x !== x) { runeTap(el, x); el.animate(x ? [{ scale: '1.3', filter: 'brightness(1.8)' }, { scale: '1', filter: 'none' }] : [{ scale: '.7', filter: 'brightness(2.2)' }, { scale: '1.2' }, { scale: '1', filter: 'none' }], { duration: 340, easing: EASE }); }
     }
     // other players' draws: card backs slide from their deck to their hand
     const dh = p.hand.length - (before.hands[pi] || 0);
     if (dh > 0 && pi !== me && piles['deck' + pi] && piles['hand' + pi]) for (let k = 0; k < Math.min(dh, 3); k++) ghost({ r: piles['deck' + pi], html: '<span class="cd back"></span>' }, piles['hand' + pi], { delay: k * 90, draw: true });
     const pe = document.querySelector(`#app [data-pool="${pi}"]`);
+    if (pe && before.pools[pi] !== undefined && before.pools[pi] !== pe.textContent && pe.firstElementChild) pSparks(mid(pe.getBoundingClientRect()), '#7fe8dc', 8, { speed: 3.5, g: 0 });
     if (pe && before.pools[pi] !== undefined && before.pools[pi] !== pe.textContent && pe.firstElementChild) pe.firstElementChild.animate([{ scale: '1', filter: 'none' }, { scale: '1.12', filter: 'brightness(1.5) drop-shadow(0 0 8px var(--acc))' }, { scale: '1', filter: 'none' }], { duration: 420, easing: EASE });
     const xe = document.querySelector(`#app [data-xp="${pi}"]`);
-    if (xe && (p.xp || 0) > (before.xp[pi] || 0)) { xe.animate([{ scale: '1' }, { scale: '1.35', color: '#e8c35a' }, { scale: '1' }], { duration: 520, easing: EASE }); burst(xe.getBoundingClientRect(), '#e8c35a', '+' + ((p.xp || 0) - (before.xp[pi] || 0)) + ' XP'); }
+    if (xe && (p.xp || 0) > (before.xp[pi] || 0)) { xe.animate([{ scale: '1' }, { scale: '1.35', color: '#e8c35a' }, { scale: '1' }], { duration: 520, easing: EASE }); burst(xe.getBoundingClientRect(), '#e8c35a', '+' + ((p.xp || 0) - (before.xp[pi] || 0)) + ' XP'); pMotes(xe.getBoundingClientRect(), '#ffd76a', 10, -1); }
   });
   // (cards other players play are shown by playReveals, for every card type)
 }
@@ -1846,22 +1849,194 @@ function burst(r, color, text) {
   document.body.appendChild(b);
   b.animate([{ opacity: 0, transform: 'translate(-50%,0) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-18px) scale(1.15)', offset: 0.3 }, { opacity: 0, transform: 'translate(-50%,-46px) scale(1)' }], { duration: 900, easing: 'ease-out', fill: 'forwards' }).onfinish = () => b.remove();
 }
+/* ------------------------------------------------------------ particle effects
+   One canvas over the table draws every spark, shard and glow. It only runs while something is on screen, keeps to a few
+   hundred particles, and does nothing when Animations are off or the device asks for less motion. */
+const DOMC = { Fury: '#ff5a47', Calm: '#4fd27f', Mind: '#4d9bff', Body: '#ff9a3a', Chaos: '#b06cff', Order: '#ffcc33', Colorless: '#c9d6d4' };
+const domCol = c => DOMC[(c && c.dom && c.dom[0]) || 'Colorless'] || DOMC.Colorless;
+const PFX = { cv: null, x: null, ps: [], raf: 0, last: 0, dpr: 1 };
+function pfxCtx() {
+  if (PFX.cv && PFX.cv.isConnected) return PFX.x;
+  if (PFX.off === undefined) PFX.off = /jsdom/i.test(navigator.userAgent); // the test runner's DOM has no canvas
+  if (PFX.off) return null;
+  const cv = document.createElement('canvas'); cv.className = 'pfx'; cv.setAttribute('aria-hidden', 'true');
+  let x = null; try { x = cv.getContext('2d'); } catch (e) { x = null; }
+  if (!x) { PFX.off = true; return null; }
+  document.body.appendChild(cv); PFX.cv = cv; PFX.x = x; pfxSize();
+  if (!PFX.rs) { PFX.rs = true; addEventListener('resize', pfxSize); }
+  return PFX.x;
+}
+function pfxSize() { if (!PFX.cv) return; PFX.dpr = Math.min(window.devicePixelRatio || 1, innerWidth < 700 ? 1.5 : 2); PFX.cv.width = innerWidth * PFX.dpr; PFX.cv.height = innerHeight * PFX.dpr; }
+const PFX_MAX = () => innerWidth < 700 ? 260 : 480;
+function pAdd(p) {
+  if (RM() || !pfxCtx()) return;
+  const now = performance.now();
+  PFX.ps.push(Object.assign({ vx: 0, vy: 0, g: 0, drag: 0.94, size: 3, life: 600, a: 1, shape: 'dot', grow: 0, rot: 0, vr: 0 }, p, { born: now + (p.delay || 0) }));
+  const over = PFX.ps.length - PFX_MAX(); if (over > 0) PFX.ps.splice(0, over);
+  if (!PFX.raf) { PFX.last = now; PFX.raf = requestAnimationFrame(pTick); }
+}
+function pTick(now) {
+  const x = PFX.x, d = PFX.dpr, cv = PFX.cv; if (!x || !cv.isConnected) { PFX.raf = 0; PFX.ps = []; return; }
+  const dt = Math.min(48, now - PFX.last) / 16.67; PFX.last = now;
+  x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); x.setTransform(d, 0, 0, d, 0, 0);
+  const keep = [];
+  for (const p of PFX.ps) {
+    if (now < p.born) { keep.push(p); continue; }
+    const age = now - p.born; if (age >= p.life) { if (p.end) p.end(p); continue; }
+    const k = age / p.life;
+    if (p.path) { const t = p.ease ? p.ease(k) : k, [a, c, b] = p.path, u = 1 - t; p.x = u * u * a.x + 2 * u * t * c.x + t * t * b.x; p.y = u * u * a.y + 2 * u * t * c.y + t * t * b.y; if (p.trail && Math.random() < 0.9) pAdd({ x: p.x, y: p.y, vx: (Math.random() - .5) * .8, vy: (Math.random() - .5) * .8, size: p.size * .55, life: 340, color: p.color }); }
+    else if (p.orbit) { p.ang += p.va * dt; p.rad = Math.max(0, p.rad + (p.vrad || 0) * dt); p.x = p.cx + Math.cos(p.ang) * p.rad; p.y = p.cy + Math.sin(p.ang) * p.rad * (p.squash || 1); }
+    else { p.vx *= Math.pow(p.drag, dt); p.vy = p.vy * Math.pow(p.drag, dt) + p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
+    p.rot += p.vr * dt;
+    const fade = p.fadeIn && k < p.fadeIn ? k / p.fadeIn : 1 - Math.pow(k, p.hold || 1.6);
+    x.globalAlpha = Math.max(0, Math.min(1, p.a * fade));
+    x.globalCompositeOperation = p.solid ? 'source-over' : 'lighter';
+    const s = Math.max(0.1, p.size * (1 + p.grow * k));
+    x.fillStyle = x.strokeStyle = p.color;
+    switch (p.shape) {
+      case 'spark': { const len = Math.min(26, 2 + Math.hypot(p.vx, p.vy) * 3.2) * (p.len || 1); const an = Math.atan2(p.vy, p.vx); x.lineCap = 'round'; x.lineWidth = s; x.beginPath(); x.moveTo(p.x, p.y); x.lineTo(p.x - Math.cos(an) * len, p.y - Math.sin(an) * len); x.stroke(); break; }
+      case 'ring': { const r = p.r0 + (p.r1 - p.r0) * (1 - Math.pow(1 - k, 3)); x.lineWidth = Math.max(0.5, p.size * (1 - k)); x.beginPath(); x.ellipse(p.x, p.y, r, r * (p.squash || 1), 0, 0, Math.PI * 2); x.stroke(); break; }
+      case 'shard': { x.save(); x.translate(p.x, p.y); x.rotate(p.rot); x.beginPath(); x.moveTo(-s, -s * .6); x.lineTo(s * 1.1, -s * .2); x.lineTo(s * .2, s); x.closePath(); x.fill(); x.globalAlpha *= .6; x.strokeStyle = '#fff'; x.lineWidth = .8; x.stroke(); x.restore(); break; }
+      case 'smoke': { const gr = x.createRadialGradient(p.x, p.y, 0, p.x, p.y, s); gr.addColorStop(0, p.color); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.beginPath(); x.arc(p.x, p.y, s, 0, Math.PI * 2); x.fill(); break; }
+      case 'glyph': { x.font = `800 ${s}px "Barlow Condensed","Arial Narrow",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.shadowColor = p.color; x.shadowBlur = 10; x.fillText(p.ch, p.x, p.y); x.shadowBlur = 0; break; }
+      case 'slash': { const t = Math.min(1, k * 3.2), ax = p.x1 + (p.x2 - p.x1) * Math.max(0, t - .55), ay = p.y1 + (p.y2 - p.y1) * Math.max(0, t - .55), bx = p.x1 + (p.x2 - p.x1) * t, by = p.y1 + (p.y2 - p.y1) * t; x.lineCap = 'round'; x.shadowColor = p.color; x.shadowBlur = 16; x.lineWidth = p.size * (1 - k * .6); x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke(); x.strokeStyle = '#fff'; x.lineWidth = p.size * .35 * (1 - k); x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke(); x.shadowBlur = 0; break; }
+      case 'sigil': { x.save(); x.translate(p.x, p.y); x.rotate(p.rot); const r = p.r0 * (0.6 + 0.4 * Math.min(1, k * 4)); x.lineWidth = 2; x.shadowColor = p.color; x.shadowBlur = 14; x.beginPath(); x.arc(0, 0, r, 0, Math.PI * 2); x.stroke(); x.lineWidth = 1.2; x.beginPath(); x.arc(0, 0, r * .72, 0, Math.PI * 2); x.stroke(); for (let i = 0; i < 6; i++) { const an = i * Math.PI / 3; x.beginPath(); x.moveTo(Math.cos(an) * r * .72, Math.sin(an) * r * .72); x.lineTo(Math.cos(an + Math.PI * 2 / 3) * r * .72, Math.sin(an + Math.PI * 2 / 3) * r * .72); x.stroke(); x.beginPath(); x.arc(Math.cos(an) * r, Math.sin(an) * r, 2.6, 0, Math.PI * 2); x.fill(); } x.shadowBlur = 0; x.restore(); break; }
+      case 'beam': { const gr = x.createLinearGradient(p.x, p.y + p.h / 2, p.x, p.y - p.h / 2); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(.35, p.color); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(p.x - s / 2, p.y - p.h / 2, s, p.h); break; }
+      default: { const gr = x.createRadialGradient(p.x, p.y, 0, p.x, p.y, s * 2.2); gr.addColorStop(0, '#fff'); gr.addColorStop(.25, p.color); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.beginPath(); x.arc(p.x, p.y, s * 2.2, 0, Math.PI * 2); x.fill(); }
+    }
+    keep.push(p);
+  }
+  PFX.ps = keep;
+  if (keep.length) PFX.raf = requestAnimationFrame(pTick);
+  else { PFX.raf = 0; x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); }
+}
+// a rune's own colour, read from its domain
+function runeCol(el) { const m = /--(Fury|Calm|Mind|Body|Chaos|Order|Colorless)/.exec(el.getAttribute('style') || ''); return DOMC[m ? m[1] : 'Colorless']; }
+// exhausting a rune lets off a little smoke; readying it gives a spark in its colour
+function runeTap(el, exh) { const c = mid(el.getBoundingClientRect()); if (exh) pAdd({ shape: 'smoke', solid: true, x: c.x, y: c.y, vy: -.5, size: 6, grow: 1.4, life: 420, color: 'rgba(160,170,170,.4)' }); else pSparks(c, runeCol(el), 7, { speed: 3.5, g: 0 }); }
+const rnd = (a, b) => a + Math.random() * (b - a);
+const mid = r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+const lite = () => innerWidth < 700 ? 0.6 : 1; // fewer particles on phones
+/* a burst of sparks flying out from a point */
+function pSparks(pt, color, n, o) {
+  o = o || {}; n = Math.round(n * lite());
+  for (let i = 0; i < n; i++) { const an = (o.angle !== undefined ? o.angle + rnd(-(o.spread || Math.PI), o.spread || Math.PI) : rnd(0, Math.PI * 2)), sp = rnd(o.min || 2, o.speed || 7); pAdd({ x: pt.x + rnd(-(o.jx || 0), o.jx || 0), y: pt.y + rnd(-(o.jy || 0), o.jy || 0), vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, g: o.g !== undefined ? o.g : 0.12, drag: 0.9, shape: 'spark', size: o.size || 2, life: rnd(320, o.life || 620), color: Math.random() < (o.white || 0.25) ? '#fff' : color, delay: o.delay || 0 }); }
+}
+/* soft motes drifting up (buffs, Empower, XP) or down (might loss) */
+function pMotes(r, color, n, dir, o) {
+  o = o || {}; n = Math.round(n * lite());
+  for (let i = 0; i < n; i++) pAdd({ x: rnd(r.left + r.width * .12, r.right - r.width * .12), y: dir < 0 ? rnd(r.top + r.height * .45, r.bottom) : rnd(r.top, r.top + r.height * .5), vx: rnd(-.3, .3), vy: dir * rnd(1, 2.6), g: dir * -0.01, drag: 0.985, size: rnd(1.6, o.size || 3.2), life: rnd(500, o.life || 950), color: Math.random() < .2 ? '#fff' : color, delay: rnd(0, o.spread || 220), fadeIn: .15 });
+  if (o.ch) for (let i = 0; i < Math.max(1, Math.round(3 * lite())); i++) pAdd({ shape: 'glyph', ch: o.ch, x: r.left + r.width * (.25 + .25 * i), y: dir < 0 ? r.bottom - r.height * .3 : r.top + r.height * .25, vy: dir * 1.4, drag: .97, size: Math.min(26, r.width * .2), life: 700, color, delay: i * 90, fadeIn: .2 });
+}
+/* something lands: a flat shockwave, a bright flash and sparks in its colour */
+function pImpact(r, color, power) {
+  if (!r) return; const p = power || 1, c = mid(r), w = Math.max(r.width, r.height);
+  pAdd({ shape: 'ring', x: c.x, y: r.bottom - r.height * .08, r0: w * .2, r1: w * .75 * p, squash: .38, size: 5 * p, life: 560, color });
+  pAdd({ shape: 'ring', x: c.x, y: c.y, r0: w * .25, r1: w * .62 * p, size: 3, life: 480, color: '#fff', a: .7 });
+  pAdd({ x: c.x, y: c.y, size: w * .16 * p, life: 260, color, a: .8 });
+  pSparks({ x: c.x, y: r.bottom - r.height * .1 }, color, 14 * p, { angle: -Math.PI / 2, spread: 1.25, speed: 6.5 * p, g: .22, jx: r.width * .35 });
+  for (let i = 0; i < 6 * lite(); i++) pAdd({ shape: 'smoke', solid: true, x: c.x + rnd(-r.width * .5, r.width * .5), y: r.bottom - rnd(0, 6), vx: rnd(-1.4, 1.4), vy: rnd(-.6, -.1), drag: .96, size: rnd(8, 16), grow: 1.2, life: rnd(500, 800), color: 'rgba(200,215,212,.32)', a: .9 });
+}
+/* a card breaks apart: shards in its colour fall away and a little smoke rises */
+function pShatter(r, color) {
+  if (!r) return; const c = mid(r), cols = [color, color, '#ffffff', 'rgba(40,40,48,1)'], n = Math.round(22 * lite());
+  for (let i = 0; i < n; i++) { const px = rnd(r.left, r.right), py = rnd(r.top, r.bottom), an = Math.atan2(py - c.y, px - c.x); pAdd({ shape: 'shard', solid: true, x: px, y: py, vx: Math.cos(an) * rnd(1.5, 5), vy: Math.sin(an) * rnd(1, 4) - 2, g: .28, drag: .97, size: rnd(3, Math.max(5, r.width * .09)), rot: rnd(0, 6), vr: rnd(-.3, .3), life: rnd(600, 950), color: cols[i % cols.length], hold: 2.4 }); }
+  pAdd({ x: c.x, y: c.y, size: r.width * .3, life: 240, color: '#fff', a: .7 });
+  pSparks(c, color, 16, { speed: 7, white: .4 });
+  for (let i = 0; i < 7 * lite(); i++) pAdd({ shape: 'smoke', solid: true, x: c.x + rnd(-r.width * .3, r.width * .3), y: c.y + rnd(-r.height * .2, r.height * .2), vx: rnd(-.5, .5), vy: rnd(-1.5, -.5), drag: .97, size: rnd(10, 20), grow: 1.5, life: rnd(700, 1100), color: 'rgba(60,62,70,.45)', delay: rnd(60, 200) });
+}
+/* a fast slash across a card, with sparks where it cuts */
+function pSlash(r, color, w) {
+  if (!r) return; const dir = Math.random() < .5 ? 1 : -1, x1 = r.left + r.width * (dir > 0 ? .05 : .95), x2 = r.left + r.width * (dir > 0 ? .95 : .05), y1 = r.top + r.height * .15, y2 = r.bottom - r.height * .2;
+  pAdd({ shape: 'slash', x1, y1, x2, y2, x: 0, y: 0, size: w || 7, life: 380, color });
+  pSparks(mid(r), color, 14, { angle: Math.atan2(y2 - y1, x2 - x1), spread: .6, speed: 8, g: .15, white: .45 });
+}
+/* an orb flies from one place to another, trailing sparks, then calls back on arrival */
+function pFly(a, b, color, o) {
+  if (!a || !b) return; o = o || {};
+  const lift = o.lift !== undefined ? o.lift : Math.min(160, Math.hypot(b.x - a.x, b.y - a.y) * .35);
+  pAdd({ x: a.x, y: a.y, path: [a, { x: (a.x + b.x) / 2 + rnd(-30, 30), y: Math.min(a.y, b.y) - lift }, b], ease: k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2, trail: true, size: o.size || 5, life: o.ms || 650, color, delay: o.delay || 0, hold: 8, end: o.end });
+}
+/* little stars wheel round a stunned unit's head */
+function pStun(r) {
+  if (!r) return; const c = mid(r);
+  for (let i = 0; i < 5; i++) pAdd({ shape: 'glyph', ch: '✦', orbit: true, cx: c.x, cy: r.top + r.height * .18, rad: r.width * .36, squash: .35, ang: i * Math.PI * 2 / 5, va: .12, size: 14, life: 1100, color: i % 2 ? '#bcd6ff' : '#ffe680', fadeIn: .1 });
+  pAdd({ shape: 'ring', x: c.x, y: c.y, r0: r.width * .3, r1: r.width * .8, size: 3, life: 500, color: '#8fb7ff' });
+}
+/* a summoning swirl for tokens: motes spiral in and pop */
+function pPortal(r, color) {
+  if (!r) return; const c = mid(r), n = Math.round(20 * lite());
+  for (let i = 0; i < n; i++) pAdd({ orbit: true, cx: c.x, cy: c.y, rad: r.width * rnd(.55, .9), vrad: -r.width * .012, ang: rnd(0, 6.3), va: .16, size: rnd(1.6, 3), life: rnd(450, 650), color: i % 3 ? color : '#fff', fadeIn: .2 });
+  pAdd({ shape: 'ring', x: c.x, y: c.y, r0: 4, r1: r.width * .85, size: 4, life: 520, color, delay: 380 });
+  pSparks(c, color, 12, { speed: 5, delay: 380, g: 0 });
+}
+/* a turning rune circle, for spells, Predict and other card magic */
+function pSigil(pt, color, size, o) {
+  o = o || {};
+  pAdd({ shape: 'sigil', x: pt.x, y: pt.y, r0: size, vr: .045, life: o.ms || 900, color, delay: o.delay || 0, fadeIn: .15, hold: 3 });
+  pAdd({ x: pt.x, y: pt.y, size: size * .35, life: (o.ms || 900) * .8, color, a: .5, delay: o.delay || 0, fadeIn: .2 });
+}
+/* a column of rising light and embers (Empower, scoring at a battlefield) */
+function pColumn(r, color, o) {
+  if (!r) return; o = o || {}; const c = mid(r);
+  pAdd({ shape: 'beam', x: c.x, y: c.y - r.height * .2, h: r.height * (o.h || 1.8), size: r.width * (o.w || .7), life: o.ms || 700, color, a: .55, fadeIn: .25 });
+  pMotes(r, color, o.n || 18, -1, { life: 1000, size: 3.4 });
+}
+/* the whole table jolts a little */
+function pShake(px) {
+  if (RM()) return; const el = document.querySelector('#app .table') || document.querySelector('#app main'); if (!el) return;
+  const a = px || 4; el.animate([{ translate: '0 0' }, { translate: `${a}px ${-a * .5}px` }, { translate: `${-a * .8}px ${a * .4}px` }, { translate: `${a * .4}px ${a * .3}px` }, { translate: '0 0' }], { duration: 260, easing: 'ease-out' });
+}
+
 /* table-wide moments: new turn banner, scoring pops, combat and conquer flashes */
 function boardEvents() {
   const G = S.G, me = S.me;
   const pts = G.P.map(p => p.pts);
   if (S.evGame !== G) { S.evGame = G; S.evPts = pts; S.evTn = G.tn; S.evLog = G.log.length; return; }
   if (RM()) { S.evPts = pts; S.evTn = G.tn; S.evLog = G.log.length; return; }
-  pts.forEach((v, pi) => { if (S.evPts && v > S.evPts[pi]) { const el = document.querySelector(`[data-score="${pi}"]`); if (el) { el.animate([{ scale: '1' }, { scale: '1.6', color: pi === me ? 'var(--acc)' : 'var(--warn)' }, { scale: '1' }], { duration: 600, easing: EASE }); burst(el.getBoundingClientRect(), pi === me ? 'var(--acc)' : 'var(--warn)', '+' + (v - S.evPts[pi])); } } });
-  if (G.tn !== S.evTn && G.phase === 'main' && G.win === null) banner(G.turn === me && !(S.mode === 'watch' && !S.net) ? 'Your turn' : poss(G.names[G.turn]) + ' turn', G.turn === me);
+  if (G.tn !== S.evTn && G.phase === 'main' && G.win === null) banner(G.turn === me && !(S.mode === 'watch' && !S.net) ? 'Your turn' : poss(G.names[G.turn]) + ' turn', G.turn === me, seatColor(G, G.turn, me));
   const fresh = G.log.length >= (S.evLog || 0) ? G.log.slice(S.evLog || 0).slice(-12) : [];
+  const from = {}; // where each player's new points came from, so the point can fly from there to their score
   for (const l of fresh) {
-    let m = l.t.match(/^(?:Combat|Showdown) at (.+)\.$/);
-    if (m) flashBf(m[1], 'var(--acc)', l.t.startsWith('Combat'));
+    let m = l.t.match(/^(Combat|Showdown) at (.+)\.$/);
+    if (m) { flashBf(m[2], 'var(--acc)', m[1] === 'Combat'); fightFx(m[2], m[1] === 'Combat'); }
     m = l.t.match(/ conquers (.+)\.$/);
-    if (m) flashBf(m[1], l.pi === me ? 'var(--acc)' : 'var(--warn)', false, true);
+    if (m) { const col = l.pi === me ? '#35d0c1' : '#ff5a47'; flashBf(m[1], l.pi === me ? 'var(--acc)' : 'var(--warn)', false, true); const r = bfRect(m[1]); if (r) { pColumn(r, col, { h: 1.2, w: .5, n: 20 }); pAdd({ shape: 'ring', ...mid(r), r0: 10, r1: r.width * .6, squash: .45, size: 5, life: 650, color: col }); from[l.pi] = r; } }
+    m = l.t.match(/ holds (.+)\.$/);
+    if (m && l.pi >= 0) { const col = l.pi === me ? '#35d0c1' : '#ff5a47', r = bfRect(m[1]); if (r) { pAdd({ shape: 'ring', ...mid(r), r0: r.width * .15, r1: r.width * .5, squash: .45, size: 4, life: 700, color: col }); pMotes(r, col, 12, -1); from[l.pi] = r; } }
+    if (/ predicts/.test(l.t) && l.pi >= 0) { const d = document.querySelector(`[data-pile="deck${l.pi}"]`); if (d) { const r = d.getBoundingClientRect(); pSigil(mid(r), '#4d9bff', Math.max(28, r.width * .8), { ms: 800 }); pMotes(r, '#9fc6ff', 8, -1); } }
   }
+  pts.forEach((v, pi) => {
+    if (!S.evPts || v <= S.evPts[pi]) return;
+    const el = document.querySelector(`[data-score="${pi}"]`); if (!el) return;
+    const col = pi === me ? '#35d0c1' : '#ff5a47', gain = v - S.evPts[pi];
+    const pop = () => { if (!el.isConnected) return; el.animate([{ scale: '1' }, { scale: '1.6', color: pi === me ? 'var(--acc)' : 'var(--warn)' }, { scale: '1' }], { duration: 600, easing: EASE }); const r = el.getBoundingClientRect(); burst(r, col, '+' + gain); pSparks(mid(r), col, 18, { speed: 6, g: .1, white: .4 }); pAdd({ shape: 'ring', ...mid(r), r0: 6, r1: 46, size: 3, life: 500, color: col }); };
+    if (from[pi]) { const a = mid(from[pi]); for (let k = 0; k < Math.min(gain, 3); k++) pFly(a, mid(el.getBoundingClientRect()), col, { ms: 700, size: 6, delay: 250 + k * 120, end: k === 0 ? pop : undefined }); }
+    else pop();
+  });
   S.evPts = pts; S.evTn = G.tn; S.evLog = G.log.length;
+}
+function bfRect(name) { const i = S.G.bfs.findIndex(b => card(b.c).name === name), el = i >= 0 && document.querySelector(`.bf[data-bfi="${i}"]`); return el ? el.getBoundingClientRect() : null; }
+/* combat: blades cross over the battlefield and Assault and Shield light up; a showdown opens with a ring of light */
+function fightFx(name, combat) {
+  const r = bfRect(name); if (!r) return; const c = mid(r), w = Math.min(r.width, r.height * 1.4) * .32;
+  if (combat) {
+    pAdd({ shape: 'slash', x1: c.x - w, y1: c.y - w * .7, x2: c.x + w, y2: c.y + w * .7, x: 0, y: 0, size: 8, life: 420, color: '#ffb347' });
+    pAdd({ shape: 'slash', x1: c.x + w, y1: c.y - w * .7, x2: c.x - w, y2: c.y + w * .7, x: 0, y: 0, size: 8, life: 420, color: '#ffb347', delay: 90 });
+    pAdd({ x: c.x, y: c.y, size: w * .5, life: 300, color: '#fff', a: .8, delay: 150 });
+    pSparks(c, '#ffcf6a', 30, { speed: 10, g: .18, delay: 150, white: .45 });
+    setTimeout(() => pShake(5), 150);
+  } else {
+    pAdd({ shape: 'ring', x: c.x, y: c.y, r0: 10, r1: r.width * .55, squash: .5, size: 4, life: 700, color: '#35d0c1' });
+    pSigil(c, '#35d0c1', Math.min(90, r.height * .4), { ms: 800 });
+  }
+  const G = S.G, i = G.bfs.findIndex(b => card(b.c).name === name);
+  for (const u of RB.unitsAt(G, i)) {
+    const el = document.querySelector(`#board .cd[data-u="${u.uid}"]`) || document.querySelector(`.cd[data-u="${u.uid}"]`); if (!el) continue;
+    const role = RB.combatRole(G, u), ur = el.getBoundingClientRect();
+    if (role === 'att' && RB.kwOf(G, u, 'assault')) { pSparks({ x: mid(ur).x, y: ur.bottom - 4 }, '#ff5a47', 12, { angle: -Math.PI / 2, spread: .5, speed: 7, g: -.02, jx: ur.width * .3 }); burst(ur, '#ff5a47', 'Assault'); }
+    if (role === 'def' && RB.kwOf(G, u, 'shield')) { pAdd({ shape: 'ring', ...mid(ur), r0: ur.width * .3, r1: ur.width * .7, size: 4, life: 600, color: '#6fb0ff' }); burst(ur, '#6fb0ff', 'Shield'); }
+  }
 }
 function flashBf(name, color, clash, conquer) {
   const i = S.G.bfs.findIndex(b => card(b.c).name === name); if (i < 0) return;
@@ -1870,8 +2045,8 @@ function flashBf(name, color, clash, conquer) {
   if (clash) { const band = el.querySelector('.band'); if (band) band.animate([{ scale: '1' }, { scale: '1.04' }, { scale: '1' }], { duration: 380, easing: EASE }); }
   if (conquer) burst(el.querySelector('.band').getBoundingClientRect(), color, 'Conquered');
 }
-function banner(text, mine) {
-  const b = document.createElement('div'); b.className = 'turnban' + (mine ? ' mine' : '');
+function banner(text, mine, col) {
+  const b = document.createElement('div'); b.className = 'turnban' + (mine ? ' mine' : ''); if (col) b.style.setProperty('--sc', col);
   b.innerHTML = `<span>${esc(text)}</span>`; document.body.appendChild(b);
   b.animate([{ opacity: 0, clipPath: 'inset(0 50% 0 50%)' }, { opacity: 1, clipPath: 'inset(0 0 0 0)', offset: 0.2 }, { opacity: 1, offset: 0.75 }, { opacity: 0, clipPath: 'inset(0 0 0 0)' }], { duration: 1500, easing: EASE, fill: 'forwards' }).onfinish = () => b.remove();
 }
