@@ -55,6 +55,20 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       if (po.length) { R.doAct(Object.assign({ t: 'play', uid: u }, po[0])); await wait(80); R.renderGame(); }
       console.log('baron fx layer', !!w.document.querySelector('.fxl'), 'void pit', !!w.document.querySelector('.bf.voidpit'), 'audio ctx', sounds);
     }
+    // Elder Dragon: flies in, lands on his card, then burns the enemy units his play damage hits
+    {
+      await wait(3200); const p0 = G.P[0], u = p0.deck.pop(), o = G.O[u]; o.c = RB.cards().find(c => c.name === 'Elder Dragon').i; o.zone = 'hand'; p0.hand.push(u);
+      const runeC = RB.cards().find(c => c.type === 'R' && c.dom[0] === 'Body').i; p0.runes = Array(12).fill(0).map(() => ({ c: runeC, exh: false }));
+      const kad = RB.cards().find(c => c.name === 'Kadregrin the Infernal'), foes = [];
+      for (const where of ['base', 0]) { const q = G.P[1], u2 = q.deck.pop(), o2 = G.O[u2]; o2.c = kad.i; o2.own = 1; o2.ctl = 1; o2.exh = false; o2.dmg = 0; if (where === 'base') o2.zone = 'base'; else { o2.zone = 'bf'; o2.bf = 0; } foes.push(o2); }
+      G.pend = null; G.prio = null; G.sd = null; G.turn = 0; G.phase = 'main'; R.renderGame();
+      const po = RB.playOptions(G, 0, u); R.doAct(Object.assign({ t: 'play', uid: u }, po[0])); await wait(60);
+      console.log('elder dragon flying', !!w.document.querySelector('.drgfx .drg'), 'card held back', !!R.S.elderHide);
+      for (let k = 0; k < 6 && G.pend && G.pend.pi === 0; k++) { R.doAct({ t: 'answer', uids: G.pend.cands.slice(0, 1) }); await wait(30); }
+      for (let k = 0; k < 10 && (G.prio || G.pend); k++) { if (G.prio && G.prio.pi === 0) R.doAct({ t: 'pass' }); await wait(60); }
+      console.log('elder burns', foes.map(f => f.zone).join(','), 'burn cards on screen', w.document.querySelectorAll('.burnc').length, 'vfx', (G.vfx || []).map(e => e.k).join(','));
+      await wait(3800); console.log('dragon landed', !w.document.querySelector('.drgfx'), 'hide cleared', !R.S.elderHide);
+    }
     // best of 3: win and next game
     R.S.match = { bo: 3, wins: [0, 0], game: 1 }; R.S.lastDecks = { decks, names: ['You', 'Bot'], bots: [false, true], format: 'duel' };
     G.win = 1; R.S.G = G; R.renderGame(); await wait(50);

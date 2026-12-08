@@ -87,6 +87,7 @@ function parseTarget(ph) {
   if (/^(me|this|itself)$/.test(ph)) return { self: true };
   if (/^(it|them|that unit)$/.test(ph)) return { prev: true };
   let m;
+  if (/ at each location$/.test(ph)) { f.eachLoc = true; ph = ph.replace(/ at each location$/, ''); }
   if ((m = ph.match(/^(?:each of )?up to (\w+) /))) { f.n = NUMW[m[1]] || +m[1] || 1; f.upTo = true; ph = ph.slice(m[0].length); }
   if (/^(each|all|every)\b/.test(ph) || /^(?:the )?(?:enemy |friendly |other )*units\b/.test(ph)) { f.all = true; }
   if (/enemy|opposing/.test(ph)) f.side = 'enemy';
@@ -229,6 +230,7 @@ function parseCard(c) {
   if (!t) { fx.auto = true; return fx; }
   let body = t.replace(/\([^()]*\)/g, '').replace(/\s+/g, ' ').trim();
   body = body.replace(/reveal the top card of your Main Deck\. If it's an? (spell|unit|gear), draw it\./gi, "reveal the top card of your Main Deck, drawing it if it's a $1.");
+  body = body.replace(/When you play me, choose up to (one|two) (enemy|friendly)? ?units? at each location\. Deal (\d+) to (?:them|it)\./gi, (x, n, side, d) => `When you play me, deal ${d} to up to ${n} ${side ? side + ' ' : ''}unit at each location.`);
   body = body.replace(/\[Equip\] (?:\{[^}]+\})+\s*/g, '').replace(/\[Repeat\] (?:\{[^}]+\})+\s*/g, '');
   const KW = /\[(?:Accelerate|Assault(?: \d+)?|Shield(?: \d+)?|Tank|Ganking|Hidden|Temporary|Deflect(?: \d+)?|Backline|Ambush|Deploy|Quick-Draw|Vision|Unique|Mighty|Hunt(?: \d+)?|Repeat|Weaponmaster|Action|Reaction)\]/g;
   const KWL = new RegExp('^(?:' + KW.source + '[\\s,]*)+');
@@ -255,6 +257,7 @@ function parseCard(c) {
     [/^I must be assigned combat damage last\.?$/i, () => ({ k: 'backline' })],
     [/^I can't be chosen by enemy spells and abilities\.?$/i, () => ({ k: 'untargetable' })],
     [/^Units can move here from anywhere\.?$/i, () => ({ k: 'moveAnywhere' })],
+    [/^Any amount of your damage is enough to kill enemy units\.?$/i, () => ({ k: 'anyDmgKills' })],
     [/^\[Level (\d+)\] \[>\] I have \+(\d+) \{M\}(?: and enter ready)?\.?$/i, m => ({ k: 'level', lv: +m[1], n: +m[2], ready: /enter ready/.test(m[0]) })],
     [/^\[Legion\] — I cost \{(\d+)\} less\.?$/i, m => ({ k: 'legionCost', n: +m[1] })],
   ];
@@ -566,7 +569,7 @@ function mkObj(G, c, own, zone) {
   G.O[uid] = { uid, c, own, ctl: own, zone, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, tok: false, fd: false, att: null, moved: false, eq: 0 };
   return G.O[uid];
 }
-function resetObj(o) { Object.assign(o, { bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined }); }
+function resetObj(o) { Object.assign(o, { by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined }); }
 
 function newGame(decks, opts) {
   const n = decks.length;
@@ -1055,6 +1058,7 @@ function play(G, pi, a) {
     const ready = opt.accel || selfEntersReady(G, pi, o) || (opt.addl && c.fx.addl.ready);
     o.exh = !ready;
     log(G, `${G.names[pi]} plays ${c.name}${opt.accel ? ' (accelerated)' : ''} to ${o.zone === 'base' ? 'base' : CARDS[G.bfs[o.bf].c].name}${tail}.`, pi);
+    if (c.fx.statics.some(s => s.k === 'anyDmgKills')) vfx(G, { k: 'elder', uid: o.uid, by: pi });
     if (c.fx.play && (!c.fx.legion || legionOn)) queueOps(G, c.fx.play, o, pi);
     if (c.fx.addl) queueOps(G, opt.addl ? c.fx.addl.paid : c.fx.addl.unpaid, o, pi);
     manualNote(G, o, 'play');
@@ -1236,7 +1240,7 @@ function holder(G, bf, att, D) {
   if (b.ctrl !== null && D.some(o => o.ctl === b.ctrl)) return b.ctrl;
   return seatsAfter(G, att).find(q => D.some(o => o.ctl === q));
 }
-function assign(G, total, targets, role) {
+function assign(G, total, targets, role, exec) {
   const res = new Map(); let left = total;
   const order = targets.slice().sort((a, b) => {
     const ta = kwOf(G, a, 'tank') ? 0 : kwOf(G, a, 'backline') ? 2 : 1, tb = kwOf(G, b, 'tank') ? 0 : kwOf(G, b, 'backline') ? 2 : 1;
@@ -1245,7 +1249,7 @@ function assign(G, total, targets, role) {
     return vb - va;
   });
   for (let k = 0; k < order.length && left > 0; k++) {
-    const o = order[k], need = Math.max(0, might(G, o, role) - o.dmg);
+    const o = order[k], need = exec ? (o.dmg > 0 ? 0 : 1) : Math.max(0, might(G, o, role) - o.dmg);
     const give = k === order.length - 1 ? left : Math.min(left, need);
     res.set(o.uid, give); left -= give;
   }
@@ -1257,14 +1261,15 @@ function assign(G, total, targets, role) {
 function combat(G, bf, att, A, D) {
   const aTot = A.filter(o => !o.stun).reduce((s, o) => s + might(G, o, 'att'), 0);
   const dTot = D.filter(o => !o.stun).reduce((s, o) => s + might(G, o, 'def'), 0);
-  const toD = assign(G, aTot, D, 'def'), toA = assign(G, dTot, A, 'att');
-  for (const [u, n] of toD) G.O[u].dmg += n;
-  for (const [u, n] of toA) G.O[u].dmg += n;
+  const toD = assign(G, aTot, D, 'def', A.some(o => hasExecute(G, o.ctl))), toA = assign(G, dTot, A, 'att', D.some(o => hasExecute(G, o.ctl)));
+  const aSeats = [...new Set(A.map(o => o.ctl))], dSeats0 = [...new Set(D.map(o => o.ctl))];
+  for (const [u, n] of toD) { G.O[u].dmg += n; if (n > 0) for (const q of aSeats) hitBy(G.O[u], q); }
+  for (const [u, n] of toA) { G.O[u].dmg += n; if (n > 0) for (const q of dSeats0) hitBy(G.O[u], q); }
   const dSeats = [...new Set(D.map(o => o.ctl))];
   log(G, `${G.names[att]} attacks with ${aTot} might into ${dTot}${dSeats.length > 1 ? ' (' + dSeats.map(q => G.names[q]).join(' and ') + ')' : ''}.`);
-  const dead = [...A.filter(o => o.dmg >= might(G, o, 'att') && o.dmg > 0), ...D.filter(o => o.dmg >= might(G, o, 'def') && o.dmg > 0)];
-  for (const o of dead) die(G, o);
-  for (const o of all(G, x => x.zone === 'bf' && x.bf === bf)) o.dmg = 0;
+  const dead = [...A.filter(o => o.dmg > 0 && (o.dmg >= might(G, o, 'att') || executed(G, o))), ...D.filter(o => o.dmg > 0 && (o.dmg >= might(G, o, 'def') || executed(G, o)))];
+  for (const o of dead) { if (o.dmg < might(G, o, A.includes(o) ? 'att' : 'def')) burnLog(G, o); die(G, o); }
+  for (const o of all(G, x => x.zone === 'bf' && x.bf === bf)) { o.dmg = 0; o.by = undefined; }
   const A2 = sideUnitsAt(G, bf, att), D2 = enemyUnitsAt(G, bf, att);
   if (A2.length && !D2.length) { log(G, `${G.names[att]} wins the combat.`, att); if (unitsAt(G, bf, att).length) conquer(G, att, bf); }
   else if (!A2.length && D2.length) { const h = holder(G, bf, att, D2); log(G, `${G.names[h]} holds the line.`, h); G.bfs[bf].ctrl = h; }
@@ -1354,6 +1359,7 @@ function cands(G, op) {
     if (t.where === 'bf' && o.zone !== 'bf') return false;
     if (t.where === 'base' && o.zone !== 'base') return false;
     if (t.where === 'here') { if (op.here >= 0) { if (!(o.zone === 'bf' && o.bf === op.here)) return false; } else if (o.zone !== 'base' || o.ctl !== op.ctl) return false; }
+    if (t.loc) { if (t.loc.bf >= 0) { if (!(o.zone === 'bf' && o.bf === t.loc.bf)) return false; } else if (!(o.zone === 'base' && o.ctl === t.loc.base)) return false; }
     if (t.where === 'sd') { const b = G.sd ? G.sd.bf : op.here; if (!(o.zone === 'bf' && o.bf === b)) return false; }
     if (t.maxM !== undefined && might(G, o) > t.maxM) return false;
     if (t.minM !== undefined && might(G, o) < t.minM) return false;
@@ -1373,6 +1379,15 @@ function processQ(G) {
   let guard = 0;
   while (G.q.length && !G.pend && G.win === null && guard++ < 500) {
     const op = G.q[0];
+    if (op.t && op.t.eachLoc && !op.tg) {
+      // "choose up to one enemy unit at each location": one choice per battlefield and per base that has a legal target
+      G.q.shift();
+      const sn = op.src && G.O[op.src] ? nm(G.O[op.src]) : 'Effect';
+      const locs = G.bfs.map((b, i) => ({ bf: i, name: CARDS[b.c].name })).concat(G.P.map((p, q) => ({ bf: -1, base: q, name: G.names[q] === 'You' ? 'your base' : G.names[q] + "'s base" })));
+      const subs = locs.map(L => Object.assign({}, op, { t: Object.assign({}, op.t, { eachLoc: false, loc: L }), label: `${sn}: deal ${op.n} to up to one enemy unit at ${L.name}` })).filter(x => cands(G, x).length);
+      G.q.unshift(...subs);
+      continue;
+    }
     if (op.t && !op.tg) {
       if (op.t.self) op.tg = op.src && G.O[op.src] && inPlay(G.O[op.src]) ? [op.src] : [];
       else if (op.t.prev) op.tg = G.lastTg || [];
@@ -1414,7 +1429,7 @@ function runOp(G, op) {
       else G.pend = { pi, kind: 'discard', n: op.n, label: `Discard ${op.n}` };
       break;
     }
-    case 'dmg': for (const o of T) { o.dmg += op.n; log(G, `${sn} deals ${op.n} to ${nm(o)}.`, pi); } break;
+    case 'dmg': for (const o of T) { o.dmg += op.n; hitBy(o, pi); log(G, `${sn} deals ${op.n} to ${nm(o)}.`, pi); } break;
     case 'kill': for (const o of T) { log(G, `${sn} kills ${nm(o)}.`, pi); die(G, o); } break;
     case 'might': for (const o of T) { o.tmp += op.n; log(G, `${nm(o)} gets ${op.n > 0 ? '+' : ''}${op.n} might this turn.`, pi); } break;
     case 'grant': for (const o of T) { o.grant[op.k] = op.n; log(G, `${nm(o)} gains ${op.k} this turn.`, pi); } break;
@@ -1422,7 +1437,7 @@ function runOp(G, op) {
     case 'stun': for (const o of T) { o.stun = true; log(G, `${nm(o)} is stunned.`, pi); } break;
     case 'ready': for (const o of T) { o.exh = false; log(G, `${nm(o)} readies.`, pi); } break;
     case 'exhaust': for (const o of T) { o.exh = true; log(G, `${nm(o)} is exhausted.`, pi); } break;
-    case 'heal': for (const o of T) o.dmg = 0; break;
+    case 'heal': for (const o of T) { o.dmg = 0; o.by = undefined; } break;
     case 'mayPay': {
       const plan = planPay(G, pi, abilCost({ cost: op.cost }));
       if (!plan) { log(G, `${G.names[pi]} can't pay for ${sn}'s effect.`, pi); break; }
@@ -1498,11 +1513,24 @@ function botChoice(G, pi, P) {
   if (P.what === 'predict') { const top = G.P[pi].deck[0]; const c = top !== undefined && C(G.O[top]); return c && (c.e > countReady(G, pi) + 2) ? 1 : 0; }
   return 0;
 }
+/* Elder Dragon: "Any amount of your damage is enough to kill enemy units." o.by lists the seats that damaged o this turn */
+function hitBy(o, q) { if (!o.by) o.by = []; if (!o.by.includes(q)) o.by.push(q); }
+function hasExecute(G, q) { return all(G, x => inPlay(x) && x.ctl === q && !x.fd && C(x).fx.statics.some(s => s.k === 'anyDmgKills')).length > 0; }
+function executed(G, o) { return o.dmg > 0 && (o.by || []).some(q => isEnemy(G, q, o.ctl) && hasExecute(G, q)); }
+function burnLog(G, o) {
+  const q = (o.by || []).find(x => isEnemy(G, x, o.ctl) && hasExecute(G, x));
+  const src = all(G, x => inPlay(x) && x.ctl === q && C(x).fx.statics.some(s => s.k === 'anyDmgKills'))[0];
+  log(G, `${src ? C(src).name : 'Elder Dragon'} burns ${nm(o)} away.`, q);
+  vfx(G, { k: 'burn', uid: o.uid, c: o.c, by: q });
+}
+/* visual events for every viewer (the UI plays each id once); kept short so state stays small */
+function vfx(G, e) { G.vfxN = (G.vfxN || 0) + 1; G.vfx = (G.vfx || []).concat([Object.assign({ id: G.vfxN }, e)]).slice(-12); }
 function cleanup(G) {
   for (let pass = 0; pass < 5; pass++) {
-    const dead = all(G, o => inPlay(o) && isUnit(o) && o.dmg > 0 && o.dmg >= might(G, o, G.sd && G.sd.bf === o.bf && o.zone === 'bf' ? (isFriend(G, o.ctl, G.sd.att) ? 'att' : 'def') : undefined));
+    const role = o => G.sd && G.sd.bf === o.bf && o.zone === 'bf' ? (isFriend(G, o.ctl, G.sd.att) ? 'att' : 'def') : undefined;
+    const dead = all(G, o => inPlay(o) && isUnit(o) && o.dmg > 0 && (o.dmg >= might(G, o, role(o)) || executed(G, o)));
     if (!dead.length) break;
-    for (const o of dead) die(G, o);
+    for (const o of dead) { if (o.dmg < might(G, o, role(o))) burnLog(G, o); die(G, o); }
   }
   G.bfs.forEach((b, i) => {
     if (G.sd && G.sd.bf === i) return;
@@ -1552,7 +1580,7 @@ function endTurn(G, pi) {
   finishTurn(G, pi);
 }
 function finishTurn(G, pi) {
-  for (const o of all(G, x => inPlay(x))) { o.dmg = 0; o.tmp = 0; o.stun = false; o.grant = {}; o.moved = false; }
+  for (const o of all(G, x => inPlay(x))) { o.dmg = 0; o.by = undefined; o.tmp = 0; o.stun = false; o.grant = {}; o.moved = false; }
   for (let q = 0; q < nSeats(G); q++) { emptyPool(G, q); G.P[q].scored = []; G.P[q].played = 0; }
   G.endAfter = false; G.noScore = [];
   if (G.win !== null) return;

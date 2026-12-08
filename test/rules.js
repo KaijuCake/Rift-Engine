@@ -145,5 +145,25 @@ const tokens = (G, pi) => Object.values(G.O).filter(o => o.tok && o.ctl === pi &
   for (let k = 0; k < 12 && (G.prio || G.pend || G.sd); k++) { if (G.prio || !G.pend) RB.act(G, G.prio ? G.prio.pi : G.sd.focus, { t: 'pass' }); else if (G.pend.kind === 'choice') RB.act(G, G.pend.pi, { t: 'answer', choice: 0 }); else RB.act(G, G.pend.pi, { t: 'answer', uids: [] }); }
   check(a.zone === 'base' && d.zone === 'bf' && G.log.some(l => /fall back/.test(l.t)), 'surviving attackers fall back to base, defenders stay');
 }
+/* Elder Dragon: on play, deal 1 to up to one enemy unit per location; any damage you deal kills enemy units */
+{
+  const G = setup(); const ed = give(G, 0, 'Elder Dragon'); runes(G, 0, Array(12).fill('Body'));
+  const big = give(G, 1, 'Kadregrin the Infernal', 'base'); const mid = give(G, 1, 'Tryndamere, Barbarian', 'base'); mid.zone = 'bf'; mid.bf = 0; G.bfs[0].ctrl = 1;
+  const mine = give(G, 0, 'Clockwork Keeper', 'base');
+  const po = opts(G, 0, ed).find(x => x.dest === 'base');
+  check(!!po, 'Elder Dragon is playable to base');
+  check(RB.act(G, 0, Object.assign({ t: 'play', uid: ed.uid }, po)).ok, 'Elder Dragon resolves its play');
+  check((G.vfx || []).some(e => e.k === 'elder' && e.uid === ed.uid), 'Elder Dragon entrance event for every viewer');
+  const picks = [];
+  for (let k = 0; k < 6 && G.pend && G.pend.kind === 'target'; k++) { picks.push(G.pend.cands.slice()); RB.act(G, 0, { t: 'answer', uids: [G.pend.cands[0]] }); }
+  check(picks.length === 2 && picks.every(c => c.length === 1), 'one target choice per location with an enemy unit (their base, the battlefield)');
+  check(!picks.flat().includes(mine.uid), 'friendly units are never offered');
+  check(big.zone === 'trash' && mid.zone === 'trash', 'one damage kills enemy units while Elder Dragon is in play');
+  check((G.vfx || []).filter(e => e.k === 'burn').length === 2 && G.log.some(l => /Elder Dragon burns/.test(l.t)), 'each execute is logged and burns on screen');
+  // damage from someone without Elder Dragon still needs to be lethal
+  const G2 = setup(); const u = give(G2, 1, 'Kadregrin the Infernal', 'base'); const ed2 = give(G2, 1, 'Elder Dragon', 'base');
+  G2.manualOk = true; u.dmg = 1; u.by = [0]; RB.settle && RB.settle(G2);
+  check(u.zone === 'base', 'a 1-damage hit from a player without Elder Dragon does not kill');
+}
 module.exports = { setup, give, runes, byName, check, opts };
 if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }

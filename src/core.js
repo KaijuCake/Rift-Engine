@@ -86,6 +86,7 @@ function parseTarget(ph) {
   if (/^(me|this|itself)$/.test(ph)) return { self: true };
   if (/^(it|them|that unit)$/.test(ph)) return { prev: true };
   let m;
+  if (/ at each location$/.test(ph)) { f.eachLoc = true; ph = ph.replace(/ at each location$/, ''); }
   if ((m = ph.match(/^(?:each of )?up to (\w+) /))) { f.n = NUMW[m[1]] || +m[1] || 1; f.upTo = true; ph = ph.slice(m[0].length); }
   if (/^(each|all|every)\b/.test(ph) || /^(?:the )?(?:enemy |friendly |other )*units\b/.test(ph)) { f.all = true; }
   if (/enemy|opposing/.test(ph)) f.side = 'enemy';
@@ -228,6 +229,7 @@ function parseCard(c) {
   if (!t) { fx.auto = true; return fx; }
   let body = t.replace(/\([^()]*\)/g, '').replace(/\s+/g, ' ').trim();
   body = body.replace(/reveal the top card of your Main Deck\. If it's an? (spell|unit|gear), draw it\./gi, "reveal the top card of your Main Deck, drawing it if it's a $1.");
+  body = body.replace(/When you play me, choose up to (one|two) (enemy|friendly)? ?units? at each location\. Deal (\d+) to (?:them|it)\./gi, (x, n, side, d) => `When you play me, deal ${d} to up to ${n} ${side ? side + ' ' : ''}unit at each location.`);
   body = body.replace(/\[Equip\] (?:\{[^}]+\})+\s*/g, '').replace(/\[Repeat\] (?:\{[^}]+\})+\s*/g, '');
   const KW = /\[(?:Accelerate|Assault(?: \d+)?|Shield(?: \d+)?|Tank|Ganking|Hidden|Temporary|Deflect(?: \d+)?|Backline|Ambush|Deploy|Quick-Draw|Vision|Unique|Mighty|Hunt(?: \d+)?|Repeat|Weaponmaster|Action|Reaction)\]/g;
   const KWL = new RegExp('^(?:' + KW.source + '[\\s,]*)+');
@@ -254,6 +256,7 @@ function parseCard(c) {
     [/^I must be assigned combat damage last\.?$/i, () => ({ k: 'backline' })],
     [/^I can't be chosen by enemy spells and abilities\.?$/i, () => ({ k: 'untargetable' })],
     [/^Units can move here from anywhere\.?$/i, () => ({ k: 'moveAnywhere' })],
+    [/^Any amount of your damage is enough to kill enemy units\.?$/i, () => ({ k: 'anyDmgKills' })],
     [/^\[Level (\d+)\] \[>\] I have \+(\d+) \{M\}(?: and enter ready)?\.?$/i, m => ({ k: 'level', lv: +m[1], n: +m[2], ready: /enter ready/.test(m[0]) })],
     [/^\[Legion\] — I cost \{(\d+)\} less\.?$/i, m => ({ k: 'legionCost', n: +m[1] })],
   ];
