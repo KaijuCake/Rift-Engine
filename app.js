@@ -487,10 +487,10 @@ function doAct(a) {
 /* ------------------------------------------------------------ board rendering */
 const RM = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
-function cardHtml(o, extra, attrs) {
+function cardHtml(o, extra, xs) {
   const G = S.G, c = card(o.c);
   const showFace = o.c !== HID() && !(o.fd && o.own !== S.me && !(S.mode === 'watch' && !S.net));
-  const ex = attrs || '';
+  const ex = xs ? `style="${xs}"` : '';
   if (!showFace || !c) return `<button class="cd back ${extra || ''}" data-u="${o.uid}" ${ex} aria-label="Face-down card"><span class="nm">${o.fd ? 'Hidden' : ''}</span></button>`;
   const cls = ['cd']; const art = S.art && c.img;
   if (art) cls.push('art');
@@ -506,7 +506,7 @@ function cardHtml(o, extra, attrs) {
   const cost = (c.type === 'U' || c.type === 'S' || c.type === 'G') ? `<span class="co">${c.e}${c.p ? `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(Math.min(c.p, 3)) : ''}</span>` : '';
   const bd = [o.buff ? '<span class="buff">+1</span>' : '', o.stun ? '<span class="stun">Stun</span>' : '', c.type === 'G' && !art ? '<span>Gear</span>' : '', o.fd ? '<span>Hidden</span>' : ''].join('');
   const w = o.zone === 'hand' || (extra || '').includes('big') ? 260 : 200;
-  return `<button class="${cls.join(' ')}" style="${domStyle(c)}" data-u="${o.uid}" data-dmg="${o.dmg || 0}" ${ex} aria-label="${esc(c.name)}${c.type === 'U' && !o.fd ? ', might ' + (o.zone === 'base' || o.zone === 'bf' ? RB.might(G, o) : c.m) : ''}${o.exh ? ', exhausted' : ''}">${art ? img(c, w) : ''}${cost}<span class="nm">${esc(c.name)}</span>${mt}${o.dmg ? `<span class="dm">${o.dmg}</span>` : ''}${bd ? `<span class="bd">${bd}</span>` : ''}</button>`;
+  return `<button class="${cls.join(' ')}" style="${domStyle(c)}${xs ? ';' + xs : ''}" data-u="${o.uid}" data-dmg="${o.dmg || 0}" aria-label="${esc(c.name)}${c.type === 'U' && !o.fd ? ', might ' + (o.zone === 'base' || o.zone === 'bf' ? RB.might(G, o) : c.m) : ''}${o.exh ? ', exhausted' : ''}">${art ? img(c, w) : ''}${cost}<span class="nm">${esc(c.name)}</span>${mt}${o.dmg ? `<span class="dm">${o.dmg}</span>` : ''}${bd ? `<span class="bd">${bd}</span>` : ''}</button>`;
 }
 function myTurnUI(G, me) { return RB.actor(G) === me && !G.bots[me] && !(S.net && S.net.role === 'spec'); }
 function cardState(o) {
@@ -546,7 +546,7 @@ function matHtml(pi, objs, withGear) {
   const top = p.trash.length ? G.O[p.trash[p.trash.length - 1]] : null;
   const topImg = top && S.art && card(top.c) && card(top.c).img ? img(card(top.c), 160) : '';
   return `<div class="mat">
-    <div class="slot lc"><label>Legend · Champion</label>${L ? cardHtml(L, 'small ' + cardState(L)) : ''}${ch && ch.zone === 'champ' ? cardHtml(ch, 'small ' + cardState(ch)) : ''}</div>
+    <div class="slot lc"><label>${ch && ch.zone === 'champ' ? 'Legend · Champion' : 'Legend'}</label>${L ? cardHtml(L, 'small ' + cardState(L)) : ''}${ch && ch.zone === 'champ' ? cardHtml(ch, 'small ' + cardState(ch)) : ''}</div>
     <div class="slot base" data-lane="base${pi}"><label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>
     <div class="slot piles"><label>Deck · Trash</label><span class="pile" data-pile="deck${pi}" title="${p.deck.length} cards in deck"><span class="n">${p.deck.length}</span><span class="t">Deck</span></span><button class="pile trash" data-pile="trash${pi}" data-act="trash" data-p="${pi}" title="${p.trash.length} cards in trash">${topImg}<span class="n">${p.trash.length}</span><span class="t">Trash</span></button></div>
   </div>`;
@@ -580,7 +580,7 @@ function renderGame() {
   const spec = (S.net && S.net.role === 'spec') || showOpHand;
   const canGoBase = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).includes('base'));
   const hand = G.P[me].hand, n = hand.length;
-  const handHtml = hand.map((u, k) => cardHtml(G.O[u], cardState(G.O[u]), `style="--r:${n > 1 ? ((k - (n - 1) / 2) * Math.min(4, 24 / n)).toFixed(2) : 0}deg"`)).join('');
+  const handHtml = hand.map((u, k) => cardHtml(G.O[u], cardState(G.O[u]), `--r:${n > 1 ? ((k - (n - 1) / 2) * Math.min(3.5, 20 / n)).toFixed(2) : 0}deg;--lift:${n > 1 ? (Math.pow((k - (n - 1) / 2) / ((n - 1) / 2 || 1), 2) * 0.05).toFixed(3) : 0}`)).join('');
   $('#app').innerHTML = `<div class="game"><div class="table">
     <section class="side op">${hudHtml(op, 'op')}${runeRowHtml(op)}${matHtml(op, objs, withGear)}
       ${showOpHand ? `<div class="ophand">${G.P[op].hand.map(u => cardHtml(G.O[u], '')).join('')}</div>` : ''}</section>

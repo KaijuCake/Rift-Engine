@@ -125,9 +125,9 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
    The battlefields sit on the centre line; your hand fans along the bottom. Card size scales with the viewport height. */
 .game{display:grid;grid-template-columns:minmax(0,1fr);min-height:100dvh;background:var(--felt);background-image:var(--hex)}
 @media(min-width:1100px){.game{grid-template-columns:minmax(0,1fr) 300px}}
-.table{--cw:clamp(64px,calc((100dvh - 330px) / 7.1),112px);--ch:calc(var(--cw) * 1.396);--hw:calc(var(--cw) * 1.22);--hh:calc(var(--hw) * 1.396);
-  display:flex;flex-direction:column;gap:6px;padding:8px 10px calc(var(--hh) * .5 + 96px);max-width:1180px;width:100%;margin:0 auto}
-@media(max-width:700px){.table{--cw:clamp(60px,17vw,72px);--hw:clamp(82px,23vw,100px);padding:6px 6px calc(var(--hh) + 96px)}}
+.table{--cw:clamp(62px,calc((100dvh - 370px) / 7.3),108px);--ch:calc(var(--cw) * 1.396);--hw:calc(var(--cw) * 1.22);--hh:calc(var(--hw) * 1.396);
+  display:flex;flex-direction:column;gap:6px;padding:8px 10px 100px;max-width:1180px;width:100%;margin:0 auto}
+@media(max-width:700px){.table{--cw:clamp(60px,17vw,72px);--hw:clamp(82px,23vw,100px);padding:6px 6px 104px}}
 /* HUD rail */
 .hud{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:4px 4px}
 .who{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;font-size:21px;display:flex;align-items:center;gap:8px}
@@ -190,16 +190,12 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .bf .tot.t1{top:4px}.bf .tot.t2{bottom:4px}
 .bf .go{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);z-index:3;min-height:42px;white-space:nowrap}
 /* hand: a fan along the bottom edge */
-.handbar{position:fixed;left:0;right:0;bottom:62px;z-index:25;pointer-events:none;display:flex;justify-content:center;padding:0 10px}
-@media(min-width:1100px){.handbar{right:300px}}
-.hand{pointer-events:auto;display:flex;align-items:flex-end;justify-content:center;max-width:min(1000px,100%);padding:10px 8px 0;overflow-x:auto;overflow-y:visible}
-.hand .cd{width:var(--hw);height:var(--hh);flex:none;margin-left:calc(var(--hw) * -.16);transform:translateY(calc(var(--hh) * .32))}
+.handbar{position:relative;display:flex;justify-content:center;padding:2px 0 0;margin-top:2px}
+.hand{display:flex;align-items:flex-end;justify-content:center;max-width:100%;padding:14px 12px 6px;overflow-x:auto;overflow-y:visible;min-height:calc(var(--hh) + 20px)}
+.hand .cd{width:var(--hw);height:var(--hh);flex:none;margin-left:calc(var(--hw) * -.12)}
 .hand .cd:first-child{margin-left:0}
-.hand .cd:hover,.hand .cd.pick,.hand .cd.tgt{transform:translateY(0);z-index:3}
-.hand .cd.can{transform:translateY(calc(var(--hh) * .22))}
-.hand .cd.can:hover{transform:translateY(-4px)}
 .hand .lab{position:absolute;left:12px;bottom:calc(100% - 6px);font:600 11px Barlow,sans-serif;color:var(--mute)}
-@media(max-width:700px){.handbar{bottom:58px;justify-content:flex-start}.hand{justify-content:flex-start;padding-top:6px;gap:6px}.hand .cd{margin-left:0;transform:none}.hand .cd.can{transform:none}}
+@media(max-width:700px){.handbar{justify-content:flex-start}.hand{justify-content:flex-start;padding-top:8px;gap:6px}.hand .cd{margin-left:0}}
 .ophand{display:flex;gap:6px;overflow-x:auto;padding:4px 2px}
 .ophand .cd{width:var(--cw);height:var(--ch)}
 /* card frame */
@@ -250,10 +246,9 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .die.rolling svg{animation:tumble .18s linear infinite}
 @keyframes tumble{0%{transform:rotate(0)}50%{transform:rotate(14deg) translateY(-6px)}100%{transform:rotate(0)}}
 /* hand fan: gentle arc, cards rise on hover */
-.hand .cd{transform:translateY(calc(var(--hh) * .32)) rotate(var(--r,0deg));transform-origin:50% 120%}
-.hand .cd.can{transform:translateY(calc(var(--hh) * .24)) rotate(var(--r,0deg))}
-.hand .cd:hover,.hand .cd.pick,.hand .cd.tgt,.hand .cd.can:hover{transform:translateY(-6px) rotate(0) scale(1.04);z-index:5}
-@media(max-width:700px){.hand .cd,.hand .cd.can{transform:none}.hand .cd:hover{transform:translateY(-4px)}}
+.hand .cd{transform:rotate(var(--r,0deg)) translateY(calc(var(--hh) * var(--lift,0)));transform-origin:50% 130%}
+.hand .cd:hover,.hand .cd.pick,.hand .cd.tgt{transform:translateY(-12px) rotate(0) scale(1.06);z-index:5}
+@media(max-width:700px){.hand .cd{transform:none}.hand .cd:hover,.hand .cd.pick{transform:translateY(-6px)}}
 /* table lighting and polish */
 .game{background:radial-gradient(ellipse 80% 55% at 50% 48%,color-mix(in srgb,var(--acc) 9%,transparent),transparent 70%),radial-gradient(ellipse at 50% 120%,rgba(0,0,0,.35),transparent 60%),var(--hex),var(--felt)}
 .side{position:relative}
@@ -291,7 +286,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .cover.roll{background-color:color-mix(in srgb,var(--felt) 94%,transparent)}
 /* action bar */
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:color-mix(in srgb,var(--felt) 90%,transparent);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:8px max(2vw,8px) calc(8px + env(safe-area-inset-bottom))}
-@media(min-width:1100px){.bar{right:320px}}
+@media(min-width:1100px){.bar{left:auto;right:0;width:300px;border-top:1px solid var(--line);border-left:1px solid var(--line);padding:12px}.bar .row{flex-wrap:wrap;overflow:visible}.bar .msgl{font-size:16px}.side-log{padding-bottom:230px!important}.table{padding-bottom:18px!important;--cw:clamp(62px,calc((100dvh - 330px) / 7.4),112px)}}
 .bar .msgl{font-size:15px;font-weight:600;margin-bottom:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .bar .msgl small{font-weight:400;color:var(--mute)}
 .bar .row{flex-wrap:nowrap;overflow-x:auto}
