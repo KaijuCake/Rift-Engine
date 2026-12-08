@@ -670,6 +670,7 @@ function renderGame() {
   </div><aside class="side-log log" aria-label="Game log">${logHtml(160)}</aside></div>
   ${barHtml()}${overlayHtml()}`;
   restoreScrolls(scrolls);
+  fixBfArt();
   const sl = document.querySelector('.side-log'); if (sl) sl.scrollTop = sl.scrollHeight;
   if (before && before.gid === S.G.gid) runAnim(before); // a new game (rematch, next game, rewind) reuses card ids: don't animate across games
   // a battlefield joined the board mid-game (Baron Nashor's Baron Pit): play its entrance
@@ -761,6 +762,19 @@ function reveal(o) {
   document.body.appendChild(g);
   g.animate([{ opacity: 0, transform: 'translate(-50%,-50%) perspective(800px) rotateY(90deg) scale(.7)' }, { opacity: 1, transform: 'translate(-50%,-50%) perspective(800px) rotateY(0) scale(1)', offset: 0.25 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.8 }, { opacity: 0, transform: 'translate(-50%,-60%) scale(.9)' }], { duration: 1700, easing: EASE, fill: 'forwards' }).onfinish = () => g.remove();
 }
+/* ------------------------------------------------------------ battlefield art that ships rotated (token battlefields like Baron Pit are stored portrait) */
+const ART_ORI = {};
+function fixBfArt() {
+  document.querySelectorAll('.bf.hasart').forEach(el => {
+    const m = /url\('([^']+)'\)/.exec(el.getAttribute('style') || ''); if (!m) return;
+    const u = m[1], k = ART_ORI[u];
+    if (k === undefined) { ART_ORI[u] = null; const im = new Image(); im.onload = () => { ART_ORI[u] = im.naturalHeight > im.naturalWidth; if (ART_ORI[u]) fixBfArt(); }; im.src = u; return; }
+    if (k && !el.querySelector('.bfrot')) { el.classList.add('rot'); const d = document.createElement('div'); d.className = 'bfrot'; d.style.backgroundImage = `url('${u}')`; el.prepend(d); sizeRot(d); }
+  });
+}
+function sizeRot(d) { const el = d.parentElement; if (!el) return; d.style.width = el.clientHeight + 'px'; d.style.height = el.clientWidth + 'px'; }
+addEventListener('resize', () => document.querySelectorAll('.bfrot').forEach(sizeRot));
+
 /* ------------------------------------------------------------ Baron Nashor: burrow from the hand, erupt as Baron Pit */
 function bfIntro(i, before) {
   const G = S.G, b = G.bfs[i]; if (!b) return;
