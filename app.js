@@ -1834,6 +1834,12 @@ function predictOverlay() {
     <div class="ptiles" style="--cw:clamp(84px,17vw,140px);--ch:calc(var(--cw) * 1.396)">${S.pred.keep.map((u, k) => tile(u, k, true)).join('')}${S.pred.rec.map((u, k) => tile(u, k, false)).join('')}</div>
     <div class="row" style="justify-content:center;margin-top:12px"><button class="btn pri" data-act="predok">Done${S.pred.rec.length ? ` · recycle ${S.pred.rec.length}` : ''}</button><button class="btn" data-act="predauto">Choose for me</button></div></div></div>`;
 }
+function mullOrder(G, me) {
+  const n = G.n || G.P.length, pos = (me - G.first + n) % n;
+  if (pos === 0) return 'You go first.';
+  const ord = ['first', 'second', 'third', 'fourth'][pos] || (pos + 1) + 'th';
+  return pos === n - 1 ? `You go ${ord} and channel an extra rune on turn 1.` : `You go ${ord}.`;
+}
 function overlayHtml() {
   const G = S.G, me = humanSeat(), P = G.pend;
   if (P && P.kind === 'predict' && P.pi === me && myTurnUI(G, me) && P.cards && !S.cover) return predictOverlay();
@@ -1841,7 +1847,7 @@ function overlayHtml() {
   if (G.roll && G.phase === 'roll' && !S.cover) return rollOverlay();
   if (S.cover) return `<div class="cover"><div><h2 class="cn">${esc(poss(G.names[me]))} turn to act</h2><p class="muted">Pass the device, then reveal.</p><button class="btn pri" data-act="uncover">Reveal my hand</button></div></div>`;
   if (P && P.kind === 'mull' && P.pi === me && myTurnUI(G, me)) {
-    return `<div class="cover"><div><h2 class="cn">Opening hand</h2><p class="muted">Tap up to 2 cards to put on the bottom and redraw. ${G.first === me ? 'You go first.' : 'You go second and channel an extra rune on turn 1.'}</p>
+    return `<div class="cover"><div><h2 class="cn">Opening hand</h2><p class="muted">Tap up to 2 cards to put on the bottom and redraw. ${mullOrder(G, me)}</p>
     <div class="mull" style="--cw:clamp(96px,22vw,150px);--ch:calc(var(--cw) * 1.396)">${G.P[me].hand.map(u => cardHtml(G.O[u], 'big ' + (S.picks.includes(u) ? 'pick' : '')).replace('data-u=', 'data-mu=')).join('')}</div>
     <button class="btn pri" data-act="mull">${S.picks.length ? 'Redraw ' + S.picks.length : 'Keep hand'}</button></div></div>`;
   }
