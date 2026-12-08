@@ -1,0 +1,440 @@
+/* Riftbound engine: card database, effect parser, deck codes, rules, bot.
+   Runs in the browser (window.RB) and in Node (module.exports). */
+(function (root) {
+'use strict';
+const DOMAINS = ['Fury', 'Calm', 'Mind', 'Body', 'Chaos', 'Order'];
+const WIN = 8;
+let CARDS = [], CODES = {}, BYNAME = {}, DBV = '', IMG = '', HIDDEN = -1;
+
+/* ------------------------------------------------------------------ DB */
+function normName(s) {
+  return String(s).toLowerCase().replace(/\s+-\s+/g, ', ').replace(/[’`]/g, "'")
+    .replace(/\s*\([^()]*\)\s*$/, '').replace(/[^a-z0-9',!? ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function loadDB(json) {
+  DBV = json.v; CODES = json.codes; BYNAME = {}; IMG = json.img || '';
+  CARDS = json.cards.map((r, i) => {
+    const c = { i, name: r[0], type: r[1], sup: r[2], dom: r[3], e: r[4] || 0, p: r[5] || 0, m: r[6] || 0,
+      tags: r[7], text: r[8], kwl: r[9], banned: !!r[10], img: r[11] || '' };
+    c.kw = parseKeywords(c.text);
+    c.fx = parseCard(c);
+    const k = normName(c.name);
+    if (!(k in BYNAME) || c.sup !== 'Token') BYNAME[k] = i;
+    return c;
+  });
+  HIDDEN = CARDS.length;
+  CARDS.push({ i: HIDDEN, name: 'Hidden card', type: 'X', sup: '', dom: [], e: 0, p: 0, m: 0, tags: [], text: '', kwl: [], banned: false, img: '',
+    kw: { assault: 0, shield: 0, deflect: 0 }, fx: parseCard({ type: 'X', text: '' }) });
+  return CARDS.length - 1;
+}
+function imgUrl(c, w) { return c && c.img ? IMG + c.img + (w ? '?w=' + w + '&auto=format' : '') : ''; }
+const card = i => CARDS[i];
+function findCard(name) {
+  const k = normName(name);
+  if (k in BYNAME) return BYNAME[k];
+  const alt = k.replace(/, /g, ' ');
+  for (const n in BYNAME) if (n.replace(/, /g, ' ') === alt) return BYNAME[n];
+  for (const n in BYNAME) if (n.startsWith(k) && CARDS[BYNAME[n]].sup !== 'Token') return BYNAME[n];
+  return -1;
+}
+function findToken(name) {
+  const k = normName(name);
+  const hit = CARDS.find(c => c.sup === 'Token' && normName(c.name) === k);
+  return hit ? hit.i : -1;
+}
+
+/* ------------------------------------------------------------ keywords */
+function parseKeywords(t) {
+  const kw = {};
+  const num = (re) => { const m = t.match(re); return m ? (m[1] ? +m[1] : 1) : 0; };
+  // only count keywords that describe this card (not "give a unit [Assault]")
+  const own = t.replace(/give[^.]*?\]/gi, '').replace(/(?:with|have|has|gains?|get) \[[^\]]+\]/gi, '').replace(/units? (?:here )?have \[[^\]]+\]/gi, '').replace(/\[Level \d+\] \[>\][^.]*\./g, '');
+  const has = k => new RegExp('\\[' + k + '(?: \\d+)?\\]', 'i').test(own);
+  kw.assault = /\[Assault/.test(own) ? (num(/\[Assault (\d+)\]/) || 1) : 0;
+  kw.shield = /\[Shield/.test(own) ? (num(/\[Shield (\d+)\]/) || 1) : 0;
+  kw.deflect = /\[Deflect/.test(own) ? (num(/\[Deflect (\d+)\]/) || 1) : 0;
+  for (const k of ['Tank', 'Ganking', 'Accelerate', 'Action', 'Reaction', 'Hidden', 'Temporary', 'Backline', 'Ambush', 'Deploy', 'Quick-Draw', 'Vision', 'Legion', 'Equip', 'Unique'])
+    if (has(k)) kw[k.toLowerCase().replace('-', '')] = true;
+  if (kw.quickdraw) kw.reaction = true;
+  const h = t.match(/\[Hunt(?: (\d+))?\]/); if (h) kw.hunt = +(h[1] || 1);
+  const eq = t.match(/\[Equip\] ((?:\{[^}]+\})+)/); if (eq) kw.equipCost = parseCost(eq[1]);
+  return kw;
+}
+
+/* ------------------------------------------------------------ cost text */
+function parseCost(s) {
+  const c = { e: 0, p: {}, any: 0, tap: false, discard: 0, killThis: false, xp: 0 };
+  for (const m of s.matchAll(/\{([^}]+)\}/g)) {
+    const v = m[1];
+    if (/^\d+$/.test(v)) c.e += +v;
+    else if (v === 'A') c.any++;
+    else if (v === 'T') c.tap = true;
+    else if (DOMAINS.includes(v)) c.p[v] = (c.p[v] || 0) + 1;
+  }
+  const d = s.match(/discard (\d+)/i); if (d) c.discard = +d[1];
+  if (/kill this/i.test(s)) c.killThis = true;
+  const x = s.match(/spend (\d+) xp/i); if (x) c.xp = +x[1];
+  return c;
+}
+
+/* --------------------------------------------------------- effect parser */
+const NUMW = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5 };
+function parseTarget(ph) {
+  ph = ph.trim().replace(/\.$/, '');
+  const f = { side: 'any', where: 'any', kinds: ['U'], all: false, n: 1, upTo: false };
+  if (/^(me|this|itself)$/.test(ph)) return { self: true };
+  if (/^(it|them|that unit)$/.test(ph)) return { prev: true };
+  let m;
+  if ((m = ph.match(/^(?:each of )?up to (\w+) /))) { f.n = NUMW[m[1]] || +m[1] || 1; f.upTo = true; ph = ph.slice(m[0].length); }
+  if (/^(each|all|every)\b/.test(ph) || /^(?:the )?(?:enemy |friendly |other )*units\b/.test(ph)) { f.all = true; }
+  if (/enemy|opposing/.test(ph)) f.side = 'enemy';
+  else if (/friendly|your|you control/.test(ph)) f.side = 'friend';
+  if (/another|other/.test(ph)) f.notSelf = true;
+  if (/at a battlefield|at battlefields/.test(ph)) f.where = 'bf';
+  else if (/\bhere\b|at this battlefield|there/.test(ph)) f.where = 'here';
+  else if (/in (?:a |your |its )?base/.test(ph)) f.where = 'base';
+  else if (/in (?:a )?(?:combat|showdown)/.test(ph)) { f.where = 'sd'; ph = ph.replace(/in (?:a )?(?:combat|showdown)/, ''); }
+  if (/unit or gear|gear or unit/.test(ph)) f.kinds = ['U', 'G'];
+  else if (/\bgear\b/.test(ph) && !/unit/.test(ph)) f.kinds = ['G'];
+  else if (!/\bunits?\b/.test(ph)) return null;
+  if ((m = ph.match(/with (\d+) \{M\} or less/))) f.maxM = +m[1];
+  if ((m = ph.match(/with (\d+) \{M\} or more/))) f.minM = +m[1];
+  if ((m = ph.match(/with less than (\d+) \{M\}/))) f.maxM = +m[1] - 1;
+  if (/exhausted/.test(ph)) f.exhausted = true;
+  if (/(?:that|which|who) (?:moved|attacked|is|was|has|have|died)|token|named|with \[|buffed|stunned|damaged|in a showdown|in combat|attacking|defending|\bmight\b(?! or)/.test(ph)) return null;
+  return f;
+}
+function parseClause(c) {
+  c = c.trim().replace(/^then,? /, '').replace(/^(?:you may|may) /, '').replace(/[.]$/, '');
+  if (!c) return [];
+  let m;
+  const T = (ph) => parseTarget(ph);
+  if ((m = c.match(/^draw (\d+|a card|one)$/))) return [{ op: 'draw', n: +m[1] || 1 }];
+  if ((m = c.match(/^discard (\d+)$/))) return [{ op: 'discard', n: +m[1] }];
+  if ((m = c.match(/^discard (\d+), then draw (\d+)$/))) return [{ op: 'discard', n: +m[1] }, { op: 'draw', n: +m[2] }];
+  if ((m = c.match(/^deal (\d+) to (.+)$/))) { const t = T(m[2]); return t ? [{ op: 'dmg', n: +m[1], t }] : null; }
+  if ((m = c.match(/^kill (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'kill', t }] : null; }
+  if ((m = c.match(/^give (.+?) ([+-]\d+) \{M\} this turn(?:, to a minimum of 1 \{M\})?$/))) { const t = T(m[1]); return t ? [{ op: 'might', n: +m[2], t }] : null; }
+  if ((m = c.match(/^give (.+?) \[(Ganking|Tank|Assault|Shield|Deflect|Backline)(?: (\d+))?\] this turn$/))) { const t = T(m[1]); return t ? [{ op: 'grant', k: m[2].toLowerCase(), n: +(m[3] || 1), t }] : null; }
+  if ((m = c.match(/^(?:\[buff\]|buff) (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'buff', t }] : null; }
+  if ((m = c.match(/^stun (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'stun', t }] : null; }
+  if ((m = c.match(/^ready (?:up to )?(\d+|a|one|two) runes?$/))) return [{ op: 'readyRunes', n: NUMW[m[1]] || +m[1] }];
+  if ((m = c.match(/^ready (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'ready', t }] : null; }
+  if ((m = c.match(/^exhaust (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'exhaust', t }] : null; }
+  if ((m = c.match(/^return (.+?) to (?:its|their) owners?'?s? hands?$/))) { const t = T(m[1]); return t ? [{ op: 'bounce', t }] : null; }
+  if ((m = c.match(/^(?:recall|move) (.+?)(?: to (?:its|their) base)?$/)) && /^recall|to (?:its|their) base$/.test(c)) { const t = T(m[1]); return t ? [{ op: 'recall', t }] : null; }
+  if ((m = c.match(/^heal (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'heal', t }] : null; }
+  if ((m = c.match(/^channel (\d+|a|one|two) runes?( exhausted)?$/))) return [{ op: 'channel', n: NUMW[m[1]] || +m[1], exh: !!m[2] }];
+  if ((m = c.match(/^play (a|an|one|two|three|four|\d+) (ready )?(\d+) \{M\} ([A-Za-z' ]+?) unit tokens?(?: with \[(\w+)\])?(?: (to your base|at your base|into your base|in your base|here|there|to (?:a|this|that) battlefield(?: you control)?))?$/)))
+    return [{ op: 'token', n: NUMW[m[1]] || +m[1], ready: !!m[2], m: +m[3], name: m[4], kw: m[5] ? m[5].toLowerCase() : null, where: m[6] && /here|there|this|that/.test(m[6]) ? 'here' : 'base' }];
+  if ((m = c.match(/^(?:\[add\]|add) ((?:\{[^}]+\})+)$/i))) return [{ op: 'add', cost: parseCost(m[1]) }];
+  if ((m = c.match(/^(?:you )?(?:score|gain) (\d+|a) points?$/))) return [{ op: 'score', n: +m[1] || 1 }];
+  if (/^counter (?:a|that|an enemy) spell$/.test(c)) return [{ op: 'counter' }];
+  if ((m = c.match(/^gain (\d+) xp$/))) return [{ op: 'xp', n: +m[1] }];
+  return null;
+}
+function parseOps(text) {
+  const body = text.replace(/\([^()]*\)/g, '').replace(/\[>\]/g, '').replace(/\s+/g, ' ').trim();
+  const ops = [], manual = [];
+  if (!body) return { ops, manual };
+  for (let s of body.split(/(?<=[.!])\s+/)) {
+    s = s.trim(); if (!s) continue;
+    const low = s.charAt(0).toLowerCase() + s.slice(1);
+    const parts = low.replace(/[.!]$/, '').split(/,? then |, and (?=draw|deal|give|buff|ready|stun|kill|channel|play)| and then /);
+    let okAll = true; const got = [];
+    for (const p of parts) { const r = parseClause(p); if (!r) { okAll = false; break; } got.push(...r); }
+    if (okAll) ops.push(...got); else manual.push(s);
+  }
+  return { ops, manual };
+}
+function parseCard(c) {
+  const fx = { move: null, play: null, conquer: null, hold: null, death: null, attack: null, defend: null,
+    begin: null, youConquer: null, youHold: null, end: null, bfConquer: null, bfHold: null,
+    abilities: [], statics: [], legionCost: 0, manual: [], legion: false };
+  const t = c.text;
+  if (!t) { fx.auto = true; return fx; }
+  let body = t.replace(/\([^()]*\)/g, '').replace(/\s+/g, ' ').trim();
+  body = body.replace(/\[Equip\] (?:\{[^}]+\})+\s*/g, '');
+  const KW = /\[(?:Accelerate|Assault(?: \d+)?|Shield(?: \d+)?|Tank|Ganking|Hidden|Temporary|Deflect(?: \d+)?|Backline|Ambush|Deploy|Quick-Draw|Vision|Unique|Mighty|Hunt(?: \d+)?|Repeat|Weaponmaster|Action|Reaction)\]/g;
+  const KWL = new RegExp('^(?:' + KW.source + '[\\s,]*)+');
+  const TRIG = [
+    ['play', /^(\[Legion\] — )?When you play (?:me|this)(?: to a battlefield)?, (.+)$/i],
+    ['conquer', /^When I conquer, (.+)$/i], ['hold', /^When I hold, (.+)$/i],
+    ['attack', /^When I attack, (.+)$/i], ['move', /^When I move(?: to a battlefield)?, (.+)$/i], ['defend', /^When I defend, (.+)$/i],
+    ['death', /^\[Deathknell\] —? ?(.+)$/i],
+    ['begin', /^At (?:the )?start of your Beginning Phase, (.+)$/i],
+    ['end', /^At (?:the )?end of your turn, (.+)$/i],
+    ['bfConquer', /^When you conquer here, (.+)$/i], ['bfHold', /^When you hold here, (.+)$/i],
+    ['youConquer', /^When you conquer, (.+)$/i], ['youHold', /^When you hold, (.+)$/i],
+  ];
+  const STAT = [
+    [/^Your units have \+(\d+) \{M\}\.?$/i, m => ({ k: 'allM', n: +m[1] })],
+    [/^Other friendly units (?:have \+(\d+) \{M\} here|here have \+(\d+) \{M\})\.?$/i, m => ({ k: 'hereM', n: +(m[1] || m[2]) })],
+    [/^Other friendly units have \+(\d+) \{M\}\.?$/i, m => ({ k: 'otherM', n: +m[1] })],
+    [/^(?:Other )?friendly units here have \[Assault\]\.?$/i, () => ({ k: 'hereAssault' })],
+    [/^(?:Other )?friendly units here have \[Shield\]\.?$/i, () => ({ k: 'hereShield' })],
+    [/^(?:Other friendly|Your) units enter ready\.?$/i, () => ({ k: 'enterReady' })],
+    [/^Units you play to battlefields you control enter ready\.?$/i, () => ({ k: 'enterReadyBf' })],
+    [/^I enter ready\.?$/i, () => ({ k: 'selfReady' })],
+    [/^I must be assigned combat damage last\.?$/i, () => ({ k: 'backline' })],
+    [/^\[Level (\d+)\] \[>\] I have \+(\d+) \{M\}(?: and enter ready)?\.?$/i, m => ({ k: 'level', lv: +m[1], n: +m[2], ready: /enter ready/.test(m[0]) })],
+    [/^\[Legion\] — I cost \{(\d+)\} less\.?$/i, m => ({ k: 'legionCost', n: +m[1] })],
+  ];
+  const ABIL = /^(?:\[(Reaction|Action)\](?:, \[Legion\])? (?:\[>\] )?)?((?:(?:Discard \d+|Kill this|Spend \d+ XP|Exhaust me|\{[^}]+\})(?:, | )?)+): (?:\[(Reaction|Action)\](?:, \[Legion\])? — )?(.+)$/;
+  const sents = body.split(/(?<=[.!])\s+(?=[A-Z\[{])/).map(x => x.trim()).filter(Boolean);
+  const spellBody = [];
+  let lastAbility = null;
+  for (let s0 of sents) {
+    let s = s0.replace(KWL, '').replace(/^[\s,—]+/, '').trim() || s0;
+    if (/^Use only|^Spend this/i.test(s)) { if (lastAbility) lastAbility.restrict = s; continue; }
+    let done = false;
+    for (const [re, f] of STAT) { const m = s.match(re); if (m) { const st = f(m); if (st.k === 'legionCost') fx.legionCost = st.n; else fx.statics.push(st); done = true; break; } }
+    if (done) continue;
+    const am = s.match(ABIL);
+    if (am) {
+      const cost = parseCost(am[2]);
+      if (cost.tap || cost.e || cost.any || Object.keys(cost.p).length || cost.killThis) {
+        const r = parseOps(am[4].replace(KWL, '').trim());
+        lastAbility = { cost, ops: r.ops, manual: r.manual, text: s, speed: (am[1] || am[3] || '').toLowerCase() };
+        fx.abilities.push(lastAbility); if (r.manual.length) fx.manual.push('Ability: ' + r.manual.join(' '));
+        continue;
+      }
+    }
+    s = s.replace(KWL, '').replace(/^[\s,—]+/, '').trim();
+    if (!s || /^[.\s—,]*$/.test(s)) continue;
+    for (const [k, re] of TRIG) {
+      const m = s.match(re); if (!m) continue;
+      const eff = k === 'play' ? m[2] : m[1];
+      if (k === 'play' && m[1]) fx.legion = true;
+      const r = parseOps(eff);
+      fx[k] = (fx[k] || []).concat(r.ops);
+      if (r.manual.length) fx.manual.push(labelTrig(k) + r.manual.join(' '));
+      done = true; break;
+    }
+    if (done) continue;
+    if (/^\[Legion\] — /.test(s)) { fx.manual.push(s); continue; }
+    if (c.type === 'S') spellBody.push(s); else fx.manual.push(s);
+  }
+  if (c.type === 'S') { const r = parseOps(spellBody.join(' ')); fx.play = r.ops; fx.manual.push(...r.manual); }
+  fx.auto = fx.manual.length === 0;
+  return fx;
+}
+function labelTrig(k) { return ({ play: 'On play: ', conquer: 'On conquer: ', hold: 'On hold: ', death: 'Deathknell: ', attack: 'On attack: ', move: 'On move: ', defend: 'On defend: ', begin: 'Beginning: ', end: 'End of turn: ', bfConquer: 'Conquer here: ', bfHold: 'Hold here: ', youConquer: 'When you conquer: ', youHold: 'When you hold: ' })[k] || ''; }
+
+/* ------------------------------------------------------------ deck codes
+   Implements the Piltover Archive RiftboundDeckCodes format (v1–v6) from its spec. */
+const SETS = { OGN: 0, OGS: 1, ARC: 2, SFD: 3, UNL: 4, VEN: 5, RAD: 6 };
+const VARS = { '': 0, a: 1, s: 2, '*': 2, b: 3 };
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function b32dec(str) {
+  const out = []; let buf = 0, bits = 0;
+  for (const ch of str.replace(/[\s=]/g, '')) {
+    const v = B32.indexOf(ch.toUpperCase()); if (v < 0) throw new Error('Invalid character in deck code');
+    buf = (buf << 5) | v; bits += 5;
+    if (bits >= 8) { bits -= 8; out.push((buf >> bits) & 255); }
+  }
+  return out;
+}
+function b32enc(bytes) {
+  let s = '', buf = 0, bits = 0;
+  for (const b of bytes) { buf = (buf << 8) | b; bits += 8; while (bits >= 5) { bits -= 5; s += B32[(buf >> bits) & 31]; } }
+  if (bits > 0) s += B32[(buf << (5 - bits)) & 31];
+  return s;
+}
+function varint(n) { const o = []; do { let b = n & 127; n >>>= 7; if (n) b |= 128; o.push(b); } while (n); return o; }
+function decodeDeckCode(code) {
+  const b = b32dec(code.trim()); let i = 0;
+  const byte = () => { if (i >= b.length) throw new Error('Deck code ended early'); return b[i++]; };
+  const vi = () => { let r = 0, sh = 0; for (;;) { const x = byte(); r |= (x & 127) << sh; if (!(x & 128)) return r; sh += 7; } };
+  const fv = byte(), format = fv >> 4, ver = fv & 15;
+  if (format !== 1 || ver < 1 || ver > 6) throw new Error('Unsupported deck code version');
+  const setName = n => { const s = Object.keys(SETS).find(k => SETS[k] === n); if (!s) throw new Error('Unknown set in deck code'); return s; };
+  const varName = n => { if (n === 2) return 's'; const v = Object.keys(VARS).find(k => VARS[k] === n); if (v === undefined) throw new Error('Unknown variant'); return v; };
+  let flagged = ver >= 4;
+  if (ver >= 5) flagged = byte() === 1;
+  const num = () => {
+    if (!flagged) return String(vi()).padStart(3, '0');
+    const f = byte(), n = vi();
+    return f === 2 ? 'SP' + n : f === 1 ? 'R' + String(n).padStart(2, '0') : String(n).padStart(3, '0');
+  };
+  const group = (count, out) => {
+    const nc = vi(), set = setName(byte()), v = varName(byte());
+    for (let j = 0; j < nc; j++) out.push({ code: `${set}-${num()}${v}`, count });
+  };
+  const fixed = (max) => { const out = []; for (let c = max; c >= 1; c--) { const g = vi(); for (let k = 0; k < g; k++) group(c, out); } return out; };
+  const sparse = () => { const out = []; const nc = vi(); for (let k = 0; k < nc; k++) { const c = vi(), g = vi(); for (let q = 0; q < g; q++) group(c, out); } return out; };
+  const ref = () => { const set = setName(byte()), v = varName(byte()); return `${set}-${num()}${v}`; };
+  let main, side = [], champ = null, legends = [];
+  if (ver >= 5) { main = sparse(); side = sparse(); }
+  else { main = fixed(12); if (ver >= 2) side = fixed(3); }
+  if (ver >= 3 && i < b.length && byte() === 1) champ = ref();
+  if (ver >= 6) { const n = vi(); for (let k = 0; k < n; k++) legends.push(ref()); }
+  return { main, side, champ, legends };
+}
+function encodeDeckCode(main, side, champ) {
+  const parse = code => { const m = code.match(/^([A-Z0-9]+)-((?:R|SP)?\d+)([a-z*]?)$/); return m && { set: m[1], num: m[2], v: m[3] }; };
+  const all = [...main, ...side];
+  if (all.some(c => !parse(c.code) || !(parse(c.code).set in SETS))) return null;
+  const runeOrSp = all.some(c => /^(R|SP)/.test(parse(c.code).num)) || (champ && /^(R|SP)/.test(parse(champ).num));
+  const special = all.some(c => /^SP/.test(parse(c.code).num));
+  const hi = main.some(c => c.count > 12) || side.some(c => c.count > 3);
+  const ver = hi || special ? 5 : runeOrSp ? 4 : 3, flagged = runeOrSp;
+  const numBytes = n => { if (ver < 4 && !flagged) return varint(parseInt(n)); if (ver >= 5 && !flagged) return varint(parseInt(n));
+    if (n.startsWith('SP')) return [2, ...varint(parseInt(n.slice(2)))]; if (n.startsWith('R')) return [1, ...varint(parseInt(n.slice(1)))]; return [0, ...varint(parseInt(n))]; };
+  const groups = cards => { const g = new Map(); for (const c of cards) { const p = parse(c.code), k = SETS[p.set] * 10 + VARS[p.v]; if (!g.has(k)) g.set(k, { set: SETS[p.set], v: VARS[p.v], nums: [] }); g.get(k).nums.push(p.num); }
+    return [...g.values()].sort((a, b) => a.set - b.set || a.v - b.v).map(x => (x.nums.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), x)); };
+  const out = [(1 << 4) | ver];
+  const writeGroups = gs => { for (const g of gs) { out.push(...varint(g.nums.length), g.set, g.v); for (const n of g.nums) out.push(...numBytes(n)); } };
+  const section = (cards, max) => {
+    if (ver >= 5) { const counts = [...new Set(cards.map(c => c.count))].sort((a, b) => b - a); out.push(...varint(counts.length));
+      for (const c of counts) { const gs = groups(cards.filter(x => x.count === c)); out.push(...varint(c), ...varint(gs.length)); writeGroups(gs); } }
+    else for (let c = max; c >= 1; c--) { const gs = groups(cards.filter(x => x.count === c)); out.push(...varint(gs.length)); writeGroups(gs); }
+  };
+  if (ver >= 5) out.push(flagged ? 1 : 0);
+  section(main, 12); section(side, 3);
+  if (champ) { const p = parse(champ); out.push(1, SETS[p.set], VARS[p.v], ...numBytes(p.num)); } else out.push(0);
+  return b32enc(out);
+}
+
+/* ------------------------------------------------------------ deck model
+   deck = {name, legend, champ, main:[idx...], runes:[idx...], bfs:[idx...], side:[idx...]} */
+function deckFromEntries(entries, champCode, name) {
+  const d = { name: name || '', legend: -1, champ: -1, main: [], runes: [], bfs: [], side: [], unknown: [] };
+  for (const e of entries) {
+    const idx = e.idx !== undefined ? e.idx : (e.code ? (CODES[e.code] ?? CODES[e.code.replace(/s$/, '*')] ?? -1) : findCard(e.name));
+    if (idx < 0 || idx === undefined) { d.unknown.push(e.name || e.code); continue; }
+    const c = CARDS[idx];
+    for (let k = 0; k < e.count; k++) {
+      if (e.section === 'side') d.side.push(idx);
+      else if (c.type === 'L') { if (d.legend < 0) d.legend = idx; }
+      else if (c.type === 'R') d.runes.push(idx);
+      else if (c.type === 'B') d.bfs.push(idx);
+      else if (e.section === 'champ' && d.champ < 0) d.champ = idx;
+      else d.main.push(idx);
+    }
+  }
+  if (champCode) { const ci = CODES[champCode] ?? CODES[champCode.replace(/s$/, '*')]; if (ci !== undefined) { const at = d.main.indexOf(ci); if (at >= 0) d.main.splice(at, 1); d.champ = ci; } }
+  if (d.champ < 0 && d.legend >= 0) {
+    const tag = CARDS[d.legend].tags[0];
+    const at = d.main.findIndex(i => CARDS[i].sup === 'Champion' && CARDS[i].tags.includes(tag));
+    if (at >= 0) { d.champ = d.main[at]; d.main.splice(at, 1); }
+  }
+  if (!d.name && d.legend >= 0) d.name = CARDS[d.legend].name.split(',')[0] + ' deck';
+  return d;
+}
+function importDeck(input, name) {
+  const s = String(input || '').trim();
+  if (!s) throw new Error('Paste a deck code or a card list.');
+  if (/^[A-Z2-7]{20,}=*$/i.test(s.replace(/\s/g, '')) && !/\d+\s*x?\s+[a-z]/i.test(s)) {
+    const r = decodeDeckCode(s.replace(/\s/g, ''));
+    return deckFromEntries([...r.main.map(c => ({ code: c.code, count: c.count })), ...r.side.map(c => ({ code: c.code, count: c.count, section: 'side' }))], r.champ, name);
+  }
+  // text list
+  let section = 'main'; const entries = [];
+  for (let line of s.split(/\r?\n/)) {
+    line = line.trim(); if (!line || line.startsWith('//') || line.startsWith('#')) continue;
+    const hdr = line.match(/^(legend|champion|chosen champion|main ?deck|main|deck|battlefields?|runes?|rune deck|side ?board|sideboard|side)\s*:?\s*(.*)$/i);
+    if (hdr && !/^\d/.test(line)) {
+      const h = hdr[1].toLowerCase();
+      section = /champ/.test(h) ? 'champ' : /side/.test(h) ? 'side' : 'main';
+      line = hdr[2].trim(); if (!line) continue;
+    }
+    let m = line.match(/^(\d+)\s*x?\s+(.+)$/i) || line.match(/^(.+?)\s+x\s*(\d+)$/i);
+    let count = 1, nm = line;
+    if (m) { if (/^\d+$/.test(m[1])) { count = +m[1]; nm = m[2]; } else { nm = m[1]; count = +m[2]; } }
+    nm = nm.replace(/\s*\[[^\]]*\]\s*$/, '').trim();
+    const code = nm.match(/^([A-Z]{2,4}-(?:R|SP)?\d+[a-z*]?)$/i);
+    entries.push(code ? { code: code[1].toUpperCase().replace(/([0-9])([A-Z*])$/, (x, a, b) => a + b.toLowerCase()), count, section } : { name: nm, count, section });
+  }
+  return deckFromEntries(entries, null, name);
+}
+function deckEntries(d) {
+  const cnt = (arr) => { const m = new Map(); for (const i of arr) m.set(i, (m.get(i) || 0) + 1); return [...m]; };
+  return { legend: d.legend, champ: d.champ, main: cnt(d.main), runes: cnt(d.runes), bfs: cnt(d.bfs), side: cnt(d.side) };
+}
+function codeFor(idx) { const ok = k => CODES[k] === idx && (k.split('-')[0] in SETS); for (const k in CODES) if (ok(k) && !/[a-z*]$/.test(k)) return k; for (const k in CODES) if (ok(k)) return k; return null; }
+function exportDeckCode(d) {
+  const E = deckEntries(d), main = [];
+  const push = (i, n) => { const c = codeFor(i); if (!c) throw new Error('missing code'); main.push({ code: c, count: n }); };
+  try {
+    if (d.legend >= 0) push(d.legend, 1);
+    for (const [i, n] of E.main) push(i, n + (i === d.champ ? 1 : 0));
+    if (d.champ >= 0 && !E.main.some(([i]) => i === d.champ)) push(d.champ, 1);
+    for (const [i, n] of E.runes) push(i, n);
+    for (const [i, n] of E.bfs) push(i, n);
+    const side = E.side.map(([i, n]) => ({ code: codeFor(i), count: n }));
+    return encodeDeckCode(main, side, d.champ >= 0 ? codeFor(d.champ) : null);
+  } catch (e) { return null; }
+}
+function exportDeckText(d) {
+  const E = deckEntries(d), L = [];
+  if (d.legend >= 0) L.push('Legend:', '1 ' + CARDS[d.legend].name);
+  if (d.champ >= 0) L.push('Champion:', '1 ' + CARDS[d.champ].name);
+  L.push('MainDeck:', ...E.main.map(([i, n]) => n + ' ' + CARDS[i].name));
+  if (E.bfs.length) L.push('Battlefields:', ...E.bfs.map(([i, n]) => n + ' ' + CARDS[i].name));
+  if (E.runes.length) L.push('Runes:', ...E.runes.map(([i, n]) => n + ' ' + CARDS[i].name));
+  if (E.side.length) L.push('Sideboard:', ...E.side.map(([i, n]) => n + ' ' + CARDS[i].name));
+  return L.join('\n');
+}
+function validateDeck(d) {
+  const errs = [], warns = [];
+  if (d.unknown && d.unknown.length) warns.push('Not found: ' + d.unknown.slice(0, 5).join(', ') + (d.unknown.length > 5 ? '…' : ''));
+  if (d.legend < 0) errs.push('No legend.');
+  const L = d.legend >= 0 ? CARDS[d.legend] : null;
+  if (d.champ < 0) warns.push('No chosen champion; the first matching champion unit will be used if any.');
+  const total = d.main.length + (d.champ >= 0 ? 1 : 0);
+  if (total < 40) errs.push(`Main deck has ${total} cards (40 needed, counting the champion).`);
+  if (d.runes.length !== 12) (d.runes.length ? warns : errs).push(`Rune deck has ${d.runes.length} runes (12 needed).`);
+  if (!d.bfs.length) warns.push('No battlefields; a random one will be used.');
+  if (L) {
+    const off = new Set();
+    for (const i of [...d.main, ...(d.champ >= 0 ? [d.champ] : [])]) { const c = CARDS[i]; if (c.dom.some(x => !L.dom.includes(x))) off.add(c.name); }
+    if (off.size) warns.push('Outside ' + L.dom.join('/') + ': ' + [...off].slice(0, 4).join(', '));
+  }
+  const cnt = {}; for (const i of [...d.main, ...(d.champ >= 0 ? [d.champ] : [])]) cnt[CARDS[i].name] = (cnt[CARDS[i].name] || 0) + 1;
+  const over = Object.keys(cnt).filter(n => cnt[n] > 3 && !/any number/i.test(CARDS[findCard(n)].text));
+  if (over.length) warns.push('More than 3 copies: ' + over.join(', '));
+  const banned = [...new Set([...d.main].filter(i => CARDS[i].banned).map(i => CARDS[i].name))];
+  if (banned.length) warns.push('Banned: ' + banned.join(', '));
+  const auto = d.main.filter(i => CARDS[i].fx.auto).length;
+  return { ok: !errs.length, errs, warns, autoPct: d.main.length ? Math.round(100 * auto / d.main.length) : 0 };
+}
+function buildStarter(legendIdx, seed) {
+  const L = CARDS[legendIdx], rng = mkRng(seed || (legendIdx * 7919 + 13));
+  const tag = L.tags[0];
+  const legal = c => c.dom.length && c.dom.every(x => L.dom.includes(x)) && !c.banned && c.sup !== 'Token' && (c.sup !== 'Signature' || c.tags.includes(tag));
+  const champs = CARDS.filter(c => c.type === 'U' && c.sup === 'Champion' && c.tags.includes(tag) && legal(c));
+  const champ = champs.sort((a, b) => (b.fx.auto - a.fx.auto) || (a.e - b.e))[0];
+  const pool = CARDS.filter(c => ['U', 'S', 'G'].includes(c.type) && legal(c) && c !== champ && !/\[Equip\]/.test(c.text));
+  const score = c => (c.fx.auto ? 10 : 0) + (c.type === 'U' ? 3 : c.type === 'S' ? 2 : 0) + (c.type === 'U' ? (c.m - c.e) * 0.8 : 0) + (c.sup === 'Champion' && c.tags.includes(tag) ? 2 : 0) + rng() * 4 - (c.e >= 7 ? 3 : 0);
+  const sorted = pool.map(c => [score(c), c]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
+  const main = []; let units = 0;
+  const curve = {}; const cap = e => (e <= 2 ? 14 : e <= 4 ? 16 : e <= 6 ? 8 : 3);
+  for (const c of sorted) {
+    if (main.length >= 39) break;
+    const band = c.e <= 2 ? 2 : c.e <= 4 ? 4 : c.e <= 6 ? 6 : 9;
+    if ((curve[band] || 0) >= cap(c.e)) continue;
+    if (c.type !== 'U' && main.length - units >= 15) continue;
+    const n = Math.min(3, 39 - main.length);
+    for (let k = 0; k < n; k++) main.push(c.i);
+    curve[band] = (curve[band] || 0) + n; if (c.type === 'U') units += n;
+  }
+  const runeOf = dname => CARDS.find(c => c.type === 'R' && c.dom[0] === dname).i;
+  const runes = [...Array(6).fill(runeOf(L.dom[0])), ...Array(6).fill(runeOf(L.dom[1] || L.dom[0]))];
+  const bfs = CARDS.filter(c => c.type === 'B' && c.sup !== 'Token' && c.fx.auto);
+  const pickB = []; while (pickB.length < 3) { const b = bfs[Math.floor(rng() * bfs.length)].i; if (!pickB.includes(b)) pickB.push(b); }
+  return { name: L.name.split(',')[0] + ' starter', legend: legendIdx, champ: champ ? champ.i : -1, main, runes, bfs: pickB, side: [] };
+}
+
+/* ------------------------------------------------------------ rng */
+function mkRng(seed) { let a = seed >>> 0; return function () { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function rnd(G) { G.rs = (G.rs + 0x6D2B79F5) >>> 0; let t = G.rs; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+function shuffle(G, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd(G) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+/*__RULES__*/
+
+const API = { DOMAINS, WIN, loadDB, card, cards: () => CARDS.slice(0, HIDDEN < 0 ? CARDS.length : HIDDEN), hiddenIdx: () => HIDDEN, imgUrl, codes: () => CODES, dbVersion: () => DBV, findCard, normName,
+  parseCard, parseOps, decodeDeckCode, encodeDeckCode, importDeck, exportDeckCode, exportDeckText, validateDeck, buildStarter, deckEntries };
+/*__EXPORTS__*/
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RB = API;
+})(typeof window !== 'undefined' ? window : globalThis);

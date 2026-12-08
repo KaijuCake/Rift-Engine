@@ -1,0 +1,839 @@
+/* Rift Engine UI: lobby, decks, community board, game table, online rooms. */
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const DOMS = ['Fury', 'Calm', 'Mind', 'Body', 'Chaos', 'Order'];
+const RB = window.RB, NET = window.RiftNet;
+const IN_CLAUDE = !!(window.claude && window.claude.use);
+const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rift.' + k, JSON.stringify(v)); } catch (e) {} } };
+const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
+  mode: store.get('mode', 'bot'), seat: [null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), art: false, artPref: store.get('art', true),
+  name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
+  preview: null, previewName: '', importText: '', tempDeck: null, commFilter: { q: '', dom: '' }, net: null, netKind: null, joinCode: '', chat: [] };
+
+function toast(t, ms) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms || 2600); }
+function copy(text) {
+  const done = () => toast('Copied');
+  try { navigator.clipboard.writeText(text).then(done, fallback); } catch (e) { fallback(); }
+  function fallback() { const t = $('#clip'); t.value = text; t.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('Select and copy the text manually'); } }
+}
+const card = i => RB.card(i);
+const HID = () => RB.hiddenIdx();
+function rt(s) {
+  return esc(s).replace(/\{M\}/g, '<span class="gm" title="might">◆</span>').replace(/\{T\}/g, '<span title="exhaust">⟳</span>')
+    .replace(/\{(\d+)\}/g, '<span class="en">$1</span>').replace(/\{A\}/g, '<span class="rn any" title="any power"></span>')
+    .replace(/\{(Fury|Calm|Mind|Body|Chaos|Order)\}/g, (m, d) => `<span class="rn" style="--d:var(--${d})" title="${d}"></span>`)
+    .replace(/\[([A-Za-z\- ]+?(?: \d+)?)\]/g, '<b>$1</b>');
+}
+const youFix = t => String(t).replace(/\bYou (has|goes|readies|wins|\w+?s)\b/g, (m, v) => 'You ' + ({ has: 'have', goes: 'go', readies: 'ready' }[v] || v.replace(/(ch|sh|ss|x)es$/, '$1').replace(/s$/, '')));
+const poss = n => n === 'You' ? 'Your' : n + '’s';
+const domStyle = c => { const d = c.dom.length ? c.dom : ['Colorless']; return `--c1:var(--${d[0]});--c2:var(--${d[1] || d[0]})`; };
+const dots = doms => `<span class="doms">${(doms || []).filter(d => DOMS.includes(d)).map(d => `<i class="dot" style="--d:var(--${d})" title="${d}"></i>`).join('')}</span>`;
+const img = (c, w, cls) => S.art && c && c.img ? `<img src="${esc(RB.imgUrl(c, w))}" data-raw="${esc(RB.imgUrl(c))}" alt="" loading="lazy" decoding="async"${cls ? ` class="${cls}"` : ''}>` : '';
+const avColor = n => `hsl(${[...String(n)].reduce((a, ch) => a + ch.charCodeAt(0), 0) * 47 % 360} 55% 42%)`;
+
+/* ------------------------------------------------------------ decks */
+const legends = () => RB.cards().filter(c => c.type === 'L').sort((a, b) => a.name.localeCompare(b.name));
+function deckSummary(d) { const L = d.legend >= 0 ? card(d.legend) : null; return { legend: L ? L.name : '?', dom: L ? L.dom : [], auto: RB.validateDeck(d).autoPct }; }
+function deckRecord(d, name) {
+  const code = RB.exportDeckCode(d), text = RB.exportDeckText(d), s = deckSummary(d);
+  return { name: String(name || d.name || 'Deck').slice(0, 60), code: code || '', text, legend: s.legend, dom: s.dom, auto: s.auto, at: Date.now() };
+}
+function deckFromRecord(r) { try { return RB.importDeck(r.code || r.text, r.name); } catch (e) { try { return RB.importDeck(r.text, r.name); } catch (e2) { return null; } } }
+function resolveSeat(ref) {
+  if (!ref) return null;
+  if (ref.src === 'starter') return RB.buildStarter(ref.id, ref.id * 31 + 5);
+  if (ref.src === 'mine') { const r = S.mine.find(x => x.id === ref.id); return r && deckFromRecord(r); }
+  if (ref.src === 'comm') { const r = S.comm.find(x => x.id === ref.id); return r && deckFromRecord(r); }
+  if (ref.src === 'temp') return S.tempDeck;
+  return null;
+}
+function seatOptions(sel) {
+  const key = r => r ? r.src + ':' + r.id : '', cur = key(sel);
+  const o = (v, t) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
+  let h = '';
+  if (S.tempDeck) h += `<optgroup label="Just imported">${o('temp:0', S.tempDeck.name || 'Imported deck')}</optgroup>`;
+  if (S.mine.length) h += `<optgroup label="My decks">${S.mine.map(r => o('mine:' + r.id, r.name + ' · ' + String(r.legend).split(',')[0])).join('')}</optgroup>`;
+  if (S.comm.length) h += `<optgroup label="Community">${S.comm.slice(0, 100).map(r => o('comm:' + r.id, r.name + ' · ' + String(r.legend).split(',')[0])).join('')}</optgroup>`;
+  h += `<optgroup label="Starter decks (auto-built)">${legends().map(L => o('starter:' + L.i, L.name)).join('')}</optgroup>`;
+  return h;
+}
+function parseSeat(v) { const i = v.indexOf(':'), src = v.slice(0, i), id = v.slice(i + 1); return { src, id: src === 'starter' ? +id : src === 'temp' ? 0 : id }; }
+function defaultSeats() {
+  if (!S.seat[0]) S.seat[0] = S.mine[0] ? { src: 'mine', id: S.mine[0].id } : { src: 'starter', id: legends()[0].i };
+  if (!S.seat[1]) { const ls = legends(); S.seat[1] = { src: 'starter', id: ls[Math.min(5, ls.length - 1)].i }; }
+}
+
+/* ------------------------------------------------------------ storage: my decks + community */
+function cleanDeck(id, x) {
+  x = x || {};
+  return { id, name: String(x.name || 'Deck').slice(0, 60), code: String(x.code || '').slice(0, 400), text: String(x.text || '').slice(0, 6000), legend: String(x.legend || '').slice(0, 80),
+    dom: Array.isArray(x.dom) ? x.dom.filter(v => DOMS.includes(v)) : [], auto: Math.max(0, Math.min(100, +x.auto || 0)), by: String(x.by || ''), author: String(x.author || '').slice(0, 40), at: +x.at || 0, notes: String(x.notes || '').slice(0, 300) };
+}
+async function initData() {
+  S.mine = store.get('mydecks', []);
+  if (IN_CLAUDE) {
+    try {
+      const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+      S.db = db; S.user = user;
+      if (user) { S.uid = await user.id(); if (!S.name) { try { const me = await user.me(); if (me && me.name) S.name = me.name.split(' ')[0]; } catch (e) {} } }
+      if (db && S.uid) {
+        const snap = await db.collection('data/users/' + S.uid).get();
+        const remote = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
+        const ids = new Set(remote.map(r => r.id));
+        const localOnly = S.mine.filter(r => !ids.has(r.id));
+        S.mine = remote.concat(localOnly).sort((a, b) => (b.at || 0) - (a.at || 0));
+        for (const r of localOnly) saveMine(r, true);
+      }
+      if (db) { S.commSrc = 'db'; subscribeComm(); } else S.commState = 'off';
+    } catch (e) { S.commState = 'off'; }
+  } else {
+    S.commSrc = 'api'; loadApiComm();
+  }
+  if (S.view !== 'game') render();
+}
+function subscribeComm() {
+  const timer = setTimeout(() => { if (S.commState === 'loading') { S.commState = 'slow'; if (S.view === 'community') render(); } }, 10000);
+  S.db.collection('decks').orderBy('at', 'desc').limit(300).onSnapshot(snap => {
+    S.comm = snap.docs.map(d => cleanDeck(d.id, d.data()));
+    if (!snap.metadata.fromCache) { clearTimeout(timer); S.commState = 'ok'; }
+    resolveAuthors();
+    if (S.view !== 'game') render();
+  }, () => { clearTimeout(timer); S.commState = 'off'; if (S.view !== 'game') render(); });
+}
+async function loadApiComm() {
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 10000);
+    const r = await fetch('/api/decks', { signal: ctl.signal }); clearTimeout(t);
+    if (!r.ok) throw 0;
+    const j = await r.json();
+    S.comm = (Array.isArray(j.decks) ? j.decks : []).map(x => cleanDeck(String(x.id || ''), x)).filter(x => x.id);
+    S.commState = 'ok';
+  } catch (e) { S.commState = 'off'; }
+  if (S.view !== 'game') render();
+}
+async function resolveAuthors() {
+  if (!S.user || !S.user.profiles) return;
+  const ids = [...new Set(S.comm.map(r => r.by).filter(Boolean))];
+  if (!ids.length) return;
+  try { S.names = await S.user.profiles(ids) || {}; if (S.view === 'community') render(); } catch (e) {}
+}
+async function saveMine(r, quiet) {
+  if (!r.id) r.id = 'd' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+  const i = S.mine.findIndex(x => x.id === r.id); if (i >= 0) S.mine[i] = r; else S.mine.unshift(r);
+  store.set('mydecks', S.mine);
+  if (S.db && S.uid) { try { const { id, ...body } = r; await S.db.collection('data/users/' + S.uid).doc(r.id).set(body); } catch (e) { if (!quiet) toast('Saved on this device only'); } }
+  return r;
+}
+async function deleteMine(id) {
+  S.mine = S.mine.filter(x => x.id !== id); store.set('mydecks', S.mine);
+  if (S.db && S.uid) { try { await S.db.collection('data/users/' + S.uid).doc(id).delete(); } catch (e) {} }
+}
+async function publish(r) {
+  const body = { name: r.name, code: r.code, text: r.text, legend: r.legend, dom: r.dom, auto: r.auto, at: Date.now(), notes: '' };
+  if (S.commSrc === 'db' && S.db) {
+    try { await S.db.collection('decks').add(Object.assign(body, { by: S.uid || '' })); toast('Shared to the community board'); }
+    catch (e) { toast(e && e.code === 'invalid_argument' ? 'You can view community decks but not post here.' : 'Could not share right now.'); }
+    return;
+  }
+  if (S.commSrc === 'api') {
+    try {
+      const res = await fetch('/api/decks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign(body, { author: S.name || 'Anonymous' })) });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'failed');
+      toast('Shared to the community board'); loadApiComm();
+    } catch (e) { toast('Could not share: ' + e.message); }
+    return;
+  }
+  toast('The community board isn’t available here.');
+}
+
+/* ------------------------------------------------------------ navigation */
+function nav(v) {
+  S.view = v; document.body.classList.toggle('ingame', v === 'game');
+  document.querySelectorAll('.nav button').forEach(b => b.setAttribute('aria-current', b.dataset.nav === v));
+  render(); window.scrollTo(0, 0);
+  if (v !== 'game' && location.hash !== '#' + v) history.replaceState(null, '', '#' + v + (location.search || ''));
+}
+function render() {
+  if (S.view === 'game') return renderGame();
+  const app = $('#app');
+  if (S.view === 'decks') app.innerHTML = viewDecks();
+  else if (S.view === 'community') app.innerHTML = viewComm();
+  else app.innerHTML = viewPlay();
+}
+
+/* ------------------------------------------------------------ play / lobby */
+const ICONS = {
+  bot: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3 27 9.5v13L16 29 5 22.5v-13z"/><circle cx="12" cy="15" r="2" fill="currentColor"/><circle cx="20" cy="15" r="2" fill="currentColor"/><path d="M12 21h8"/></svg>',
+  online: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="16" r="4"/><circle cx="24" cy="9" r="4"/><circle cx="24" cy="23" r="4"/><path d="M11.5 14 20.5 10.5M11.5 18l9 3.5"/></svg>',
+  hot: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="14" height="26" rx="3"/><path d="M4 12h4M24 20h4M6 10l-2 2 2 2M26 18l2 2-2 2"/></svg>',
+  watch: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 16s5-9 13-9 13 9 13 9-5 9-13 9S3 16 3 16z"/><circle cx="16" cy="16" r="4"/></svg>',
+};
+function heroSvg() {
+  const fan = [['Fury', -18], ['Order', -9], ['Calm', 0], ['Mind', 9], ['Chaos', 18]];
+  return `<svg class="mat" viewBox="0 0 600 360" role="img" aria-label="A Riftbound playmat with two battlefields and a fanned hand of cards">
+  <defs><linearGradient id="hf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14373a"/><stop offset="1" stop-color="#0a2023"/></linearGradient>
+  <radialGradient id="hg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#35d0c1" stop-opacity=".55"/><stop offset="1" stop-color="#35d0c1" stop-opacity="0"/></radialGradient>
+  <radialGradient id="hr" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#e0483e" stop-opacity=".45"/><stop offset="1" stop-color="#e0483e" stop-opacity="0"/></radialGradient>
+  <pattern id="hx" width="28" height="24" patternUnits="userSpaceOnUse"><path d="M7 .5h14l7 11.5-7 11.5H7L0 12z" fill="none" stroke="#35d0c1" stroke-opacity=".09"/></pattern>
+  <linearGradient id="cs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+  <rect x="10" y="10" width="580" height="340" rx="26" fill="url(#hf)" stroke="#2a5355" stroke-width="2"/>
+  <rect x="10" y="10" width="580" height="340" rx="26" fill="url(#hx)"/>
+  <line x1="40" y1="180" x2="560" y2="180" stroke="#2f5d5f" stroke-dasharray="6 8"/>
+  ${[[180, 'hg', '#35d0c1'], [420, 'hr', '#e0483e']].map(([x, g, s]) => `<circle cx="${x}" cy="180" r="92" fill="url(#${g})"/><path d="M${x} 116 l55 32 v64 l-55 32 l-55 -32 v-64z" fill="#0d2a2d" stroke="${s}" stroke-width="2.5"/><path d="M${x} 136 l38 22 v44 l-38 22 l-38 -22 v-44z" fill="none" stroke="${s}" stroke-opacity=".35"/>`).join('')}
+  <g transform="translate(180 180)"><rect x="-38" y="-6" width="30" height="42" rx="4" fill="#3fae6a" transform="rotate(-6)"/><rect x="-38" y="-6" width="30" height="42" rx="4" fill="url(#cs)" transform="rotate(-6)"/><rect x="6" y="-4" width="30" height="42" rx="4" fill="#3b82d6" transform="rotate(5)"/><rect x="6" y="-4" width="30" height="42" rx="4" fill="url(#cs)" transform="rotate(5)"/></g>
+  <g transform="translate(420 150)"><rect x="-15" y="-30" width="30" height="42" rx="4" fill="#e0483e" transform="rotate(4)"/><rect x="-15" y="-30" width="30" height="42" rx="4" fill="url(#cs)" transform="rotate(4)"/></g>
+  ${[0, 1, 2, 3, 4].map(i => `<rect x="${238 + i * 26}" y="26" width="22" height="31" rx="3" fill="#163a3c" stroke="#3a6a68"/>`).join('')}
+  <g transform="translate(300 392)">${fan.map(([d, a]) => `<g transform="rotate(${a}) translate(0 -150)"><rect x="-27" y="-38" width="54" height="76" rx="6" fill="#102a2c" stroke="var(--${d})" stroke-width="2"/><rect x="-27" y="-38" width="54" height="18" rx="6" fill="var(--${d})"/><rect x="-21" y="-12" width="42" height="26" rx="3" fill="var(--${d})" opacity=".35"/><rect x="-27" y="-38" width="54" height="76" rx="6" fill="url(#cs)"/></g>`).join('')}</g>
+  ${['Fury', 'Fury', 'Order', 'Order', 'Fury', 'Order'].map((d, i) => `<circle cx="${48 + i * 18}" cy="322" r="6.5" fill="var(--${d})" opacity="${i < 4 ? 1 : .35}"/>`).join('')}
+  ${Array.from({ length: 8 }, (_, i) => `<path d="M${520 + (i % 2) * 0} ${40 + i * 15} l6 -4 h8 l6 4 l-6 4 h-8z" fill="${i < 5 ? '#35d0c1' : '#2a4f51'}" transform="translate(${i % 2 ? 6 : 0} 0)"/>`).join('')}
+  </svg>`;
+}
+function viewPlay() {
+  defaultSeats();
+  const saved = store.get('game', null);
+  const pc = RB.cards().filter(c => ['U', 'S', 'G'].includes(c.type) && c.sup !== 'Token');
+  const full = Math.round(100 * pc.filter(c => c.fx.auto).length / pc.length);
+  const some = c => c.fx.auto || ['play', 'conquer', 'hold', 'death', 'attack', 'defend', 'move', 'begin', 'end'].some(k => c.fx[k] && c.fx[k].length) || c.fx.abilities.some(a => a.ops.length) || c.fx.statics.length || ['assault', 'shield', 'tank', 'ganking', 'accelerate', 'action', 'reaction', 'hidden', 'temporary', 'deflect', 'backline', 'ambush', 'deploy', 'hunt', 'legion'].some(k => c.kw[k]);
+  const part = Math.round(100 * pc.filter(some).length / pc.length);
+  const modes = [['bot', 'Vs bot', 'Practice against the engine'], ['online', 'Online room', 'Play a friend with a room code'], ['hot', 'Same device', 'Pass and play'], ['watch', 'Watch bots', 'Two bots, hands up']];
+  return `<section class="hero"><div class="in">
+    <div><h1>Riftbound, with the bookkeeping handled</h1>
+    <p>Bring any deck — yours, a community list, or an auto-built starter. The engine pays your runes, runs showdowns and combat, keeps score and enforces the final point rule, so you only make the decisions.</p>
+    <div class="row"><a class="btn pri" href="#setup" data-act="toSetup">Set up a game</a><button class="btn" data-nav="community">Browse community decks</button></div></div>
+    ${heroSvg()}
+  </div></section>
+  <div class="wrap" id="setup"><div class="setup">
+    <div>
+      <h2 class="cn" style="font-size:28px;margin-bottom:10px">How do you want to play?</h2>
+      <div class="modes" role="group" aria-label="Mode">${modes.map(([k, t, d]) => `<button class="mode" data-mode="${k}" aria-pressed="${S.mode === k}">${ICONS[k]}<b>${t}</b><small>${d}</small></button>`).join('')}</div>
+    </div>
+    <div class="card-panel">${S.mode === 'online' ? onlinePanel() : localPanel(saved)}</div>
+  </div>
+      <ul class="feat">
+        <li><b>Auto-pay</b>Exhausts and recycles the right runes for every card, with Accelerate and Legion discounts.</li>
+        <li><b>Auto-combat</b>Totals might with Assault and Shield and assigns lethal damage, Tank first.</li>
+        <li><b>Card effects</b>${full}% of cards resolve fully on their own and ${part}% at least partly; the rest are flagged with hand tools.</li>
+        <li><b>Autopilot and hints</b>Let the bot take a turn, ask for a hint, or rewind to your last decision.</li>
+      </ul>
+  </div>`;
+}
+function localPanel(saved) {
+  return `<div class="seat"><label for="s0">${S.mode === 'watch' ? 'Bot A deck' : S.mode === 'hot' ? 'Player 1 deck' : 'Your deck'}</label><select id="s0" data-seat="0">${seatOptions(S.seat[0])}</select></div>
+    <div class="seat"><label for="s1">${S.mode === 'watch' ? 'Bot B deck' : S.mode === 'hot' ? 'Player 2 deck' : 'Bot deck'}</label><select id="s1" data-seat="1">${seatOptions(S.seat[1])}</select></div>
+    ${commonOpts()}
+    <div class="row" style="margin-top:12px"><button class="btn pri" data-act="start" style="flex:1">Start game</button>${saved ? '<button class="btn" data-act="resume">Resume last game</button>' : ''}</div>
+    ${dbNote()}`;
+}
+function commonOpts() {
+  return `<label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
+    ${S.mode !== 'online' ? `<label class="chk" for="speed">Bot speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>` : ''}
+    <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.art || !S.artChecked ? '' : 'disabled'}> Show card images${S.artChecked && !S.art ? ' <span class="muted">(not available in this view)</span>' : ''}</label>`;
+}
+function dbNote() { return `<p class="muted" style="font-size:13px;margin:12px 0 0">${RB.cards().length} cards through ${esc(RB.dbVersion())}.</p>`; }
+function onlinePanel() {
+  const n = S.net;
+  const nameIn = `<div class="seat"><label for="pname">Your name</label><input type="text" id="pname" maxlength="24" value="${esc(S.name)}" placeholder="Shown to your opponent"></div>`;
+  if (S.netKind === null) return `${nameIn}<p class="muted">Checking online play…</p>`;
+  if (!S.netKind) return `<p>Online rooms aren’t available in this view. ${IN_CLAUDE ? 'Open the page signed in to Claude to use rooms.' : ''}</p>`;
+  if (!n) {
+    return `${nameIn}<div class="seat"><label for="s0">Your deck</label><select id="s0" data-seat="0">${seatOptions(S.seat[0])}</select></div>
+      ${commonOpts()}
+      <div class="row" style="margin-top:12px"><button class="btn pri" data-act="host" style="flex:1">Create a room</button></div>
+      <div class="seat" style="margin-top:16px"><label for="jcode">Have a code?</label><div class="row" style="flex-wrap:nowrap"><input type="text" id="jcode" maxlength="5" value="${esc(S.joinCode)}" placeholder="ABCDE" style="text-transform:uppercase;letter-spacing:.15em;font-weight:700"><button class="btn" data-act="join">Join</button></div>
+      <label class="chk"><input type="checkbox" id="spec"> Join as a spectator</label></div>
+      <p class="muted" style="font-size:13px;margin:8px 0 0">${S.netKind === 'claude' ? 'Rooms connect people who have this page open in Claude.' : 'Rooms connect browsers directly (peer to peer). The host’s tab runs the game, so keep it open.'}</p>`;
+  }
+  const people = [`<div><span class="av" style="--c:${avColor(n.hostName)}">${esc((n.hostName || '?')[0])}</span>${esc(n.hostName || 'Host')} <span class="muted">· host${n.role === 'host' ? ' (you)' : ''}</span></div>`];
+  if (n.guest) people.push(`<div><span class="av" style="--c:${avColor(n.guest.name)}">${esc((n.guest.name || '?')[0])}</span>${esc(n.guest.name)} <span class="muted">· ${esc(n.guest.deckName || '')}${n.role === 'guest' ? ' (you)' : ''}</span></div>`);
+  if (n.specs && n.specs.length) people.push(`<div class="muted">${n.specs.length} watching</div>`);
+  const link = S.netKind === 'peer' ? location.origin + location.pathname + '?room=' + n.code : '';
+  return `<div class="lab">Room code</div><div class="row" style="justify-content:space-between"><span class="roomcode">${esc(n.code)}</span><span class="netpill ${n.status === 'open' ? 'ok' : ''}">${esc(n.status === 'open' ? 'Connected' : n.status || 'Connecting')}</span></div>
+    <div class="row" style="margin:8px 0"><button class="btn sm" data-act="copycode">Copy code</button>${link ? '<button class="btn sm" data-act="copylink">Copy invite link</button>' : ''}</div>
+    <div class="who-list">${people.join('')}</div>
+    ${n.role === 'host' ? (n.guest ? '<button class="btn pri" data-act="hoststart" style="width:100%">Start game</button>' : '<p class="muted">Waiting for your opponent to join with the code…</p>') : n.role === 'spec' ? '<p class="muted">You’ll see the game when it starts.</p>' : '<p class="muted">Waiting for the host to start…</p>'}
+    <div class="row" style="margin-top:12px"><button class="btn sm" data-act="leaveroom">Leave room</button></div>`;
+}
+
+/* ------------------------------------------------------------ decks screens */
+function previewHtml(d) {
+  if (!d) return '';
+  const v = RB.validateDeck(d), E = RB.deckEntries(d);
+  const L = d.legend >= 0 ? card(d.legend) : null, ch = d.champ >= 0 ? card(d.champ) : null;
+  const li = arr => arr.map(([i, n]) => `<li>${n}× ${esc(card(i).name)}${card(i).fx.auto ? '' : ' <span class="muted">✋</span>'}</li>`).join('');
+  const thumbs = S.art ? `<div class="pv-cards">${[d.legend, d.champ].filter(i => i >= 0).concat(E.main.slice(0, 10).map(x => x[0])).map(i => `<span class="cd art" style="${domStyle(card(i))}">${img(card(i), 160)}</span>`).join('')}</div>` : '';
+  return `<div class="card-panel preview" style="margin-top:14px">
+    <div class="row" style="justify-content:space-between"><h3 class="cn" style="font-size:24px">${esc(d.name || 'Deck')}</h3>${L ? dots(L.dom) : ''}</div>
+    <p style="margin:4px 0">${L ? 'Legend: <b>' + esc(L.name) + '</b>' : '<b>No legend</b>'} · ${ch ? 'Champion: <b>' + esc(ch.name) + '</b>' : 'No champion'}<br>
+    ${d.main.length + (ch ? 1 : 0)} main · ${d.runes.length} runes · ${d.bfs.length} battlefields · ${v.autoPct}% of main deck fully automated</p>
+    ${thumbs}
+    ${v.errs.map(e => `<p class="msg err">${esc(e)}</p>`).join('')}${v.warns.map(e => `<p class="msg">${esc(e)}</p>`).join('')}${v.ok && !v.warns.length ? '<p class="msg ok">Legal and ready.</p>' : ''}
+    <details style="margin-top:8px"><summary>Card list</summary><ul>${li(E.main)}</ul>${E.bfs.length ? '<b>Battlefields</b><ul>' + li(E.bfs) + '</ul>' : ''}${E.runes.length ? '<b>Runes</b><ul>' + li(E.runes) + '</ul>' : ''}<p class="muted">✋ = you'll resolve part of its text by hand.</p></details>
+    <div class="row" style="margin-top:10px">
+      <button class="btn pri sm" data-act="pv-play">Play with it</button>
+      <button class="btn sm" data-act="pv-save">Save to my decks</button>
+      <button class="btn sm" data-act="pv-share" ${S.commState === 'off' ? 'disabled' : ''}>Share to community</button>
+      <button class="btn sm" data-act="pv-code">Copy deck code</button>
+      <button class="btn sm" data-act="pv-text">Copy list</button>
+    </div></div>`;
+}
+function viewDecks() {
+  return `<div class="wrap">
+  <div class="grid2">
+    <div><h2 class="cn" style="font-size:32px">Import a deck</h2>
+      <p class="muted" style="margin:6px 0 10px">Paste a deck code (the Piltover Archive format most deck sites use) or a list like <code>3 Void Seeker</code>, with optional <code>Legend:</code>, <code>Champion:</code>, <code>Battlefields:</code> and <code>Runes:</code> headers. On Rift Atlas or another deck site, use its copy-code or export button, then paste here.</p>
+      <input type="text" id="dname" placeholder="Deck name (optional)" value="${esc(S.previewName)}">
+      <textarea id="dtext" placeholder="Paste deck code or list" style="margin-top:8px">${esc(S.importText)}</textarea>
+      <div class="row" style="margin-top:8px"><button class="btn pri" data-act="import">Read deck</button></div>
+      <div id="imperr"></div>
+    </div>
+    <div><h2 class="cn" style="font-size:32px">Or build a starter</h2>
+      <p class="muted" style="margin:6px 0 10px">Builds a legal 40-card deck for any legend, favouring cards the engine resolves fully, so games run hands-free.</p>
+      <select id="slegend">${legends().map(L => `<option value="${L.i}">${esc(L.name)} · ${L.dom.join('/')}</option>`).join('')}</select>
+      <div class="row" style="margin-top:8px"><button class="btn" data-act="starter">Build starter</button></div>
+    </div>
+  </div>
+  <div id="pv">${previewHtml(S.preview)}</div>
+  <div class="sect-h"><h2 class="cn">My decks</h2><span class="muted" style="font-size:14px">${S.db && S.uid ? 'Synced to your account' : 'Saved in this browser'}</span></div>
+  <div class="list">${S.mine.length ? S.mine.map(r => deckRow(r, 'mine')).join('') : '<div class="empty">No saved decks yet. Import one above or save a community deck.</div>'}</div>
+  </div>`;
+}
+function legendThumb(r) {
+  const i = RB.findCard(String(r.legend)); const c = i >= 0 ? card(i) : null;
+  return `<span class="lg" style="${c ? domStyle(c) : '--c1:var(--Colorless);--c2:var(--Colorless)'}">${c ? img(c, 120) : ''}</span>`;
+}
+function deckRow(r, kind) {
+  const who = kind === 'comm' ? (r.author || (S.names[r.by] && S.names[r.by].name) || 'Someone') : '';
+  const when = r.at ? new Date(r.at).toLocaleDateString() : '';
+  return `<div class="deckrow">${legendThumb(r)}<div><h3 class="cn">${esc(r.name)}</h3><div class="meta">${dots(r.dom)} ${esc(String(r.legend))}${who ? ' · by ' + esc(who) : ''}${when ? ' · ' + esc(when) : ''} · ${+r.auto || 0}% automated</div></div>
+  <div class="acts"><button class="btn sm pri" data-act="${kind}-play" data-id="${esc(r.id)}">Play</button>
+  ${kind === 'comm' ? `<button class="btn sm" data-act="comm-save" data-id="${esc(r.id)}">Save</button>` : `<button class="btn sm" data-act="mine-share" data-id="${esc(r.id)}" ${S.commState === 'off' ? 'disabled' : ''}>Share</button>`}
+  <button class="btn sm" data-act="${kind}-copy" data-id="${esc(r.id)}">Copy code</button>
+  ${kind === 'mine' || (kind === 'comm' && S.commSrc === 'db' && r.by && r.by === S.uid) ? `<button class="btn sm" data-act="${kind}-del" data-id="${esc(r.id)}" aria-label="Delete ${esc(r.name)}">Delete</button>` : ''}</div></div>`;
+}
+function viewComm() {
+  const f = S.commFilter, q = f.q.toLowerCase();
+  const rows = S.comm.filter(r => (!q || (r.name + ' ' + r.legend + ' ' + r.author).toLowerCase().includes(q)) && (!f.dom || (r.dom || []).includes(f.dom)));
+  let body;
+  if (S.commState === 'off' && !S.comm.length) body = `<div class="empty">The community board isn’t reachable ${IN_CLAUDE ? 'unless you’re signed in to Claude' : 'right now'}. You can still import deck codes on the Decks tab.</div>`;
+  else if (S.commState === 'loading' && !S.comm.length) body = '<div class="empty">Loading community decks…</div>';
+  else if (S.commState === 'slow' && !S.comm.length) body = '<div class="empty">The community board can’t be reached yet. It will appear when it loads.</div>';
+  else if (!rows.length) body = `<div class="empty">${S.comm.length ? 'No decks match.' : 'No community decks yet. Share the first one from the Decks tab.'}</div>`;
+  else body = rows.map(r => deckRow(r, 'comm')).join('');
+  return `<div class="wrap">
+    <div class="sect-h" style="margin-top:0"><h2 class="cn" style="font-size:36px">Community decks</h2><button class="btn sm" data-nav="decks">Share a deck</button></div>
+    <p class="muted" style="margin:0">Decks shared by players of this table. Play one straight away or save a copy to tweak.</p>
+    <input type="text" id="cq" placeholder="Search by deck, legend or author" value="${esc(f.q)}" style="margin-top:12px">
+    <div class="chips"><button class="chip" data-dom="" aria-pressed="${!f.dom}">All</button>${DOMS.map(d => `<button class="chip" data-dom="${d}" aria-pressed="${f.dom === d}"><i class="dot" style="--d:var(--${d})"></i>${d}</button>`).join('')}</div>
+    <div class="list">${body}</div></div>`;
+}
+
+/* ------------------------------------------------------------ online rooms (host-authoritative) */
+function netMine() { return S.net && S.net.role !== 'spec' ? S.net.seat : null; }
+async function hostRoom() {
+  const d0 = resolveSeat(S.seat[0]); if (!d0) { toast('Pick a deck first.'); return; }
+  const v = RB.validateDeck(d0); if (d0.legend < 0) { toast('That deck has no legend.'); return; }
+  const code = NET.newCode();
+  S.net = { role: 'host', seat: 0, code, hostName: S.name || 'Host', deck: d0, guest: null, specs: [], status: 'Connecting', seq: 0 };
+  render();
+  try {
+    const ep = await NET.open(S.netKind, code, true);
+    S.net.ep = ep; S.net.status = 'open';
+    ep.onMsg = (m, from) => hostOnMsg(m, from);
+    ep.onPeers = ch => { if (S.net && S.net.guest && ch.left.includes(S.net.guest.peer)) { S.net.guestAway = true; toast(`${S.net.guest.name} disconnected — they can rejoin with the code`); } S.net.specs = (S.net.specs || []).filter(p => !ch.left.includes(p)); refresh(); };
+    ep.onStatus = s => { if (S.net) { S.net.status = s; refresh(); } };
+  } catch (e) { toast(e.message); S.net = null; }
+  render();
+}
+function refresh() { if (S.view === 'game') renderGame(); else if (S.view === 'play') render(); }
+function hostOnMsg(m, from) {
+  const n = S.net; if (!n || !m || typeof m !== 'object') return;
+  if (m.t === 'hello') {
+    const name = String(m.name || 'Guest').slice(0, 24);
+    if (m.spec) { if (!n.specs.includes(from)) n.specs.push(from); n.ep.send({ t: 'lobby', ...lobbyInfo() }, from); if (S.G) sendState(from, -1); refresh(); return; }
+    if (n.guest && !n.guestAway && n.guest.peer !== from && S.G) { n.ep.send({ t: 'err', msg: 'This room already has two players. Join as a spectator.' }, from); return; }
+    if (n.guest && S.G) { n.guest.peer = from; n.guestAway = false; toast(`${n.guest.name} is back`); sendState(from, 1); refresh(); return; }
+    let deck = null; try { deck = RB.importDeck(String(m.deck && (m.deck.code || m.deck.text) || ''), String(m.deck && m.deck.name || '').slice(0, 60)); } catch (e) {}
+    if (!deck || deck.legend < 0) { n.ep.send({ t: 'err', msg: 'Your deck could not be read by the host.' }, from); return; }
+    n.guest = { peer: from, name, deck, deckName: deck.name || card(deck.legend).name, autoPass: m.autoPass !== false };
+    n.ep.send({ t: 'lobby', ...lobbyInfo() });
+    toast(`${name} joined`); refresh(); return;
+  }
+  if (m.t === 'act' && n.guest && from === n.guest.peer && S.G) {
+    const a = m.a && typeof m.a === 'object' ? m.a : {};
+    const r = RB.act(S.G, 1, a);
+    if (r.err) n.ep.send({ t: 'err', msg: r.err }, from);
+    afterChange(); return;
+  }
+  if (m.t === 'pref' && n.guest && from === n.guest.peer && S.G) {
+    if ('autoPass' in m) S.G.auto[1] = !!m.autoPass;
+    if ('autopilot' in m) S.G.bots[1] = !!m.autopilot;
+    afterChange(); return;
+  }
+  if (m.t === 'chat') { const who = from === (n.guest && n.guest.peer) ? n.guest.name : 'Spectator'; addChat(who, m.text); n.ep.send({ t: 'chat', who, text: String(m.text || '').slice(0, 140) }); return; }
+}
+function lobbyInfo() { const n = S.net; return { code: n.code, hostName: n.hostName, guest: n.guest ? { name: n.guest.name, deckName: n.guest.deckName } : null, specs: n.specs.length, started: !!S.G }; }
+function sendState(to, seat) {
+  const n = S.net; if (!n || !n.ep || !S.G) return;
+  n.ep.send({ t: 'state', seq: ++n.seq, G: RB.redact(S.G, seat, 90) }, to);
+}
+function broadcastState() {
+  const n = S.net; if (!n || n.role !== 'host' || !S.G) return;
+  if (n.guest && !n.guestAway) sendState(n.guest.peer, 1);
+  for (const p of n.specs) sendState(p, -1);
+}
+function hostStart(rematch) {
+  const n = S.net; if (!n || !n.guest) return;
+  const G = RB.newGame([n.deck, n.guest.deck], { names: [n.hostName, n.guest.name], bots: [false, false] });
+  G.auto = [S.autoPass, n.guest.autoPass];
+  S.G = G; S.snaps = []; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.chat = [];
+  n.ep.send({ t: 'lobby', ...lobbyInfo() });
+  nav('game'); afterChange();
+  if (rematch) toast('New game started');
+}
+async function joinRoom() {
+  const code = String(S.joinCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length !== 5) { toast('Room codes have 5 characters.'); return; }
+  const spec = !!($('#spec') && $('#spec').checked);
+  let deck = null;
+  if (!spec) { deck = resolveSeat(S.seat[0]); if (!deck || deck.legend < 0) { toast('Pick a deck with a legend first.'); return; } }
+  S.net = { role: spec ? 'spec' : 'guest', seat: spec ? 0 : 1, code, hostName: '', guest: null, specs: [], status: 'Connecting', hostPeer: null, seq: 0 };
+  render();
+  try {
+    const ep = await NET.open(S.netKind, code, false);
+    S.net.ep = ep; S.net.status = 'open';
+    ep.onMsg = (m, from) => guestOnMsg(m, from);
+    ep.onStatus = s => { if (S.net) { S.net.status = s === 'nohost' ? 'Host not found' : s; refresh(); } };
+    ep.onPeers = ch => { if (S.net && S.net.hostPeer && ch.left.includes(S.net.hostPeer)) { S.net.status = 'Host disconnected'; toast('The host disconnected. The game resumes if they come back.'); refresh(); } };
+    const rec = deck ? deckRecord(deck) : null;
+    const hello = () => ep.send({ t: 'hello', name: S.name || 'Guest', spec, autoPass: S.autoPass, deck: rec ? { code: rec.code, text: rec.code ? '' : rec.text, name: rec.name } : null });
+    hello();
+    S.net.helloTimer = setInterval(() => { if (!S.net || S.net.hostName) { clearInterval(S.net && S.net.helloTimer); return; } hello(); }, 3000);
+  } catch (e) { toast(e.message); S.net = null; }
+  render();
+}
+function guestOnMsg(m, from) {
+  const n = S.net; if (!n || !m || typeof m !== 'object') return;
+  if (n.hostPeer && from !== n.hostPeer) return;
+  if (m.t === 'lobby') { n.hostPeer = from; n.hostName = String(m.hostName || 'Host').slice(0, 24); n.guest = m.guest ? { name: String(m.guest.name || '').slice(0, 24), deckName: String(m.guest.deckName || '').slice(0, 60) } : null; n.status = 'open'; refresh(); return; }
+  if (m.t === 'state' && m.G && typeof m.G === 'object') {
+    n.hostPeer = from; if (m.seq <= (n.lastSeq || 0)) return; n.lastSeq = m.seq;
+    S.G = m.G; S.picks = S.picks.filter(u => S.G.O[u]);
+    if (S.view !== 'game') nav('game'); else renderGame();
+    if ((S.G.manualFlag || 0) > S.lastManual) { S.lastManual = S.G.manualFlag; toast('A card needs part of its text resolved by hand — see the log.', 3500); }
+    return;
+  }
+  if (m.t === 'err') { toast(String(m.msg || 'Error').slice(0, 160)); if (!S.G) { leaveRoom(); } return; }
+  if (m.t === 'chat') { addChat(String(m.who || '').slice(0, 24), m.text); return; }
+}
+function addChat(who, text) {
+  text = String(text || '').slice(0, 140); if (!text) return;
+  S.chat.push({ who, text, n: S.G ? S.G.tn : 0 }); if (S.chat.length > 60) S.chat.shift();
+  toast(`${who}: ${text}`, 3500); if (S.view === 'game') renderGame();
+}
+function sendChat(text) {
+  const n = S.net; if (!n || !n.ep) return;
+  text = String(text || '').trim().slice(0, 140); if (!text) return;
+  if (n.role === 'host') { addChat(n.hostName, text); n.ep.send({ t: 'chat', who: n.hostName, text }); }
+  else n.ep.send({ t: 'chat', text }, n.hostPeer);
+}
+function leaveRoom() {
+  const n = S.net; if (!n) return;
+  clearInterval(n.helloTimer);
+  try { n.ep && n.ep.close(); } catch (e) {}
+  S.net = null;
+}
+
+/* ------------------------------------------------------------ local game loop */
+function startGame(decks, names, bots) {
+  const G = RB.newGame(decks, { names, bots });
+  G.auto = [S.autoPass, S.autoPass];
+  S.G = G; S.snaps = []; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.me = 0; S.cover = false; S.coverFor = -1; S.chat = [];
+  nav('game'); loop();
+}
+function humanSeat() {
+  const G = S.G; if (!G) return 0;
+  if (S.net) return S.net.role === 'spec' ? 0 : S.net.seat;
+  const a = RB.actor(G);
+  if (S.mode === 'hot' && a >= 0 && !G.bots[a]) return a;
+  return S.mode === 'hot' ? S.me : 0;
+}
+function isGuest() { return S.net && S.net.role !== 'host'; }
+function loop() {
+  clearTimeout(S.timer);
+  const G = S.G; if (!G || S.view !== 'game' || isGuest()) return;
+  if (!S.net) store.set('game', { G, mode: S.mode });
+  if (G.win !== null) { render(); return; }
+  const a = RB.actor(G);
+  if (a >= 0 && G.bots[a]) S.timer = setTimeout(() => { RB.botStep(G); afterChange(); }, S.speed);
+  render();
+}
+function afterChange() {
+  const G = S.G; if (!G) return;
+  if ((G.manualFlag || 0) > S.lastManual) { S.lastManual = G.manualFlag; toast('A card needs part of its text resolved by hand — see the log.', 3500); }
+  broadcastState(); loop();
+}
+function doAct(a) {
+  const G = S.G; if (!G) return false;
+  if (S.net && S.net.role === 'spec') return false;
+  if (isGuest()) { S.net.ep.send({ t: 'act', a }, S.net.hostPeer); S.picks = []; closeSheet(); return true; }
+  const pi = humanSeat(), snap = S.net ? null : JSON.stringify(G);
+  const r = RB.act(G, pi, a);
+  if (r.err) { toast(r.err); return false; }
+  if (snap) { S.snaps.push(snap); if (S.snaps.length > 60) S.snaps.shift(); }
+  S.picks = []; closeSheet(); afterChange(); return true;
+}
+
+/* ------------------------------------------------------------ board rendering */
+function cardHtml(o, extra) {
+  const G = S.G, c = card(o.c);
+  const showFace = o.c !== HID() && !(o.fd && o.own !== S.me && !(S.mode === 'watch' && !S.net));
+  if (!showFace || !c) return `<button class="cd back ${extra || ''}" data-u="${o.uid}" aria-label="Face-down card"><span class="nm">${o.fd ? 'Hidden' : ''}</span></button>`;
+  const cls = ['cd']; const art = S.art && c.img;
+  if (art) cls.push('art');
+  if (c.dom.length > 1) cls.push('dual');
+  if (o.exh) cls.push('exh'); if (o.tok) cls.push('tok'); if (o.fd) cls.push('fd');
+  if (extra) cls.push(extra);
+  let mt = '';
+  if (c.type === 'U' && !o.fd) { const m = RB.might(G, o), base = o.mb !== undefined ? o.mb : c.m; if (!art || m !== base || o.tok) mt = `<span class="mt ${m > base ? 'up' : m < base ? 'dn' : ''}">${m}</span>`; }
+  const cost = (c.type === 'U' || c.type === 'S' || c.type === 'G') ? `<span class="co">${c.e}${c.p ? `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(Math.min(c.p, 3)) : ''}</span>` : '';
+  const bd = [o.buff ? '+1' : '', o.stun ? 'stun' : '', c.type === 'G' && !art ? 'gear' : '', o.fd ? 'hidden' : ''].filter(Boolean).map(x => `<span>${x}</span>`).join('');
+  const w = (extra || '').includes('big') || o.zone === 'hand' ? 200 : 140;
+  return `<button class="${cls.join(' ')}" style="${domStyle(c)}" data-u="${o.uid}" aria-label="${esc(c.name)}${o.exh ? ', exhausted' : ''}">${art ? img(c, w) : ''}${cost}<span class="nm">${esc(c.name)}</span>${mt}${o.dmg ? `<span class="dm">${o.dmg}</span>` : ''}${bd ? `<span class="bd">${bd}</span>` : ''}</button>`;
+}
+function myTurnUI(G, me) { return RB.actor(G) === me && !G.bots[me] && !(S.net && S.net.role === 'spec'); }
+function cardState(o) {
+  const G = S.G, me = humanSeat(), P = G.pend;
+  if (P && P.pi === me && myTurnUI(G, me)) {
+    if ((P.kind === 'target' || P.kind === 'equip') && (P.cands || []).includes(o.uid)) return S.picks.includes(o.uid) ? 'pick' : 'tgt';
+    if (P.kind === 'discard' && o.zone === 'hand' && o.own === me) return S.picks.includes(o.uid) ? 'pick' : 'tgt';
+    return '';
+  }
+  if (S.selMode && S.sel.includes(o.uid)) return 'sel';
+  if (S.hint && S.hint.includes(o.uid)) return 'hint';
+  if (myTurnUI(G, me) && o.own === me && o.c !== HID()) {
+    if ((o.zone === 'hand' || o.zone === 'champ' || o.fd) && RB.playOptions(G, me, o.uid).length) return 'can';
+    if (o.zone === 'base' && S.selMode && RB.moveOptions(G, me, o.uid).length) return 'can';
+  }
+  return '';
+}
+function stripHtml(pi) {
+  const G = S.G, p = G.P[pi], name = G.names[pi];
+  const pts = Array.from({ length: RB.WIN }, (_, i) => `<i class="${i < p.pts ? 'on' : ''}"></i>`).join('');
+  const runes = p.runes.map(r => `<span class="rn ${r.exh ? 'x' : ''}" style="--d:var(--${card(r.c).dom[0]})"></span>`).join('');
+  const ready = p.runes.filter(r => !r.exh).length;
+  const pool = p.pool.e || p.pool.any || Object.values(p.pool.p).some(Boolean) ? `<span class="pool">Pool ${p.pool.e ? `<span class="en">${p.pool.e}</span>` : ''}${Object.entries(p.pool.p).filter(([d, n]) => n > 0).map(([d, n]) => `<span class="rn" style="--d:var(--${d})"></span>`.repeat(n)).join('')}${'<span class="rn any"></span>'.repeat(p.pool.any)}</span>` : '';
+  const L = p.legend && G.O[p.legend], ch = p.champ && G.O[p.champ];
+  return `<div class="strip" aria-label="${esc(name)}">
+    <span class="who"><span class="av" style="--c:${avColor(name)}">${esc(String(name)[0] || '?')}</span>${esc(name)}${G.turn === pi && G.phase === 'main' && G.win === null ? '<span class="turnmark">Turn</span>' : ''}</span>
+    <span class="pts" title="${p.pts} of ${RB.WIN} points" aria-label="${p.pts} points">${pts}</span><span class="stat"><b>${p.pts}</b>/${RB.WIN}</span>
+    <span class="stat">Hand <b>${p.hand.length}</b></span><span class="stat">Deck <b>${p.deck.length}</b></span>
+    <button class="stat" style="all:unset;cursor:pointer;font-size:13px;color:var(--mute)" data-act="trash" data-p="${pi}">Trash <b style="color:var(--ink)">${p.trash.length}</b></button>
+    ${p.xp ? `<span class="stat">XP <b>${p.xp}</b></span>` : ''}
+    <span class="runes" title="${ready} of ${p.runes.length} runes ready">${runes}<span class="stat">&nbsp;${ready}/${p.runes.length}</span></span>${pool}
+    <span class="zones">${L ? cardHtml(L, cardState(L)) : ''}${ch && ch.zone === 'champ' ? cardHtml(ch, cardState(ch)) : ''}</span></div>`;
+}
+function renderGame() {
+  const G = S.G; if (!G) { nav('play'); return; }
+  const me = humanSeat(); S.me = me; const op = 1 - me;
+  if (!S.net && S.mode === 'hot' && !G.bots[me] && S.coverFor !== me && G.win === null && RB.actor(G) === me) { S.cover = true; S.coverFor = me; }
+  const objs = Object.values(G.O);
+  const at = (z, pi, bf) => objs.filter(o => o.zone === z && o.ctl === pi && (bf === undefined || o.bf === bf) && !o.att);
+  const withGear = o => cardHtml(o, cardState(o)) + objs.filter(g => g.att === o.uid).map(g => cardHtml(g, 'attached ' + cardState(g))).join('');
+  const bfs = G.bfs.map((b, i) => {
+    const bc = card(b.c);
+    const cls = b.ctrl === me ? 'me' : b.ctrl === op ? 'op' : '';
+    const sd = G.sd && G.sd.bf === i ? 'sd' : '';
+    const ctl = b.ctrl === null ? 'Open' : b.ctrl === me ? (G.names[me] === 'You' ? 'Yours' : poss(G.names[me])) : poss(G.names[b.ctrl]);
+    const canGo = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).map(String).includes(String(i)));
+    const bg = S.art && bc.img ? ` style="--bfimg:url('${esc(RB.imgUrl(bc, 480))}')"` : '';
+    return `<section class="bf ${cls} ${sd}" aria-label="${esc(bc.name)}"><header${bg}><button data-bf="${i}">${esc(bc.name)}</button><span class="pill">${esc(ctl)}</span></header>
+      <div class="side">${at('bf', op, i).map(withGear).join('')}</div>
+      <div class="side mine">${at('bf', me, i).map(withGear).join('')}</div>
+      ${canGo ? `<button class="btn pri go" data-act="mvsel" data-dest="${i}">Move ${S.sel.length} here</button>` : ''}</section>`;
+  }).join('');
+  const showOpHand = S.mode === 'watch' && !S.net;
+  const hand = G.P[me].hand.map(u => cardHtml(G.O[u], cardState(G.O[u]))).join('');
+  const opHand = showOpHand ? `<div class="zone"><h4>${esc(poss(G.names[op]))} hand</h4><div class="lane hand">${G.P[op].hand.map(u => cardHtml(G.O[u], '')).join('') || '<span class="muted">Empty</span>'}</div></div>` : '';
+  const canGoBase = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).includes('base'));
+  const spec = (S.net && S.net.role === 'spec') || (S.mode === 'watch' && !S.net);
+  $('#app').innerHTML = `<div class="game"><div class="board">
+    ${stripHtml(op)}
+    <div class="zone" style="padding:4px 8px"><h4>${esc(poss(G.names[op]))} base</h4><div class="lane">${at('base', op).map(withGear).join('') || '<span class="muted" style="font-size:13px">Empty</span>'}</div></div>
+    ${opHand}
+    <div class="bfs">${bfs}</div>
+    <div class="zone"><h4><span>${spec ? esc(poss(G.names[me])) + ' base' : 'Your base'}</span>${canGoBase ? `<button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button>` : ''}</h4><div class="lane" data-z="mybase">${at('base', me).map(withGear).join('') || '<span class="muted" style="font-size:13px">Play units here, then move them to battlefields.</span>'}</div></div>
+    ${stripHtml(me)}
+    <div class="zone"><h4><span>${spec ? esc(poss(G.names[me])) + ' hand' : 'Your hand'}</span><span>${G.P[me].hand.length}</span></h4><div class="lane hand" data-z="hand">${hand || '<span class="muted">Empty</span>'}</div></div>
+  </div><aside class="side-log log" aria-label="Game log">${logHtml(160)}</aside></div>
+  ${barHtml()}${overlayHtml()}`;
+  const sl = document.querySelector('.side-log'); if (sl) sl.scrollTop = sl.scrollHeight;
+}
+function logHtml(n) {
+  const G = S.G, me = humanSeat();
+  return G.log.slice(-n).map(l => `<p class="${l.pi >= 0 ? 'p' + (l.pi === me ? 0 : 1) : ''} ${l.t.startsWith('—') ? 'turn' : ''} ${l.t.startsWith('✋') ? 'man' : ''}">${esc(youFix(l.t))}</p>`).join('')
+    + S.chat.slice(-12).map(c => `<p class="chat">${esc(c.who)} says: ${esc(c.text)}</p>`).join('');
+}
+function barHtml() {
+  const G = S.G, me = humanSeat(), a = RB.actor(G), P = G.pend;
+  let msg = '', btns = [];
+  const spec = S.net && S.net.role === 'spec';
+  const isMine = myTurnUI(G, me) && a === me;
+  const top = G.chain.length ? card(G.O[G.chain[G.chain.length - 1].uid].c).name : '';
+  const netp = S.net ? `<span class="netpill ${S.net.status === 'open' ? 'ok' : ''}">Room ${esc(S.net.code)}${S.net.status !== 'open' ? ' · ' + esc(S.net.status) : ''}</span>` : '';
+  if (G.win !== null) { msg = `${esc(G.names[G.win])} ${G.names[G.win] === 'You' ? 'win' : 'wins'}`; if (!isGuest()) btns.push(['rematch', 'Rematch', 'pri']); btns.push(['leave', 'Lobby']); }
+  else if (spec) msg = `Watching · ${esc(G.names[a] || '')} to act`;
+  else if (!isMine) { msg = a >= 0 ? `${esc(G.names[a])} ${G.names[a] === 'You' ? 'are' : 'is'} ${P ? 'choosing' : G.prio ? 'responding' : G.sd ? 'in the showdown' : 'playing'}…` : ''; }
+  else if (P && P.kind === 'mull') msg = 'Choose up to 2 cards to send back';
+  else if (P && P.kind === 'target') { msg = `${esc(P.label || 'Choose a target')} <small>${S.picks.length}/${P.n}</small>`; btns.push(['confirm', 'Confirm', 'pri'], ['botpick', 'Let the bot pick'], ['skip', 'Skip effect']); }
+  else if (P && P.kind === 'discard') { msg = `Discard ${P.n} <small>${S.picks.length}/${P.n} chosen</small>`; btns.push(['confirm', 'Discard', 'pri']); }
+  else if (P && P.kind === 'equip') { msg = esc(P.label); btns.push(['confirm', 'Attach', 'pri']); }
+  else if (G.prio) { msg = `Respond to ${esc(top)}? <small>Reactions only</small>`; btns.push(['pass', 'Pass', 'pri']); }
+  else if (G.sd) { msg = `${G.sd.combat ? 'Combat' : 'Showdown'} at ${esc(card(G.bfs[G.sd.bf].c).name)} <small>play an Action or Reaction, or pass</small>`; btns.push(['pass', 'Pass', 'pri']); }
+  else { msg = S.selMode ? `Select units to move together <small>${S.sel.length} selected</small>` : 'Your turn'; btns.push(['end', 'End turn', 'pri'], ['selmode', S.selMode ? 'Done selecting' : 'Move units']); }
+  if (G.win === null && !spec) {
+    if (isMine && !P) btns.push(['hint', 'Hint']);
+    if (S.mode !== 'watch' || S.net) btns.push(['auto', G.bots[me] ? 'Stop autopilot' : 'Autopilot', G.bots[me] ? 'pri' : '']);
+    if (!S.net) btns.push(['rewind', 'Rewind', '', !S.snaps.length]);
+    btns.push(['tools', 'Tools']);
+  }
+  if (S.net) btns.push(['chat', 'Chat']);
+  if (G.win === null) btns.push(['logsheet', 'Log'], ['leave', 'Leave']);
+  return `<div class="bar"><div class="msgl">${netp}${msg}</div><div class="row">${btns.map(([k, t, c, dis]) => `<button class="btn sm ${c || ''}" data-act="${k}" ${dis ? 'disabled' : ''}>${t}</button>`).join('')}</div></div>`;
+}
+function overlayHtml() {
+  const G = S.G, me = humanSeat(), P = G.pend;
+  if (S.cover) return `<div class="cover"><div><h2 class="cn">${esc(poss(G.names[me]))} turn to act</h2><p class="muted">Pass the device, then reveal.</p><button class="btn pri" data-act="uncover">Reveal my hand</button></div></div>`;
+  if (P && P.kind === 'mull' && P.pi === me && myTurnUI(G, me)) {
+    return `<div class="cover"><div><h2 class="cn">Opening hand</h2><p class="muted">Tap up to 2 cards to put on the bottom and redraw. ${G.first === me ? 'You go first.' : 'You go second and channel an extra rune on turn 1.'}</p>
+    <div class="mull">${G.P[me].hand.map(u => cardHtml(G.O[u], 'big ' + (S.picks.includes(u) ? 'pick' : '')).replace('data-u=', 'data-mu=')).join('')}</div>
+    <button class="btn pri" data-act="mull">${S.picks.length ? 'Redraw ' + S.picks.length : 'Keep hand'}</button></div></div>`;
+  }
+  if (G.win !== null) {
+    return `<div class="cover" style="background-color:color-mix(in srgb,var(--felt) 88%,transparent)"><div><h2 class="cn">${esc(G.names[G.win])} ${G.names[G.win] === 'You' ? 'win' : 'wins'}</h2><p class="muted">${G.P[0].pts} – ${G.P[1].pts} after ${G.tn} turns.</p>
+    <div class="row" style="justify-content:center">${isGuest() ? '<span class="muted">The host can start a rematch.</span>' : '<button class="btn pri" data-act="rematch">Rematch</button>'}<button class="btn" data-act="leave">Lobby</button><button class="btn" data-act="logsheet">Read the log</button></div></div></div>`;
+  }
+  return '';
+}
+
+/* ------------------------------------------------------------ sheets */
+function openSheet(html) { S.sheet = true; $('#sheetPn').innerHTML = html; $('#sheet').classList.add('on'); }
+function closeSheet() { S.sheet = null; $('#sheet').classList.remove('on'); }
+function cardInfo(c) {
+  const tl = [({ U: 'Unit', S: 'Spell', G: 'Gear', L: 'Legend', B: 'Battlefield', R: 'Rune' })[c.type], c.sup, c.dom.join(' / '), c.tags.filter(t => !c.name.startsWith(t)).join(', ')].filter(Boolean).join(' · ');
+  const cost = ['U', 'S', 'G'].includes(c.type) ? `Cost <span class="en">${c.e}</span>${c.p ? ' + ' + `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(c.p) : ''}` : '';
+  const auto = c.fx.auto ? `<div class="auto">The engine resolves this card on its own.</div>` : `<div class="auto manual">Resolve by hand: ${c.fx.manual.map(rt).join(' ')}<br><span class="muted">The rest of the card is automated.</span></div>`;
+  const pic = S.art && c.img ? `<img src="${esc(RB.imgUrl(c, 480))}" data-raw="${esc(RB.imgUrl(c))}" alt="${esc(c.name)} card">` : '';
+  return `<div class="ci ${pic ? (c.type === 'B' ? 'land' : '') : 'noimg'}">${pic ? `<div>${pic}</div>` : ''}<div><h2 class="cn">${esc(c.name)}</h2><div class="tl">${esc(tl)}${cost ? ' · ' + cost : ''}${c.type === 'U' ? ' · Might ' + c.m : ''}</div><div class="rt">${rt(c.text) || '<span class="muted">No text.</span>'}</div>${['U', 'S', 'G', 'L', 'B'].includes(c.type) && c.text ? auto : ''}</div></div>`;
+}
+function openCard(uid) {
+  const G = S.G, o = G.O[uid]; if (!o) return;
+  const me = humanSeat(), c = card(o.c);
+  const hidden = o.c === HID() || (o.fd && o.own !== me && S.mode !== 'watch');
+  let h = hidden ? '<h2 class="cn">Face-down card</h2><p class="muted">Hidden from you.</p>' : cardInfo(c);
+  if (!hidden && c.type === 'U') h += `<p class="tl">Now: might ${RB.might(G, o)}${o.dmg ? ', damage ' + o.dmg : ''}${o.exh ? ', exhausted' : ', ready'}${o.buff ? ', buffed' : ''}${o.stun ? ', stunned' : ''}${Object.keys(o.grant).length ? ', has ' + Object.keys(o.grant).join(', ') : ''}</p>`;
+  const opts = []; S.sheetOpts = [];
+  const canAct = !(S.net && S.net.role === 'spec');
+  if (canAct && (o.own === me || o.ctl === me) && !hidden) {
+    for (const op of RB.playOptions(G, me, uid)) {
+      const where = op.dest === 'base' ? 'base' : op.dest === -1 ? '' : card(G.bfs[op.dest].c).name;
+      const label = op.reveal ? `Reveal and play${where ? ' at ' + where : ''} (free)` : op.hide ? `Hide face down at ${where}` : c.type === 'S' ? 'Cast' : `Play to ${where}${op.accel ? ' · Accelerate (enters ready)' : ''}`;
+      const cost = op.reveal ? '' : RB.planPay(G, me, RB.playCost(G, me, o, op.accel, op.hide));
+      S.sheetOpts.push({ t: 'play', uid, ...op });
+      opts.push(`<button class="btn ${opts.length ? '' : 'pri'}" data-act="sopt" data-i="${S.sheetOpts.length - 1}">${esc(label)}${cost ? ` <span class="muted" style="font-weight:400">— ${cost.exhaust.length} exhaust${cost.recycle.length ? ', ' + cost.recycle.length + ' recycle' : ''}</span>` : ''}</button>`);
+    }
+    const mv = RB.moveOptions(G, me, uid);
+    for (const d of mv) { S.sheetOpts.push({ t: 'move', uids: [uid], dest: d }); opts.push(`<button class="btn" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Move to ${esc(d === 'base' ? 'base' : card(G.bfs[d].c).name)}</button>`); }
+    if (mv.length) opts.push(`<button class="btn" data-act="selstart" data-u="${uid}">Move with other units…</button>`);
+    for (const i of RB.abilityOptions(G, me, uid)) {
+      S.sheetOpts.push({ t: 'ability', uid, i });
+      const txt = i === 'equip' ? 'Equip to a unit' : c.fx.abilities[i].text;
+      opts.push(`<button class="btn" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Use: <span style="font-weight:400">${rt(txt)}</span></button>`);
+    }
+  }
+  if (opts.length) h += `<div class="opts">${opts.join('')}</div>`;
+  else if (canAct && o.own === me && (o.zone === 'hand' || o.zone === 'champ') && !hidden) h += `<p class="muted" style="margin-top:12px">${RB.actor(G) !== me ? 'Wait for your priority to play this.' : 'You can’t play this right now — not enough runes, or wrong timing (only Action cards in showdowns, only Reactions in response).'}</p>`;
+  const inPlay = o.zone === 'base' || o.zone === 'bf';
+  const T = (op, n, t) => `<button class="btn" data-act="man" data-op="${op}" data-n="${n}" data-u="${uid}">${t}</button>`;
+  if (canAct && !hidden && (inPlay || o.zone === 'hand' || o.zone === 'trash')) {
+    let tools = '';
+    if (inPlay && c.type === 'U') tools += T('dmg', 1, 'Damage +1') + T('dmg', -1, 'Damage −1') + T('might', 1, 'Might +1 this turn') + T('might', -1, 'Might −1 this turn') + T('perm', 1, 'Base might +1') + T('perm', -1, 'Base might −1') + T('buff', 0, o.buff ? 'Remove buff' : 'Buff') + T('stun', 0, o.stun ? 'Unstun' : 'Stun');
+    if (inPlay && c.type === 'G' && c.kw.equip) tools += T('eqb', 1, 'Equip bonus +1') + T('eqb', -1, 'Equip bonus −1');
+    if (inPlay) tools += T('ready', 0, o.exh ? 'Ready' : 'Exhaust') + T('kill', 0, 'Kill') + T('base', 0, 'To base') + T('hand', 0, 'To hand');
+    if (o.zone === 'hand' && o.own === me) tools += T('discard', 0, 'Discard');
+    if (o.zone === 'trash') tools += T('hand', 0, 'Return to hand');
+    if (tools) h += `<details style="margin-top:14px"><summary>Hand tools</summary><p class="muted" style="font-size:13px;margin:6px 0 0">For text the engine doesn’t resolve. Every change is written to the log${S.net ? ' and seen by your opponent' : ''}.</p><div class="tools">${tools}</div></details>`;
+  }
+  openSheet(h + `<div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`);
+}
+function openTools() {
+  const T = (op, n, t) => `<button class="btn" data-act="man" data-op="${op}" data-n="${n}">${t}</button>`;
+  openSheet(`<h2 class="cn">Hand tools</h2><p class="muted">For card text the engine leaves to you. Changes apply to ${esc(S.G.names[humanSeat()])} and are logged.</p>
+  <div class="tools">${T('draw', 1, 'Draw 1')}${T('point', 1, 'Score +1')}${T('point', -1, 'Score −1')}${T('channel', 1, 'Channel 1 rune')}${T('readyRunes', 0, 'Ready all runes')}${T('energy', 1, 'Pool energy +1')}${T('token', 1, '1-might token')}${T('token', 2, '2-might token')}${T('xp', 1, 'XP +1')}${T('xp', -1, 'XP −1')}</div>
+  <div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`);
+}
+function openLog() { openSheet(`<h2 class="cn">Game log</h2><div class="log" style="margin-top:10px;font-size:14px">${logHtml(220)}</div><div class="row" style="margin-top:14px"><button class="btn" data-act="copylog">Copy log</button><button class="btn" data-act="close">Close</button></div>`); const pn = $('#sheetPn'); pn.scrollTop = pn.scrollHeight; }
+function openTrash(pi) { const G = S.G; const t = G.P[pi].trash.map(u => cardHtml(G.O[u], '')).join(''); openSheet(`<h2 class="cn">${esc(poss(G.names[pi]))} trash</h2><div class="lane hand" style="margin-top:10px;flex-wrap:wrap">${t || '<span class="muted">Empty</span>'}</div><div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`); }
+function openChat() {
+  const quick = ['Good luck, have fun!', 'Nice play', 'One sec…', 'Your turn', 'Good game'];
+  openSheet(`<h2 class="cn">Chat</h2><div class="log" style="margin:10px 0;font-size:14px">${S.chat.slice(-20).map(c => `<p>${esc(c.who)}: ${esc(c.text)}</p>`).join('') || '<p class="muted">No messages yet.</p>'}</div>
+  <div class="chips">${quick.map(q => `<button class="chip" data-act="chatq" data-text="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+  <div class="row" style="margin-top:10px;flex-wrap:nowrap"><input type="text" id="chatin" maxlength="140" placeholder="Message"><button class="btn pri" data-act="chatsend">Send</button></div>
+  <div class="row" style="margin-top:12px"><button class="btn" data-act="close">Close</button></div>`);
+}
+
+/* ------------------------------------------------------------ events */
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-nav],[data-act],[data-u],[data-mu],[data-mode],[data-bf],[data-dom]');
+  if (!t) return;
+  if (t.dataset.nav) { e.preventDefault(); if (S.view === 'game') return; nav(t.dataset.nav); return; }
+  if (t.dataset.mode) { if (S.net) { toast('Leave the room first.'); return; } S.mode = t.dataset.mode; store.set('mode', S.mode); render(); return; }
+  if (t.dataset.dom !== undefined && S.view === 'community') { S.commFilter.dom = t.dataset.dom; render(); return; }
+  const G = S.G, me = humanSeat();
+  if (t.dataset.mu) { const u = t.dataset.mu; S.picks = S.picks.includes(u) ? S.picks.filter(x => x !== u) : S.picks.length < 2 ? S.picks.concat(u) : S.picks; renderGame(); return; }
+  if (t.dataset.bf !== undefined && !t.dataset.act) { const b = G.bfs[+t.dataset.bf]; openSheet(cardInfo(card(b.c)) + `<p class="tl">${b.ctrl === null ? 'Uncontrolled' : 'Controlled by ' + esc(G.names[b.ctrl])}</p><div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`); return; }
+  if (t.dataset.u && !t.dataset.act) {
+    const u = t.dataset.u, o = G && G.O[u]; if (!o) return;
+    const P = G.pend;
+    if (P && P.pi === me && myTurnUI(G, me) && (((P.kind === 'target' || P.kind === 'equip') && (P.cands || []).includes(u)) || (P.kind === 'discard' && o.zone === 'hand' && o.own === me))) {
+      const n = P.kind === 'equip' ? 1 : P.n;
+      if (S.picks.includes(u)) S.picks = S.picks.filter(x => x !== u); else { S.picks.push(u); if (S.picks.length > n) S.picks.shift(); }
+      renderGame(); return;
+    }
+    if (S.selMode && o.own === me && RB.moveOptions(G, me, u).length) { S.sel = S.sel.includes(u) ? S.sel.filter(x => x !== u) : S.sel.concat(u); renderGame(); return; }
+    openCard(u); return;
+  }
+  const act = t.dataset.act;
+  switch (act) {
+    case 'close': closeSheet(); return;
+    case 'toSetup': e.preventDefault(); $('#setup').scrollIntoView({ behavior: 'smooth' }); return;
+    case 'start': {
+      const d0 = resolveSeat(S.seat[0]), d1 = resolveSeat(S.seat[1]);
+      if (!d0 || !d1) { toast('Pick two decks.'); return; }
+      for (const d of [d0, d1]) if (d.legend < 0) { toast((d.name || 'A deck') + ' has no legend.'); return; }
+      const names = S.mode === 'hot' ? ['Player 1', 'Player 2'] : S.mode === 'watch' ? ['Bot A', 'Bot B'] : [S.name || 'You', 'Bot'];
+      if (S.mode === 'bot') names[0] = 'You';
+      const bots = S.mode === 'bot' ? [false, true] : S.mode === 'watch' ? [true, true] : [false, false];
+      S.lastDecks = [d0, d1, names, bots];
+      startGame([d0, d1], names, bots); return;
+    }
+    case 'resume': { const s = store.get('game', null); if (!s) return; S.G = s.G; S.mode = s.mode || 'bot'; S.snaps = []; S.coverFor = -1; S.chat = []; nav('game'); loop(); return; }
+    case 'rematch': if (S.net && S.net.role === 'host') { hostStart(true); return; } if (S.lastDecks) startGame([S.lastDecks[0], S.lastDecks[1]], S.lastDecks[2], S.lastDecks[3]); else nav('play'); return;
+    case 'leave': {
+      if (S.net && G && G.win === null && t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to leave'; return; }
+      clearTimeout(S.timer); closeSheet();
+      if (S.net) { leaveRoom(); S.G = null; }
+      nav('play'); return;
+    }
+    case 'uncover': S.cover = false; renderGame(); return;
+    case 'mull': doAct({ t: 'answer', uids: S.picks.slice() }); return;
+    case 'end': if (S.selMode) { S.selMode = false; S.sel = []; } doAct({ t: 'end' }); return;
+    case 'pass': doAct({ t: 'pass' }); return;
+    case 'confirm': doAct({ t: 'answer', uids: S.picks.slice() }); return;
+    case 'botpick': doAct({ t: 'answer', auto: true }); return;
+    case 'skip': doAct({ t: 'manual', op: 'skip' }); return;
+    case 'selmode': S.selMode = !S.selMode; S.sel = []; renderGame(); return;
+    case 'selstart': closeSheet(); S.selMode = true; S.sel = [t.dataset.u]; renderGame(); return;
+    case 'mvsel': { const dest = t.dataset.dest === 'base' ? 'base' : +t.dataset.dest; const uids = S.sel.slice(); S.selMode = false; S.sel = []; doAct({ t: 'move', uids, dest }); return; }
+    case 'sopt': { const a = S.sheetOpts[+t.dataset.i]; if (a) doAct(a); return; }
+    case 'man': { const a = { t: 'manual', op: t.dataset.op, n: +t.dataset.n || 0, uid: t.dataset.u }; doAct(a); return; }
+    case 'auto': {
+      if (isGuest()) { const on = !G.bots[me]; S.net.ep.send({ t: 'pref', autopilot: on }, S.net.hostPeer); toast(on ? 'Autopilot on' : 'Autopilot off'); return; }
+      G.bots[me] = !G.bots[me]; if (!G.bots[me]) S.coverFor = me; toast(G.bots[me] ? 'Autopilot on — the bot plays for you' : 'Autopilot off'); afterChange(); return;
+    }
+    case 'hint': { const s = RB.suggest(G, me); if (!s) return; S.hint = s.uid ? [s.uid] : s.uids || [];
+      const what = s.t === 'play' ? `Play ${card(G.O[s.uid].c).name}` : s.t === 'move' ? `Move ${s.uids.map(u => card(G.O[u].c).name.split(',')[0]).join(', ')} to ${s.dest === 'base' ? 'base' : card(G.bfs[s.dest].c).name}` : s.t === 'ability' ? `Use ${card(G.O[s.uid].c).name.split(',')[0]}` : s.t === 'pass' ? 'Pass' : 'End your turn';
+      toast('Hint: ' + what, 3500); renderGame(); setTimeout(() => { S.hint = null; }, 3000); return; }
+    case 'rewind': { const s = S.snaps.pop(); if (!s) return; S.G = JSON.parse(s); S.G.bots = S.mode === 'bot' ? [false, true] : S.mode === 'watch' ? [true, true] : [false, false]; S.picks = []; toast('Rewound'); loop(); return; }
+    case 'tools': openTools(); return;
+    case 'logsheet': openLog(); return;
+    case 'copylog': copy(G.log.map(l => youFix(l.t)).join('\n')); return;
+    case 'trash': openTrash(+t.dataset.p); return;
+    case 'chat': openChat(); return;
+    case 'chatq': sendChat(t.dataset.text); closeSheet(); return;
+    case 'chatsend': { const el = $('#chatin'); sendChat(el && el.value); closeSheet(); return; }
+    // online lobby
+    case 'host': hostRoom(); return;
+    case 'join': { const el = $('#jcode'); S.joinCode = el ? el.value : S.joinCode; joinRoom(); return; }
+    case 'hoststart': hostStart(); return;
+    case 'leaveroom': leaveRoom(); render(); return;
+    case 'copycode': copy(S.net.code); return;
+    case 'copylink': copy(location.origin + location.pathname + '?room=' + S.net.code + '#play'); return;
+    // deck screens
+    case 'import': {
+      S.importText = $('#dtext').value; S.previewName = $('#dname').value.trim();
+      try { S.preview = RB.importDeck(S.importText, S.previewName); $('#imperr').innerHTML = ''; } catch (err) { S.preview = null; $('#imperr').innerHTML = `<p class="msg err">${esc(err.message)}</p>`; }
+      $('#pv').innerHTML = previewHtml(S.preview); return;
+    }
+    case 'starter': { const i = +$('#slegend').value; S.preview = RB.buildStarter(i, Date.now() % 100000); S.previewName = S.preview.name; $('#pv').innerHTML = previewHtml(S.preview); return; }
+    case 'pv-play': { if (!S.preview) return; S.tempDeck = S.preview; S.seat[0] = { src: 'temp', id: 0 }; nav('play'); toast('Deck loaded — pick a mode and start'); return; }
+    case 'pv-save': { if (!S.preview) return; await saveMine(deckRecord(S.preview, S.previewName || S.preview.name)); toast('Saved to my decks'); render(); return; }
+    case 'pv-share': { if (!S.preview) return; const v = RB.validateDeck(S.preview); if (!v.ok) { toast('Fix the deck first: ' + v.errs[0]); return; } await publish(deckRecord(S.preview, S.previewName || S.preview.name)); return; }
+    case 'pv-code': { if (!S.preview) return; const c = RB.exportDeckCode(S.preview); c ? copy(c) : toast('This deck has cards without codes; copy the list instead.'); return; }
+    case 'pv-text': if (S.preview) copy(RB.exportDeckText(S.preview)); return;
+    case 'mine-play': case 'comm-play': { const src = act.startsWith('mine') ? 'mine' : 'comm'; S.seat[0] = { src, id: t.dataset.id }; nav('play'); toast('Deck selected — pick a mode and start'); return; }
+    case 'mine-copy': case 'comm-copy': { const r = (act.startsWith('mine') ? S.mine : S.comm).find(x => x.id === t.dataset.id); if (r) copy(r.code || r.text); return; }
+    case 'mine-share': { const r = S.mine.find(x => x.id === t.dataset.id); if (r) await publish(r); return; }
+    case 'mine-del': { const r = S.mine.find(x => x.id === t.dataset.id); if (!r) return; if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to delete'; return; } await deleteMine(r.id); render(); return; }
+    case 'comm-del': { const r = S.comm.find(x => x.id === t.dataset.id); if (!r || !S.db) return; if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to delete'; return; } try { await S.db.collection('decks').doc(r.id).delete(); } catch (err) { toast('Could not delete.'); } return; }
+    case 'comm-save': { const r = S.comm.find(x => x.id === t.dataset.id); if (!r) return; const { id, by, author, ...rest } = r; await saveMine(Object.assign({}, rest, { at: Date.now() })); toast('Saved to my decks'); return; }
+  }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.seat !== undefined) S.seat[+t.dataset.seat] = parseSeat(t.value);
+  if (t.id === 'autopass') { S.autoPass = t.checked; store.set('autopass', S.autoPass); if (S.G && S.net) { if (S.net.role === 'host') S.G.auto[0] = S.autoPass; else S.net.ep.send({ t: 'pref', autoPass: S.autoPass }, S.net.hostPeer); } }
+  if (t.id === 'artpref') { S.artPref = t.checked; store.set('art', S.artPref); S.art = S.artPref && S.artOk; render(); }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'speed') { S.speed = 1550 - +t.value; store.set('speed', S.speed); }
+  if (t.id === 'pname') { S.name = t.value.trim().slice(0, 24); store.set('name', S.name); }
+  if (t.id === 'jcode') S.joinCode = t.value;
+  if (t.id === 'cq') { S.commFilter.q = t.value; const pos = t.selectionStart; render(); const el = $('#cq'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && S.sheet) closeSheet();
+  if (e.key === 'Enter' && e.target.id === 'chatin') { sendChat(e.target.value); closeSheet(); }
+  if (e.key === 'Enter' && e.target.id === 'jcode') { S.joinCode = e.target.value; joinRoom(); }
+});
+// image fallback: retry without resize params, then hide
+document.addEventListener('error', e => {
+  const im = e.target; if (!(im instanceof HTMLImageElement)) return;
+  if (im.dataset.raw && im.src !== im.dataset.raw && !im.dataset.tried) { im.dataset.tried = 1; im.src = im.dataset.raw; return; }
+  const cd = im.closest('.cd'); if (cd) cd.classList.remove('art'); im.remove();
+}, true);
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (['play', 'decks', 'community'].includes(h) && S.view !== 'game') nav(h); });
+window.addEventListener('beforeunload', e => { if (S.net && S.net.role === 'host' && S.G && S.G.win === null) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ------------------------------------------------------------ boot */
+function probeArt() {
+  const c = RB.cards().find(x => x.img);
+  if (!c) { S.artChecked = true; return; }
+  const im = new Image(); let done = false;
+  const fin = ok => { if (done) return; done = true; S.artOk = ok; S.artChecked = true; S.art = ok && S.artPref; if (S.view !== 'game' || ok) render(); };
+  im.onload = () => fin(true); im.onerror = () => { const im2 = new Image(); im2.onload = () => fin(true); im2.onerror = () => fin(false); im2.src = RB.imgUrl(c); };
+  setTimeout(() => fin(false), 6000);
+  im.src = RB.imgUrl(c, 60);
+}
+(async () => {
+  const boot = $('#boot');
+  try {
+    const res = await fetch('cards.json');
+    if (!res.ok) throw 0;
+    const reader = res.body && res.body.getReader ? res.body.getReader() : null;
+    let text;
+    if (reader) { const chunks = []; let got = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; boot.textContent = `Loading the card database… ${Math.round(got / 1024)} KB`; } const all = new Uint8Array(got); let off = 0; for (const ch of chunks) { all.set(ch, off); off += ch.length; } text = new TextDecoder().decode(all); }
+    else text = await res.text();
+    RB.loadDB(JSON.parse(text));
+  } catch (e) { boot.textContent = 'Could not load the card database. Reload to try again.'; return; }
+  const h = location.hash.slice(1);
+  const room = (location.search.match(/[?&]room=([A-Za-z0-9]{5})/) || [])[1];
+  if (room) { S.mode = 'online'; S.joinCode = room.toUpperCase(); }
+  S.view = ['decks', 'community'].includes(h) ? h : 'play';
+  nav(S.view);
+  probeArt();
+  initData();
+  NET.available().then(k => { S.netKind = k; if (S.view === 'play') render(); }).catch(() => { S.netKind = false; render(); });
+})();
+}
