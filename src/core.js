@@ -327,8 +327,10 @@ function parseCard(c) {
   sents = parseAddl(c, fx, sents);
   const spellBody = [];
   let lastAbility = null, prevAbil = false;
-  let skipNext = null;
+  let skipNext = null, trigIdx = null;
   for (let s0 of sents) {
+    // a by-hand sentence that only continues the trigger or ability before it ("Then recycle it.") keeps that trigger's label
+    const prevIdx = trigIdx; trigIdx = null;
     const speed0 = (s0.match(/^\[(Reaction|Action)\]/) || [])[1] || '';
     let s = s0.replace(KWL, '').replace(/^[\s,—]+/, '').replace(/^\[>\] /, '').trim() || s0;
     if (skipNext && skipNext.test(s)) { skipNext = null; continue; }
@@ -361,7 +363,7 @@ function parseCard(c) {
           else left.push(pt);
         }
         if (left.length) fx.manual.push('While Empowered: ' + left.map(x => /^can/.test(x) ? 'I ' + x : 'I have ' + x).join(' and ') + '.');
-      } else fx.manual.push('While Empowered: ' + em[1]);
+      } else { fx.manual.push('While Empowered: ' + em[1]); trigIdx = [fx.manual.length - 1]; }
       continue;
     }
     const be = s.match(/^When I become \[?Empowered\]?, (.+)$/i);
@@ -374,7 +376,7 @@ function parseCard(c) {
       if (cost.tap || cost.e || cost.any || Object.keys(cost.p).length || cost.killThis || cost.disemp) {
         const r = parseOps(am[4].replace(KWL, '').trim());
         lastAbility = { cost, ops: r.ops, manual: r.manual, text: s, speed: (am[1] || am[3] || speed0).toLowerCase() };
-        fx.abilities.push(lastAbility); if (r.manual.length) fx.manual.push('Ability: ' + r.manual.join(' '));
+        fx.abilities.push(lastAbility); if (r.manual.length) { fx.manual.push('Ability: ' + r.manual.join(' ')); trigIdx = [fx.manual.length - 1]; }
         prevAbil = true;
         continue;
       }
@@ -389,13 +391,15 @@ function parseCard(c) {
       if (k === 'attackDefend') { fx.attack = (fx.attack || []).concat(r.ops); fx.defend = (fx.defend || []).concat(r.ops); }
       else if (k === 'playHold') { fx.play = (fx.play || []).concat(r.ops); fx.hold = (fx.hold || []).concat(r.ops); }
       else fx[k] = (fx[k] || []).concat(r.ops);
-      if (r.manual.length && k === 'playHold') fx.manual.push(labelTrig('play') + r.manual.join(' '), labelTrig('hold') + r.manual.join(' '));
-      else if (r.manual.length) fx.manual.push(labelTrig(k === 'attackDefend' ? 'attack' : k) + r.manual.join(' '));
+      if (r.manual.length && k === 'playHold') { fx.manual.push(labelTrig('play') + r.manual.join(' '), labelTrig('hold') + r.manual.join(' ')); trigIdx = [fx.manual.length - 2, fx.manual.length - 1]; }
+      else if (r.manual.length) { fx.manual.push(labelTrig(k === 'attackDefend' ? 'attack' : k) + r.manual.join(' ')); trigIdx = [fx.manual.length - 1]; }
       done = true; break;
     }
     if (done) continue;
     if (/^\[Legion\] — /.test(s)) { fx.manual.push(s); continue; }
-    if (c.type === 'S') spellBody.push(s); else fx.manual.push(s);
+    if (c.type === 'S') spellBody.push(s);
+    else if (prevIdx && !/^\[/.test(s) && !prevIdx.every(i => fx.manual[i].startsWith(labelTrig('play')))) { for (const i of prevIdx) fx.manual[i] += ' ' + s; trigIdx = prevIdx; }
+    else fx.manual.push(s);
   }
   if (c.type === 'S') {
     const r = parseOps(spellBody.join(' ')); fx.play = r.ops; fx.manual.push(...r.manual);

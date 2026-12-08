@@ -77,7 +77,7 @@ function newGame(decks, opts) {
   for (let pi = 0; pi < n; pi++) {
     const pool = decks[pi].bfs.length ? decks[pi].bfs : CARDS.filter(c => c.type === 'B' && c.sup !== 'Token').map(c => c.i);
     let c = pool[Math.floor(rnd(G) * pool.length)];
-    if (n > 2) for (let k = 0; k < 20 && G.bfs.some(b => b.c === c); k++) c = pool[Math.floor(rnd(G) * pool.length)];
+    for (let k = 0; k < 20 && G.bfs.some(b => b.c === c); k++) c = pool[Math.floor(rnd(G) * pool.length)];
     G.bfs.push({ c, owner: pi, ctrl: null });
   }
   G.firstOpt = opts.first >= 0 ? opts.first : -1;

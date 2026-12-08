@@ -1096,7 +1096,7 @@ function turnbarHtml() {
   const who = mine ? 'Your turn' : `${esc(poss(G.names[t]))} turn`;
   const wait = a >= 0 && a !== t ? `<span class="tbw">${a === me && !viewer ? 'You’re responding' : `Waiting on ${esc(G.names[a])}`}</span>` : '';
   const clock = G.tsec ? `<span class="tclk" id="tclk"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5" class="tr0"/><circle cx="18" cy="18" r="15.5" class="tr1"/></svg><b></b></span>` : '';
-  const recent = (G.plays || []).slice(-3).reverse().map(p => { const c = card(p.c); return `<button class="tbp" data-act="plays" style="${domStyle(c)};--sc:${seatColor(G, p.pi, me)}" title="${esc(c.name)}, played by ${esc(G.names[p.pi])}" aria-label="Recent play: ${esc(c.name)} by ${esc(G.names[p.pi])}">${S.art && c.img ? img(c, 120) : `<span>${esc(c.name)}</span>`}</button>`; }).join('');
+  const recent = (G.plays || []).slice(-3).reverse().map(p => { const c = card(p.c); return `<button class="tbp" data-act="plays" style="${domStyle(c)};--sc:${seatColor(G, p.pi, me)}" title="${esc(c.name)}, ${p.so ? 'shown off' : 'played'} by ${esc(G.names[p.pi])}" aria-label="${p.so ? 'Shown off' : 'Recent play'}: ${esc(c.name)} by ${esc(G.names[p.pi])}">${S.art && c.img ? img(c, 120) : `<span>${esc(c.name)}</span>`}</button>`; }).join('');
   return `<div class="turnbar${mine ? ' mine' : ''}" style="--sc:${seatColor(G, t, me)}"><span class="tbdot" aria-hidden="true"></span><span class="tbt">${who}</span>${wait}${clock}<span class="tbr">${recent ? `<button class="tbl" data-act="plays">Plays</button>${recent}` : ''}<button class="tbl" data-act="trash" data-p="${others(G, me)[0]}">Trash</button></span></div>`;
 }
 /* a card someone else plays is shown large for a moment */

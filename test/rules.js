@@ -459,6 +459,9 @@ function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.ac
 {
   const G = setup(); const cg = give(G, 0, 'Clocktower Guardian'); payFor(G, 0, cg); cast(G, 0, cg);
   check(G.pend && G.pend.kind === 'predict' && G.pend.n === 3, 'Clocktower Guardian predicts 3 when played');
+  check(!G.log.some(l => /Resolve by hand/.test(l.t)), 'Clocktower Guardian\'s Deathknell is not flagged on play');
+  check(byName('Clocktower Guardian').fx.manual.length === 1 && /^Deathknell: .*You may play it/.test(byName('Clocktower Guardian').fx.manual[0]), 'Deathknell keeps its second sentence');
+  check(byName('Ornn, Blacksmith').fx.manual.every(x => /^On (play|hold): .*Then recycle the rest/.test(x)), 'play-or-hold follow-on sentences stay with their trigger');
 }
 {
   const G = setup(); G.bfs[0].c = byName('Rakelstake').i; G.bfs[0].ctrl = 0;
