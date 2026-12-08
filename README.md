@@ -6,7 +6,8 @@ A browser table for the **Riftbound** trading card game that runs the rules for 
 - **Card effects:** a text parser turns common card text (draw, deal damage, kill, buff, stun, ready, tokens, channel, recall and more) into effects. About a quarter of cards resolve fully on their own and about 60% at least partly. Anything else is flagged in the log, with hand tools to adjust damage, might, score and so on.
 - **Decks:** import Piltover Archive deck codes (v1–v6, the format most deck sites share) or plain text lists, export both, and auto-build a legal starter deck for any legend.
 - **Community board:** share decks and play other players' decks.
-- **Ways to play:** vs bot, online rooms with a 5-letter code, pass-and-play, or watch two bots. Autopilot, hints and rewind.
+- **Ways to play:** vs bot, online rooms with a 5-letter code, pass-and-play, or watch bots play. Roll for turn order, autopilot, hints and rewind.
+- **Table:** a mirrored playmat (legend and champion, base, deck and trash, rune row) with the battlefields on the centre line, card animations for draws, plays, moves, reveals, deaths and spell casts, and hover zoom.
 - **Card images** on the standalone site.
 
 ## How it's built
@@ -18,13 +19,13 @@ Plain HTML, CSS and JavaScript with no build step for the page itself.
 | `index.html` | Page shell and styles |
 | `app.js` | UI: lobby, decks, community board, game table, online rooms |
 | `engine.js` | Rules engine, card text parser, deck codes, bot. Generated from `src/` by `tools/assemble.py` |
-| `net.js` | Online transport: WebRTC via PeerJS on the standalone site, or the Claude artifact room capability |
+| `net.js` | Online transport: an encrypted relay over public MQTT brokers on the standalone site (WebRTC via PeerJS with `?net=p2p`), or the Claude artifact room capability |
 | `cards.json` | Compact card database, built by `tools/build_db.py` |
 | `api/decks.js` | Vercel Function for the community board, stored in Vercel Blob |
 
 ### Online play
 
-Rooms are host-authoritative. The host's browser runs the engine, applies the guest's actions, and sends each player a copy of the state with hidden information (the other hand, deck order, face-down cards) removed. On the standalone site, browsers connect peer to peer through the public PeerJS broker. The host's tab has to stay open.
+Rooms are host-authoritative. The host's browser runs the engine, applies the guests' actions, and sends each player a copy of the state with hidden information (other hands, deck order, face-down cards) removed. On the standalone site, messages go through public MQTT brokers over secure WebSockets (HiveMQ, EMQX and Mosquitto at once, de-duplicated), so rooms work behind home, school and office networks that block direct browser-to-browser connections. Payloads are AES-GCM encrypted with a key derived from the room code. The host's tab has to stay open.
 
 ### Development
 

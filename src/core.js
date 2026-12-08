@@ -436,5 +436,6 @@ function shuffle(G, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math
 const API = { DOMAINS, WIN, loadDB, card, cards: () => CARDS.slice(0, HIDDEN < 0 ? CARDS.length : HIDDEN), hiddenIdx: () => HIDDEN, imgUrl, codes: () => CODES, dbVersion: () => DBV, findCard, normName,
   parseCard, parseOps, decodeDeckCode, encodeDeckCode, importDeck, exportDeckCode, exportDeckText, validateDeck, buildStarter, deckEntries };
 /*__EXPORTS__*/
+Object.assign(API, { opponents, allies, isEnemy, nextSeat, teamScore });
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RB = API;
 })(typeof window !== 'undefined' ? window : globalThis);

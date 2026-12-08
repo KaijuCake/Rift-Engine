@@ -433,12 +433,41 @@ function rnd(G) { G.rs = (G.rs + 0x6D2B79F5) >>> 0; let t = G.rs; t = Math.imul(
 function shuffle(G, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd(G) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 /* ============================================================ RULES ENGINE */
-const other = pi => 1 - pi;
+/* Seats & teams. Formats: 'duel' (2 players), 'ffa' (3-4 players: Skirmish / War), '2v2' (Magma Chamber, 4 players,
+   seats alternate teams: 0 & 2 are team 0, 1 & 3 are team 1). Battlefield control and personal points belong to a seat;
+   victory is checked on team scores (G.teamPts, indexed by team id; in duel/ffa team id = seat). */
+function meta(G) {
+  // fills in multiplayer fields on states created before they existed (2-player duel)
+  if (G.n === undefined) G.n = G.P.length;
+  if (!G.format) G.format = G.n === 2 ? 'duel' : 'ffa';
+  if (!G.teams) G.teams = G.P.map((p, i) => (G.format === '2v2' ? i % 2 : i));
+  if (!G.target) G.target = G.format === '2v2' ? 11 : WIN;
+  if (!G.teamPts) G.teamPts = G.format === '2v2' ? [0, 1].map(t => G.P.filter((p, i) => G.teams[i] === t).reduce((s, p) => s + p.pts, 0)) : G.P.map(p => p.pts);
+  if (!G.auto || G.auto.length < G.n) G.auto = G.P.map((p, i) => (G.auto && G.auto[i] !== undefined ? G.auto[i] : true));
+  if (G.winTeam === undefined) G.winTeam = G.win === null ? null : G.teams[G.win];
+  return G;
+}
+const nSeats = G => G.n || G.P.length;
+const teamOf = (G, pi) => (G.teams ? G.teams[pi] : pi);
+const nextSeat = (G, pi) => (pi + 1) % nSeats(G);
+/* the other seats in turn order, starting after pi */
+const seatsAfter = (G, pi) => { const r = []; for (let k = 1; k < nSeats(G); k++) r.push((pi + k) % nSeats(G)); return r; };
+const isEnemy = (G, a, b) => teamOf(G, a) !== teamOf(G, b);
+const isFriend = (G, a, b) => !isEnemy(G, a, b);
+const opponents = (G, pi) => seatsAfter(G, pi).filter(q => isEnemy(G, pi, q));
+const allies = (G, pi) => seatsAfter(G, pi).filter(q => !isEnemy(G, pi, q));
+const teamScore = (G, pi) => (G.teamPts ? G.teamPts[teamOf(G, pi)] : G.P[pi].pts) || 0;
+const lastSeat = G => (G.first + nSeats(G) - 1) % nSeats(G);
 const C = o => CARDS[o.c];
 const inPlay = o => o && (o.zone === 'base' || o.zone === 'bf');
 const isUnit = o => C(o).type === 'U' && !o.fd;
 const all = (G, f) => Object.values(G.O).filter(f);
 const unitsAt = (G, bf, pi) => all(G, o => o.zone === 'bf' && o.bf === bf && isUnit(o) && (pi === undefined || o.ctl === pi));
+/* units at a battlefield controlled by pi's enemies / by pi or pi's teammates */
+const enemyUnitsAt = (G, bf, pi) => unitsAt(G, bf).filter(o => isEnemy(G, pi, o.ctl));
+const sideUnitsAt = (G, bf, pi) => unitsAt(G, bf).filter(o => isFriend(G, pi, o.ctl));
+/* 2v2: a seat may not move or deploy onto a battlefield its teammate controls or occupies */
+const allyBlocked = (G, pi, bf) => allies(G, pi).some(a => G.bfs[bf].ctrl === a || unitsAt(G, bf, a).length > 0);
 const baseUnits = (G, pi) => all(G, o => o.zone === 'base' && isUnit(o) && o.ctl === pi);
 function log(G, t, pi) { G.log.push({ t, pi: pi === undefined ? -1 : pi, n: G.tn }); if (G.log.length > 400) G.log.splice(0, 100); }
 function nm(o) { return o.fd ? 'a face-down card' : C(o).name.split(',')[0]; }
@@ -451,41 +480,64 @@ function mkObj(G, c, own, zone) {
 function resetObj(o) { Object.assign(o, { bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined }); }
 
 function newGame(decks, opts) {
-  opts = Object.assign({ seed: (Math.random() * 2 ** 31) | 0, names: ['You', 'Bot'], bots: [false, true], first: -1 }, opts || {});
+  const n = decks.length;
+  if (n < 2 || n > 4) throw new Error('A game needs 2 to 4 decks.');
+  const dn = ['You', ...Array.from({ length: n - 1 }, (x, i) => (n === 2 ? 'Bot' : 'Bot ' + (i + 1)))];
+  opts = Object.assign({ seed: (Math.random() * 2 ** 31) | 0, names: dn, bots: dn.map((x, i) => i > 0), first: -1 }, opts || {});
+  const format = opts.format || (n === 2 ? 'duel' : 'ffa');
+  if (format === 'duel' && n !== 2) throw new Error('Duel needs 2 decks.');
+  if (format === 'ffa' && n < 3) throw new Error('Free-for-all needs 3 or 4 decks.');
+  if (format === '2v2' && n !== 4) throw new Error('2v2 needs 4 decks.');
+  if (!['duel', 'ffa', '2v2'].includes(format)) throw new Error('Unknown format: ' + format);
+  const names = Array.from({ length: n }, (x, i) => (opts.names && opts.names[i] !== undefined ? opts.names[i] : dn[i]));
+  const bots = Array.from({ length: n }, (x, i) => (opts.bots && opts.bots[i] !== undefined ? !!opts.bots[i] : i > 0));
+  const teams = Array.from({ length: n }, (x, i) => (format === '2v2' ? i % 2 : i));
   const G = { v: 1, rs: opts.seed >>> 0, O: {}, nid: 1, P: [], bfs: [], tn: 0, turn: 0, phase: 'mull', chain: [], prio: null, sd: null,
-    pend: null, q: [], log: [], win: null, names: opts.names, bots: opts.bots.slice(), first: -1, auto: [true, true] };
-  for (let pi = 0; pi < 2; pi++) {
+    pend: null, q: [], log: [], win: null, winTeam: null, names, bots, first: -1, auto: Array(n).fill(true),
+    n, format, teams, target: format === '2v2' ? 11 : WIN, teamPts: Array(format === '2v2' ? 2 : n).fill(0) };
+  for (let pi = 0; pi < n; pi++) {
     const d = decks[pi];
     const p = { pts: 0, deck: [], runeDeck: [], runes: [], hand: [], trash: [], pool: { e: 0, p: {}, any: 0 }, xp: 0, played: 0, scored: [], started: false, legend: null, champ: null, mullDone: false };
     G.P.push(p);
     if (d.legend >= 0) { const L = mkObj(G, d.legend, pi, 'legend'); p.legend = L.uid; }
     if (d.champ >= 0) { const ch = mkObj(G, d.champ, pi, 'champ'); p.champ = ch.uid; }
-    for (const c of d.main) p.deck.push(mkObj(G, c, pi, 'deck').uid);
-    shuffle(G, p.deck);
+    // shuffle the card list before creating objects, so object ids carry no information about the hidden deck order
+    for (const c of shuffle(G, d.main.slice())) p.deck.push(mkObj(G, c, pi, 'deck').uid);
     const runes = d.runes.length ? d.runes.slice() : [];
     while (runes.length < 12) { const L = CARDS[d.legend]; const dn = L ? L.dom[runes.length % L.dom.length] : 'Fury'; runes.push(CARDS.find(c => c.type === 'R' && c.dom[0] === dn).i); }
     p.runeDeck = shuffle(G, runes.slice(0, 12));
   }
-  for (let pi = 0; pi < 2; pi++) {
+  // every seat puts one of its battlefields into play at random (in War / 2v2 the first player's is removed in setFirst)
+  for (let pi = 0; pi < n; pi++) {
     const pool = decks[pi].bfs.length ? decks[pi].bfs : CARDS.filter(c => c.type === 'B' && c.sup !== 'Token').map(c => c.i);
-    G.bfs.push({ c: pool[Math.floor(rnd(G) * pool.length)], owner: pi, ctrl: null });
+    let c = pool[Math.floor(rnd(G) * pool.length)];
+    if (n > 2) for (let k = 0; k < 20 && G.bfs.some(b => b.c === c); k++) c = pool[Math.floor(rnd(G) * pool.length)];
+    G.bfs.push({ c, owner: pi, ctrl: null });
   }
-  log(G, `Battlefields: ${G.bfs.map(b => CARDS[b.c].name).join(' and ')}.`);
+  const bn = G.bfs.map(b => CARDS[b.c].name);
+  log(G, `Battlefields: ${bn.length > 2 ? bn.slice(0, -1).join(', ') + ' and ' + bn[bn.length - 1] : bn.join(' and ')}.`);
   if (opts.first >= 0) { setFirst(G, opts.first); return G; }
-  // roll for turn order: each player rolls a d20, ties re-roll; the high roller chooses
-  let r = [0, 0], tries = 0;
-  do { r = [1 + Math.floor(rnd(G) * 20), 1 + Math.floor(rnd(G) * 20)]; } while (r[0] === r[1] && ++tries < 50);
-  const w = r[0] > r[1] ? 0 : 1;
+  // roll for turn order: each player rolls a d20; if the highest roll is tied, everyone re-rolls; the high roller chooses
+  let r = [], tries = 0;
+  const roll = () => Array.from({ length: n }, () => 1 + Math.floor(rnd(G) * 20));
+  const tied = a => a.filter(x => x === Math.max(...a)).length > 1;
+  do { r = roll(); } while (tied(r) && ++tries < 50);
+  const w = r.indexOf(Math.max(...r));
   G.roll = { r, w, rerolls: tries };
   G.phase = 'roll';
-  log(G, `Roll for turn order: ${G.names[0]} rolls ${r[0]}, ${G.names[1]} rolls ${r[1]}${tries ? ' (after ' + tries + ' tie' + (tries > 1 ? 's' : '') + ')' : ''}. ${G.names[w]} chooses.`, w);
+  log(G, `Roll for turn order: ${r.map((x, i) => `${G.names[i]} rolls ${x}`).join(', ')}${tries ? ' (after ' + tries + ' tie' + (tries > 1 ? 's' : '') + ')' : ''}. ${G.names[w]} chooses.`, w);
   G.pend = { pi: w, kind: 'first' };
   return G;
 }
 function setFirst(G, pi) {
   G.first = pi; G.turn = pi; G.phase = 'mull';
   log(G, `${G.names[pi]} goes first.`, pi);
-  for (let q = 0; q < 2; q++) draw(G, q, 4, true);
+  // War (4-player FFA) and 2v2: the first player's battlefield is removed
+  if (G.n === 4 && G.bfs.length === 4) {
+    const k = G.bfs.findIndex(b => b.owner === pi);
+    if (k >= 0) { const b = G.bfs.splice(k, 1)[0]; log(G, `${G.names[pi]}'s battlefield ${CARDS[b.c].name} is removed (first player).`, pi); }
+  }
+  for (let q = 0; q < nSeats(G); q++) draw(G, q, 4, true);
   G.pend = { pi, kind: 'mull', n: 2 };
 }
 
@@ -525,13 +577,20 @@ function draw(G, pi, n, silent) {
       if (!p.trash.length) { log(G, `${G.names[pi]} has no cards left to draw.`, pi); return; }
       p.deck = shuffle(G, p.trash.splice(0).filter(u => !G.O[u].tok));
       p.deck.forEach(u => { G.O[u].zone = 'deck'; });
-      log(G, `${G.names[pi]} burns out: trash shuffled into the deck, ${G.names[other(pi)]} scores 1.`, pi);
-      addPoints(G, other(pi), 1, 'burn out');
+      const to = burnTarget(G, pi);
+      log(G, `${G.names[pi]} burns out: trash shuffled into the deck, ${G.names[to]} scores 1.`, pi);
+      addPoints(G, to, 1, 'burn out');
       if (!p.deck.length) return;
     }
     const u = p.deck.shift(); G.O[u].zone = 'hand'; p.hand.push(u);
   }
   if (!silent) log(G, `${G.names[pi]} draws ${n}.`, pi);
+}
+/* burn out: the leading opponent scores (ties -> the earliest opponent in turn order after pi) */
+function burnTarget(G, pi) {
+  let best = -1;
+  for (const q of opponents(G, pi)) if (best < 0 || teamScore(G, q) > teamScore(G, best)) best = q;
+  return best;
 }
 function channel(G, pi, n, exh) {
   const p = G.P[pi]; let got = 0;
@@ -647,7 +706,7 @@ function playOptions(G, pi, uid) {
       if (c.kw.accelerate && can(true)) out.push({ dest: d, accel: true });
     }
   } else if (c.type === 'G') {
-    if (c.kw.deploy) { for (const d of G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl === pi || G.bfs[i].ctrl === null)) if (can(false)) out.push({ dest: d }); }
+    if (c.kw.deploy) { for (const d of G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl === pi || (G.bfs[i].ctrl === null && !allyBlocked(G, pi, i)))) if (can(false)) out.push({ dest: d }); }
     else if (can(false)) out.push({ dest: 'base' });
   } else if (c.type === 'S') {
     if (can(false)) out.push({ dest: -1 });
@@ -680,9 +739,9 @@ function abilityOptions(G, pi, uid) {
 function moveOptions(G, pi, uid) {
   const o = G.O[uid];
   if (window_(G, pi) !== 'main' || !o || o.ctl !== pi || !inPlay(o) || !isUnit(o) || o.exh || o.stunMove) return [];
-  if (o.zone === 'base') return G.bfs.map((b, i) => i);
+  if (o.zone === 'base') return G.bfs.map((b, i) => i).filter(i => !allyBlocked(G, pi, i));
   const r = ['base'];
-  if (kwOf(G, o, 'ganking')) G.bfs.forEach((b, i) => { if (i !== o.bf) r.push(i); });
+  if (kwOf(G, o, 'ganking')) G.bfs.forEach((b, i) => { if (i !== o.bf && !allyBlocked(G, pi, i)) r.push(i); });
   return r;
 }
 function hasResponse(G, pi) {
@@ -697,6 +756,7 @@ function hasResponse(G, pi) {
 /* ------------------------------------------------------------ actions */
 function act(G, pi, a) {
   try {
+    meta(G);
     const r = act_(G, pi, a);
     if (r && r.err) return r;
     settle(G);
@@ -723,10 +783,16 @@ function act_(G, pi, a) {
 function answer(G, pi, a) {
   const P = G.pend, p = G.P[pi];
   if (P.kind === 'first') {
-    const goFirst = a.first === undefined ? true : !!a.first;
+    // a.first: a seat number (that seat goes first) or a boolean (true = the chooser, false = the next seat after the chooser)
+    let seat;
+    if (typeof a.first === 'number') {
+      if (!(a.first >= 0 && a.first < nSeats(G) && Math.floor(a.first) === a.first)) return { err: 'Pick a player to go first.' };
+      seat = a.first;
+    } else seat = a.first === undefined || !!a.first ? pi : nextSeat(G, pi);
     G.pend = null;
-    log(G, `${G.names[pi]} chooses to go ${goFirst ? 'first' : 'second'}.`, pi);
-    setFirst(G, goFirst ? pi : other(pi));
+    if (seat === pi || (nSeats(G) === 2 && typeof a.first !== 'number')) log(G, `${G.names[pi]} chooses to go ${seat === pi ? 'first' : 'second'}.`, pi);
+    else log(G, `${G.names[pi]} chooses ${G.names[seat]} to go first.`, pi);
+    setFirst(G, seat);
     return;
   }
   if (P.kind === 'mull') {
@@ -737,7 +803,8 @@ function answer(G, pi, a) {
     log(G, `${G.names[pi]} ${pick.length ? 'mulligans ' + pick.length : 'keeps'}.`, pi);
     p.mullDone = true;
     G.pend = null;
-    if (!G.P[other(pi)].mullDone) G.pend = { pi: other(pi), kind: 'mull', n: 2 };
+    const nx = seatsAfter(G, pi).find(q => !G.P[q].mullDone);
+    if (nx !== undefined) G.pend = { pi: nx, kind: 'mull', n: 2 };
     else { G.phase = 'main'; G.tn = 1; startTurn(G, G.first); }
     return;
   }
@@ -798,7 +865,7 @@ function play(G, pi, a) {
     if (c.fx.play && (!c.fx.legion || legionOn)) queueOps(G, c.fx.play, o, pi);
     manualNote(G, o, 'play');
     // a unit played into an ongoing showdown joins it; a unit played to a contested battlefield outside one starts one
-    if (o.zone === 'bf' && !G.sd && G.phase === 'main' && unitsAt(G, o.bf, other(pi)).length) startShowdown(G, o.bf, pi);
+    if (o.zone === 'bf' && !G.sd && G.phase === 'main' && enemyUnitsAt(G, o.bf, pi).length) startShowdown(G, o.bf, pi);
   } else if (c.type === 'G') {
     o.zone = opt.dest === 'base' ? 'base' : 'bf'; o.bf = opt.dest === 'base' ? -1 : +opt.dest; o.ctl = pi; o.exh = false;
     log(G, `${G.names[pi]} plays ${c.name}${tail}.`, pi);
@@ -810,7 +877,7 @@ function play(G, pi, a) {
     G.chain.push({ uid: o.uid, ctl: pi, here: wasFd ? o.bf : -1 });
     if (!G.chainStart && G.chainStart !== 0) G.chainStart = pi;
     log(G, `${G.names[pi]} casts ${c.name}${tail}.`, pi);
-    G.prio = { pi: other(pi), top: pi };
+    G.prio = { pi: nextSeat(G, pi), top: pi, passes: 0 };
   }
 }
 function selfEntersReady(G, pi, o) {
@@ -867,27 +934,44 @@ function move(G, pi, uids, dest) {
   for (const o of os) { if (C(o).fx.move) queueOps(G, C(o).fx.move, o, pi); manualNote(G, o, 'move'); }
   if (dest !== 'base') {
     const b = G.bfs[dest];
-    if (unitsAt(G, dest, other(pi)).length || b.ctrl !== pi) startShowdown(G, +dest, pi);
+    // no showdown when moving to a battlefield held by yourself (or, defensively, by a teammate) with no enemies there
+    if (enemyUnitsAt(G, dest, pi).length || (b.ctrl === null || isEnemy(G, pi, b.ctrl))) startShowdown(G, +dest, pi);
   }
 }
+/* Showdown: the mover is the attacker; defenders are all units there controlled by the attacker's enemies.
+   Focus passes in turn order among the involved seats (attacker, seats with units there, the controller); if nobody
+   else is involved, every opponent of the attacker gets focus (so an uncontested conquest can still be answered,
+   exactly as in a duel). The showdown ends when all involved seats pass in succession. */
 function startShowdown(G, bf, att) {
-  const combat = unitsAt(G, bf, other(att)).length > 0;
-  G.sd = { bf, att, focus: att, passes: 0, combat };
+  const D = enemyUnitsAt(G, bf, att), combat = D.length > 0;
+  let inv = [att, ...seatsAfter(G, att).filter(q => unitsAt(G, bf, q).length || G.bfs[bf].ctrl === q)];
+  if (inv.length === 1) inv = [att, ...opponents(G, att)];
+  G.sd = { bf, att, focus: att, passes: 0, combat, inv };
   log(G, `${combat ? 'Combat' : 'Showdown'} at ${CARDS[G.bfs[bf].c].name}.`);
   if (combat) {
-    for (const o of unitsAt(G, bf, other(att))) { if (C(o).fx.defend) queueOps(G, C(o).fx.defend, o, o.ctl); manualNote(G, o, 'defend'); }
+    for (const o of D) { if (C(o).fx.defend) queueOps(G, C(o).fx.defend, o, o.ctl); manualNote(G, o, 'defend'); }
     for (const o of unitsAt(G, bf, att)) { if (C(o).fx.attack) queueOps(G, C(o).fx.attack, o, o.ctl); manualNote(G, o, 'attack'); }
   }
 }
+/* next seat after pi among the showdown's involved seats */
+function nextInv(G, pi) {
+  const inv = G.sd.inv || [G.sd.att, ...seatsAfter(G, G.sd.att)];
+  if (inv.includes(pi)) return inv[(inv.indexOf(pi) + 1) % inv.length];
+  return seatsAfter(G, pi).find(q => inv.includes(q));
+}
+/* Priority: after an item goes on the chain, every other seat gets a chance to respond in turn order; the top item
+   resolves once everyone except its controller has passed in succession. */
 function pass(G, pi) {
   if (G.prio) {
-    if (pi !== G.prio.top) resolveTop(G);
-    else G.prio.pi = other(pi);
+    if (pi === G.prio.top) { G.prio.pi = nextSeat(G, pi); return; }
+    G.prio.passes = (G.prio.passes || 0) + 1;
+    if (G.prio.passes >= nSeats(G) - 1) resolveTop(G);
+    else { let q = nextSeat(G, pi); if (q === G.prio.top) q = nextSeat(G, q); G.prio.pi = q; }
     return;
   }
   if (G.sd) {
     G.sd.passes++;
-    if (G.sd.passes >= 2) endShowdown(G); else G.sd.focus = other(pi);
+    if (G.sd.passes >= (G.sd.inv ? G.sd.inv.length : 2)) endShowdown(G); else G.sd.focus = nextInv(G, pi);
     return;
   }
   return { err: 'Nothing to pass.' };
@@ -905,18 +989,25 @@ function resolveTop(G) {
 }
 function afterChain(G) {
   G.resolving = false;
-  if (G.chain.length) { const top = G.chain[G.chain.length - 1]; G.prio = { pi: other(top.ctl), top: top.ctl }; return; }
+  if (G.chain.length) { const top = G.chain[G.chain.length - 1]; G.prio = { pi: nextSeat(G, top.ctl), top: top.ctl, passes: 0 }; return; }
   G.prio = null;
-  if (G.sd) { G.sd.focus = other(G.chainStart === undefined || G.chainStart === null ? G.sd.focus : G.chainStart); G.sd.passes = 0; }
+  if (G.sd) { G.sd.focus = nextInv(G, G.chainStart === undefined || G.chainStart === null ? G.sd.focus : G.chainStart); G.sd.passes = 0; }
   G.chainStart = null;
 }
 function endShowdown(G) {
   const sd = G.sd; G.sd = null;
-  const bf = sd.bf, att = sd.att, def = other(att);
-  const A = unitsAt(G, bf, att), D = unitsAt(G, bf, def);
+  const bf = sd.bf, att = sd.att;
+  const A = sideUnitsAt(G, bf, att), D = enemyUnitsAt(G, bf, att);
   if (A.length && D.length) return combat(G, bf, att, A, D);
-  if (A.length && !D.length) conquer(G, att, bf);
-  else if (!A.length && D.length && G.bfs[bf].ctrl !== def) { G.bfs[bf].ctrl = def; }
+  if (A.length && !D.length) { const c = G.bfs[bf].ctrl; if (unitsAt(G, bf, att).length && (c === null || c === att || isEnemy(G, att, c))) conquer(G, att, bf); }
+  else if (!A.length && D.length) G.bfs[bf].ctrl = holder(G, bf, att, D);
+}
+/* who controls a battlefield the defenders kept: the current controller if it still has units there, else the first
+   defending seat (turn order after the attacker) with units there */
+function holder(G, bf, att, D) {
+  const b = G.bfs[bf];
+  if (b.ctrl !== null && D.some(o => o.ctl === b.ctrl)) return b.ctrl;
+  return seatsAfter(G, att).find(q => D.some(o => o.ctl === q));
 }
 function assign(G, total, targets, role) {
   const res = new Map(); let left = total;
@@ -934,36 +1025,45 @@ function assign(G, total, targets, role) {
   if (left > 0 && order.length) res.set(order[order.length - 1].uid, (res.get(order[order.length - 1].uid) || 0) + left);
   return res;
 }
+/* Combat with several defending seats (only possible in FFA/2v2 edge cases): the attacker's side fights the combined
+   defenders as one side; attacker damage is assigned across all defending units, defender might is pooled. */
 function combat(G, bf, att, A, D) {
-  const def = other(att);
   const aTot = A.filter(o => !o.stun).reduce((s, o) => s + might(G, o, 'att'), 0);
   const dTot = D.filter(o => !o.stun).reduce((s, o) => s + might(G, o, 'def'), 0);
   const toD = assign(G, aTot, D, 'def'), toA = assign(G, dTot, A, 'att');
   for (const [u, n] of toD) G.O[u].dmg += n;
   for (const [u, n] of toA) G.O[u].dmg += n;
-  log(G, `${G.names[att]} attacks with ${aTot} might into ${dTot}.`);
+  const dSeats = [...new Set(D.map(o => o.ctl))];
+  log(G, `${G.names[att]} attacks with ${aTot} might into ${dTot}${dSeats.length > 1 ? ' (' + dSeats.map(q => G.names[q]).join(' and ') + ')' : ''}.`);
   const dead = [...A.filter(o => o.dmg >= might(G, o, 'att') && o.dmg > 0), ...D.filter(o => o.dmg >= might(G, o, 'def') && o.dmg > 0)];
   for (const o of dead) die(G, o);
   for (const o of all(G, x => x.zone === 'bf' && x.bf === bf)) o.dmg = 0;
-  const A2 = unitsAt(G, bf, att), D2 = unitsAt(G, bf, def);
-  if (A2.length && !D2.length) { log(G, `${G.names[att]} wins the combat.`, att); conquer(G, att, bf); }
-  else if (!A2.length && D2.length) { log(G, `${G.names[def]} holds the line.`, def); G.bfs[bf].ctrl = def; }
+  const A2 = sideUnitsAt(G, bf, att), D2 = enemyUnitsAt(G, bf, att);
+  if (A2.length && !D2.length) { log(G, `${G.names[att]} wins the combat.`, att); if (unitsAt(G, bf, att).length) conquer(G, att, bf); }
+  else if (!A2.length && D2.length) { const h = holder(G, bf, att, D2); log(G, `${G.names[h]} holds the line.`, h); G.bfs[bf].ctrl = h; }
   else if (A2.length && D2.length) {
     for (const o of A2) { o.zone = 'base'; o.bf = -1; for (const g of all(G, x => x.att === o.uid)) { g.zone = 'base'; g.bf = -1; } }
     log(G, `Both sides survive; the attackers fall back to base.`);
   } else log(G, `Both sides are wiped out.`);
+}
+/* has pi's team already scored battlefield i this turn (or may not score it: 2v2, held by a teammate at the scoring step)? */
+function cantScore(G, pi, i) {
+  if ((G.noScore || []).includes(i) && pi === G.turn) return true;
+  return G.P.some((p, q) => isFriend(G, pi, q) && p.scored.includes(i));
 }
 function conquer(G, pi, bf) {
   const b = G.bfs[bf], p = G.P[pi];
   b.ctrl = pi;
   for (const o of all(G, x => x.zone === 'bf' && x.bf === bf && x.fd && x.ctl !== pi)) { trashObj(G, o); }
   log(G, `${G.names[pi]} conquers ${CARDS[b.c].name}.`, pi);
-  if (!p.scored.includes(bf)) {
+  if (!cantScore(G, pi, bf)) {
     p.scored.push(bf);
-    const everyBf = G.bfs.every((x, i) => p.scored.includes(i));
-    if (p.pts + 1 >= WIN && !everyBf) { log(G, `Final point rule: ${G.names[pi]} draws 1 instead of scoring.`, pi); draw(G, pi, 1, true); }
+    // final point rule: the winning point from a conquer needs every battlefield scored this turn (2v2: except those a
+    // teammate held at the scoring step)
+    const everyBf = G.bfs.every((x, i) => cantScore(G, pi, i));
+    if (teamScore(G, pi) + 1 >= G.target && !everyBf) { log(G, `Final point rule: ${G.names[pi]} draws 1 instead of scoring.`, pi); draw(G, pi, 1, true); }
     else addPoints(G, pi, 1, 'conquer');
-  }
+  } else if ((G.noScore || []).includes(bf) && !p.scored.includes(bf)) log(G, `${G.names[pi]}'s teammate held ${CARDS[b.c].name} this turn, so it can't be scored.`, pi);
   for (const o of unitsAt(G, bf, pi)) {
     if (C(o).fx.conquer) queueOps(G, C(o).fx.conquer, o, pi, bf);
     if (C(o).kw.hunt) p.xp += C(o).kw.hunt;
@@ -976,10 +1076,20 @@ function conquer(G, pi, bf) {
   if (L && C(L).fx.youConquer) queueOps(G, C(L).fx.youConquer, L, pi, bf);
   if (L) manualNote(G, L, 'youConquer');
 }
+/* points go to the seat and to its team total; the team wins at >= target and strictly more than every other team */
 function addPoints(G, pi, n, why) {
-  G.P[pi].pts += n;
-  log(G, `${G.names[pi]} scores ${n} (${why}) → ${G.P[pi].pts}.`, pi);
-  if (G.P[pi].pts >= WIN && G.win === null && G.P[pi].pts > G.P[other(pi)].pts) { G.win = pi; G.phase = 'over'; log(G, `${G.names[pi]} wins!`, pi); }
+  meta(G);
+  G.P[pi].pts += n; G.teamPts[teamOf(G, pi)] += n;
+  log(G, `${G.names[pi]} scores ${n} (${why}) → ${teamScore(G, pi)}${G.format === '2v2' ? ' for the team' : ''}.`, pi);
+  checkWin(G, pi, true);
+}
+function checkWin(G, pi, strict) {
+  const t = teamOf(G, pi), sc = G.teamPts[t];
+  if (G.win !== null || sc < G.target) return;
+  if (strict && G.teamPts.some((x, k) => k !== t && x >= sc)) return;
+  G.win = G.teams.indexOf(t); G.winTeam = t; G.phase = 'over';
+  const mates = G.P.map((p, q) => q).filter(q => G.teams[q] === t);
+  log(G, `${mates.map(q => G.names[q]).join(' and ')} win${mates.length > 1 ? '' : 's'}!`, G.win);
 }
 function trashObj(G, o) {
   const p = G.P[o.own];
@@ -1010,8 +1120,9 @@ function cands(G, op) {
     if (!inPlay(o) || o.fd) return false;
     const k = C(o).type; if (!t.kinds.includes(k)) return false;
     if (k === 'G' && o.att) { /* attached gear still targetable */ }
-    if (t.side === 'enemy' && o.ctl === op.ctl) return false;
-    if (t.side === 'friend' && o.ctl !== op.ctl) return false;
+    // friendly = same team (2v2 teammates included), enemy = another team
+    if (t.side === 'enemy' && !isEnemy(G, o.ctl, op.ctl)) return false;
+    if (t.side === 'friend' && isEnemy(G, o.ctl, op.ctl)) return false;
     if (t.notSelf && o.uid === op.src) return false;
     if (t.where === 'bf' && o.zone !== 'bf') return false;
     if (t.where === 'base' && o.zone !== 'base') return false;
@@ -1020,14 +1131,14 @@ function cands(G, op) {
     if (t.maxM !== undefined && might(G, o) > t.maxM) return false;
     if (t.minM !== undefined && might(G, o) < t.minM) return false;
     if (t.exhausted && !o.exh) return false;
-    if (o.ctl !== op.ctl && kwOf(G, o, 'deflect') && !t.all) {
+    if (isEnemy(G, o.ctl, op.ctl) && kwOf(G, o, 'deflect') && !t.all) {
       if (!planPay(G, op.ctl, { e: 0, reqs: [{ doms: DOMAINS, n: kwOf(G, o, 'deflect') }] })) return false;
     }
     return true;
   }).map(o => o.uid);
 }
 function payDeflect(G, pi, uids) {
-  for (const u of uids) { const o = G.O[u]; const d = kwOf(G, o, 'deflect'); if (o.ctl !== pi && d) { const plan = planPay(G, pi, { e: 0, reqs: [{ doms: DOMAINS, n: d }] }); if (plan) { doPay(G, pi, plan); log(G, `Paid deflect for ${nm(o)}.`, pi); } } }
+  for (const u of uids) { const o = G.O[u]; const d = kwOf(G, o, 'deflect'); if (isEnemy(G, o.ctl, pi) && d) { const plan = planPay(G, pi, { e: 0, reqs: [{ doms: DOMAINS, n: d }] }); if (plan) { doPay(G, pi, plan); log(G, `Paid deflect for ${nm(o)}.`, pi); } } }
 }
 function processQ(G) {
   let guard = 0;
@@ -1110,7 +1221,7 @@ function runOp(G, op) {
 }
 function cleanup(G) {
   for (let pass = 0; pass < 5; pass++) {
-    const dead = all(G, o => inPlay(o) && isUnit(o) && o.dmg > 0 && o.dmg >= might(G, o, G.sd && G.sd.bf === o.bf && o.zone === 'bf' ? (o.ctl === G.sd.att ? 'att' : 'def') : undefined));
+    const dead = all(G, o => inPlay(o) && isUnit(o) && o.dmg > 0 && o.dmg >= might(G, o, G.sd && G.sd.bf === o.bf && o.zone === 'bf' ? (isFriend(G, o.ctl, G.sd.att) ? 'att' : 'def') : undefined));
     if (!dead.length) break;
     for (const o of dead) die(G, o);
   }
@@ -1132,18 +1243,22 @@ function startTurn(G, pi) {
   const L = p.legend && G.O[p.legend];
   if (L && C(L).fx.begin) queueOps(G, C(L).fx.begin, L, pi);
   if (L) manualNote(G, L, 'begin');
+  // 2v2: battlefields a teammate controls or occupies at the scoring step can't be scored by this team this turn
+  G.noScore = G.bfs.map((b, i) => i).filter(i => allyBlocked(G, pi, i));
   G.bfs.forEach((b, i) => {
     if (b.ctrl === pi && unitsAt(G, i, pi).length) {
       if (!p.scored.includes(i)) { p.scored.push(i); log(G, `${G.names[pi]} holds ${CARDS[b.c].name}.`, pi); addPoints(G, pi, 1, 'hold'); }
       for (const o of unitsAt(G, i, pi)) { if (C(o).fx.hold) queueOps(G, C(o).fx.hold, o, pi, i); if (C(o).kw.hunt) p.xp += C(o).kw.hunt; manualNote(G, o, 'hold'); }
       if (CARDS[b.c].fx.bfHold) queueOps(G, CARDS[b.c].fx.bfHold, null, pi, i);
       if (L && C(L).fx.youHold) queueOps(G, C(L).fx.youHold, L, pi, i);
-      for (const g of all(G, x => x.zone === 'bf' && x.bf === i && C(x).kw.deploy && x.ctl !== pi)) die(G, g);
+      for (const g of all(G, x => x.zone === 'bf' && x.bf === i && C(x).kw.deploy && isEnemy(G, pi, x.ctl))) die(G, g);
     }
   });
-  const n = 2 + (!p.started && pi !== G.first ? 1 : 0);
+  // the last seat in turn order channels 1 extra rune on its first turn (duel: the second player);
+  // in multiplayer the first player skips its first draw
+  const n = 2 + (!p.started && pi === lastSeat(G) ? 1 : 0);
   channel(G, pi, n);
-  draw(G, pi, 1, true);
+  if (!(nSeats(G) > 2 && !p.started && pi === G.first)) draw(G, pi, 1, true);
   p.started = true;
   emptyPool(G, pi);
   processQ(G);
@@ -1159,11 +1274,11 @@ function endTurn(G, pi) {
 }
 function finishTurn(G, pi) {
   for (const o of all(G, x => inPlay(x))) { o.dmg = 0; o.tmp = 0; o.stun = false; o.grant = {}; o.moved = false; }
-  for (const q of [0, 1]) { emptyPool(G, q); G.P[q].scored = []; G.P[q].played = 0; }
-  G.endAfter = false;
+  for (let q = 0; q < nSeats(G); q++) { emptyPool(G, q); G.P[q].scored = []; G.P[q].played = 0; }
+  G.endAfter = false; G.noScore = [];
   if (G.win !== null) return;
   G.tn++;
-  startTurn(G, other(pi));
+  startTurn(G, nextSeat(G, pi));
 }
 function settle(G) {
   let guard = 0;
@@ -1195,7 +1310,7 @@ function manual(G, pi, a) {
     case 'discard': if (o && o.zone === 'hand') discardCard(G, o.own, o.uid); break;
     case 'base': if (o && inPlay(o)) { o.zone = 'base'; o.bf = -1; log(G, `✎ ${who}: ${nm(o)} to base.`, pi); } break;
     case 'draw': draw(G, pi, a.n || 1); log(G, `✎ manual draw`, pi); break;
-    case 'point': p.pts = Math.max(0, p.pts + (a.n || 1)); log(G, `✎ ${who} adjusts score to ${p.pts}.`, pi); if (p.pts >= WIN && G.win === null) { G.win = pi; G.phase = 'over'; log(G, `${who} wins!`, pi); } break;
+    case 'point': { meta(G); const d = Math.max(0, p.pts + (a.n || 1)) - p.pts; p.pts += d; G.teamPts[teamOf(G, pi)] = Math.max(0, G.teamPts[teamOf(G, pi)] + d); log(G, `✎ ${who} adjusts score to ${teamScore(G, pi)}.`, pi); checkWin(G, pi, false); break; }
     case 'channel': channel(G, pi, a.n || 1, false); log(G, `✎ ${who} channels ${a.n || 1}.`, pi); break;
     case 'xp': p.xp = Math.max(0, p.xp + (a.n || 1)); log(G, `✎ ${who} XP ${p.xp}.`, pi); break;
     case 'energy': p.pool.e = Math.max(0, p.pool.e + (a.n || 1)); log(G, `✎ ${who} pool energy ${p.pool.e}.`, pi); break;
@@ -1214,7 +1329,7 @@ function botTargets(G, pi, P) {
   const op = P.op || G.q[0];
   const harm = HARM[op.op] || (op.op === 'might' && op.n < 0) || (op.op === 'recall' && false);
   const scored = P.cands.map(u => {
-    const o = G.O[u], mine = o.ctl === pi;
+    const o = G.O[u], mine = isFriend(G, o.ctl, pi);
     let s = unitValue(G, o);
     if (op.op === 'dmg') s += (might(G, o) - o.dmg <= op.n ? 20 : -5);
     if (op.op === 'ready' && !o.exh) s -= 30;
@@ -1247,7 +1362,7 @@ function spellGood(G, pi, c) {
     const cs = cands(G, fake);
     const harm = HARM[op.op] || (op.op === 'might' && op.n < 0);
     if (harm) {
-      const enemies = cs.filter(u => G.O[u].ctl !== pi);
+      const enemies = cs.filter(u => isEnemy(G, G.O[u].ctl, pi));
       if (op.t.all) { if (enemies.length > cs.length - enemies.length) return true; continue; }
       if (op.op === 'dmg' && enemies.some(u => might(G, G.O[u]) - G.O[u].dmg <= op.n)) return true;
       if (op.op === 'kill' && enemies.length) return true;
@@ -1265,8 +1380,9 @@ function spellGood(G, pi, c) {
 function combatEdge(G, pi) {
   if (!G.sd || !G.sd.combat) return 0;
   const bf = G.sd.bf, att = G.sd.att;
-  const mine = unitsAt(G, bf, pi).filter(o => !o.stun).reduce((s, o) => s + might(G, o, pi === att ? 'att' : 'def'), 0);
-  const theirs = unitsAt(G, bf, other(pi)).filter(o => !o.stun).reduce((s, o) => s + might(G, o, pi === att ? 'def' : 'att'), 0);
+  const meAtt = isFriend(G, pi, att);
+  const mine = (meAtt ? sideUnitsAt(G, bf, att) : enemyUnitsAt(G, bf, att).filter(o => isFriend(G, pi, o.ctl))).filter(o => !o.stun).reduce((s, o) => s + might(G, o, meAtt ? 'att' : 'def'), 0);
+  const theirs = (meAtt ? enemyUnitsAt(G, bf, att) : sideUnitsAt(G, bf, att)).filter(o => !o.stun).reduce((s, o) => s + might(G, o, meAtt ? 'def' : 'att'), 0);
   return mine - theirs;
 }
 function botAction(G, pi) {
@@ -1341,11 +1457,14 @@ function countReady(G, pi) { return G.P[pi].runes.filter(r => !r.exh).length; }
 function botMove(G, pi) {
   const ready = baseUnits(G, pi).filter(o => !o.exh && moveOptions(G, pi, o.uid).length).sort((a, b) => might(G, b, 'att') - might(G, a, 'att'));
   const gankers = all(G, o => o.zone === 'bf' && o.ctl === pi && isUnit(o) && !o.exh && kwOf(G, o, 'ganking'));
-  const order = G.bfs.map((b, i) => i).sort((a, b) => (G.bfs[a].ctrl === other(pi) ? -1 : 0) - (G.bfs[b].ctrl === other(pi) ? -1 : 0));
+  // enemy-held battlefields first (the leading enemy's first), then open ones; never a teammate's
+  const key = i => { const c = G.bfs[i].ctrl; return c !== null && isEnemy(G, pi, c) ? -1 - teamScore(G, c) / 100 : 0; };
+  const order = G.bfs.map((b, i) => i).sort((a, b) => key(a) - key(b));
   for (const i of order) {
     const b = G.bfs[i];
-    if (b.ctrl === pi && !unitsAt(G, i, other(pi)).length) continue;
-    const D = unitsAt(G, i, other(pi));
+    if (allyBlocked(G, pi, i)) continue;
+    if (b.ctrl === pi && !enemyUnitsAt(G, i, pi).length) continue;
+    const D = enemyUnitsAt(G, i, pi);
     const pool = ready.concat(gankers.filter(o => o.bf !== i));
     if (!pool.length) continue;
     if (!D.length) {
@@ -1396,5 +1515,6 @@ function redact(G, seat, logN) {
 const API = { DOMAINS, WIN, loadDB, card, cards: () => CARDS.slice(0, HIDDEN < 0 ? CARDS.length : HIDDEN), hiddenIdx: () => HIDDEN, imgUrl, codes: () => CODES, dbVersion: () => DBV, findCard, normName,
   parseCard, parseOps, decodeDeckCode, encodeDeckCode, importDeck, exportDeckCode, exportDeckText, validateDeck, buildStarter, deckEntries };
 Object.assign(API, { newGame, act, actor, phaseWindow: window_, playOptions, abilityOptions, moveOptions, might, kwOf, botAction, botStep, settle, suggest, planPay, playCost, hasResponse, unitsAt, cands, labelTrig, redact });
+Object.assign(API, { opponents, allies, isEnemy, nextSeat, teamScore });
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RB = API;
 })(typeof window !== 'undefined' ? window : globalThis);
