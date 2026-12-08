@@ -228,7 +228,7 @@ function localPanel(saved) {
 function commonOpts() {
   return `<label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
     ${S.mode !== 'online' ? `<label class="chk" for="speed">Bot speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>` : ''}
-    <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.art || !S.artChecked ? '' : 'disabled'}> Show card images${S.artChecked && !S.art ? ' <span class="muted">(not available in this view)</span>' : ''}</label>`;
+    <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>`;
 }
 function dbNote() { return `<p class="muted" style="font-size:13px;margin:12px 0 0">${RB.cards().length} cards through ${esc(RB.dbVersion())}.</p>`; }
 function onlinePanel() {
@@ -841,6 +841,8 @@ function openTools() {
   const T = (op, n, t) => `<button class="btn" data-act="man" data-op="${op}" data-n="${n}">${t}</button>`;
   openSheet(`<h2 class="cn">Hand tools</h2><p class="muted">For card text the engine leaves to you. Changes apply to ${esc(S.G.names[humanSeat()])} and are logged.</p>
   <div class="tools">${T('draw', 1, 'Draw 1')}${T('point', 1, 'Score +1')}${T('point', -1, 'Score −1')}${T('channel', 1, 'Channel 1 rune')}${T('readyRunes', 0, 'Ready all runes')}${T('energy', 1, 'Pool energy +1')}${T('token', 1, '1-might token')}${T('token', 2, '2-might token')}${T('xp', 1, 'XP +1')}${T('xp', -1, 'XP −1')}</div>
+  <h3 class="cn" style="font-size:20px;margin-top:16px">Display</h3>
+  <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
   <div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`);
 }
 function openLog() { openSheet(`<h2 class="cn">Game log</h2><div class="log" style="margin-top:10px;font-size:14px">${logHtml(220)}</div><div class="row" style="margin-top:14px"><button class="btn" data-act="copylog">Copy log</button><button class="btn" data-act="close">Close</button></div>`); const pn = $('#sheetPn'); pn.scrollTop = pn.scrollHeight; }
