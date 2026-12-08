@@ -35,6 +35,22 @@ a{color:var(--acc)}
 .btn:disabled{opacity:.45;cursor:default;box-shadow:none}
 .muted{color:var(--mute)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Baron Nashor entrance and Baron Pit void glow */
+.fxl{position:fixed;inset:0;z-index:88;pointer-events:none;overflow:hidden}
+.fxl .digwin{position:fixed;overflow:hidden;clip-path:inset(-200px -200px 30px -200px)}
+.fxl .digcard{position:absolute;left:10px;top:30px;filter:drop-shadow(0 0 14px #9b3cff)}
+.fxl .hole{position:fixed;width:150px;height:34px;margin:-17px 0 0 -75px;border-radius:50%;background:radial-gradient(ellipse at center,#05000c 0 38%,#2a0a4a 55%,rgba(155,60,255,.55) 70%,transparent 74%);box-shadow:0 0 30px 6px rgba(155,60,255,.5)}
+.fxl .mound{position:fixed;width:70px;height:34px;margin:-17px 0 0 -35px;border-radius:50% 50% 40% 40%;background:radial-gradient(ellipse at 50% 70%,#0b0214 0 35%,#3b1170 60%,rgba(176,76,255,.6) 75%,transparent 80%);box-shadow:0 0 26px 8px rgba(176,76,255,.55)}
+.fxl .pt{position:fixed;display:block;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%}
+.fxl .dirt{background:#3a2a20;box-shadow:0 0 6px rgba(155,60,255,.6)}
+.fxl .dirt:nth-child(3n){background:#6b4ea0;width:5px;height:5px}
+.fxl .shard{width:5px;height:22px;margin:-11px 0 0 -2px;border-radius:3px;background:linear-gradient(#f3d9ff,#b04cff 40%,#4a0f8a);box-shadow:0 0 10px #b04cff}
+.fxl .mote{width:10px;height:10px;background:radial-gradient(circle,#fff 0 15%,#d58bff 35%,rgba(155,60,255,0) 70%)}
+.fxl .voidring{position:fixed;width:80px;height:80px;margin:-40px 0 0 -40px;border-radius:50%;border:4px solid #c46bff;box-shadow:0 0 24px 6px rgba(176,76,255,.7),inset 0 0 20px rgba(176,76,255,.6)}
+.fxl .voidflash{position:fixed;inset:0;background:radial-gradient(circle at 50% 45%,rgba(214,140,255,.55),rgba(80,10,140,.35) 45%,transparent 75%)}
+.bf.voidpit{box-shadow:0 0 0 2px #a04cff,0 0 28px 4px rgba(160,76,255,.45)}
+.bf.voidpit::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;background:radial-gradient(ellipse at 50% 60%,rgba(160,76,255,.35),transparent 65%);animation:voidpulse 3.2s ease-in-out infinite}
+@keyframes voidpulse{50%{opacity:.35}}
 </style>
 </head>
 <body>

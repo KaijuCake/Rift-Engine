@@ -44,6 +44,17 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     // hand tools hidden on opponent card
     const foe = Object.values(G.O).find(o => o.own === 1 && o.zone === 'legend'); R.openCard(foe.uid); console.log('tools on foe legend?', !!w.document.querySelector('#sheetPn [data-act="man"]'));
     const mine = Object.values(G.O).find(o => o.own === 0 && o.zone === 'hand'); R.openCard(mine.uid); console.log('tools on my hand card?', !!w.document.querySelector('#sheetPn [data-act="man"]'));
+    // Baron Nashor: plays its burrow animation and sound, Baron Pit glows
+    {
+      let sounds = 0; const any = () => new Proxy(function () {}, { get: (t, k) => (k === 'getChannelData' ? () => new Float32Array(64) : k === 'state' ? 'running' : k === 'currentTime' || k === 'sampleRate' ? 44100 : any()), apply: () => any(), construct: () => any(), set: () => true });
+      w.AudioContext = function () { sounds++; return any(); };
+      const p0 = G.P[0], u = p0.deck.pop(), o = G.O[u]; o.c = RB.cards().find(c => c.name === 'Baron Nashor').i; o.zone = 'hand'; p0.hand.push(u);
+      const runeC = RB.cards().find(c => c.type === 'R' && c.dom[0] === (RB.card(o.c).dom[0] || 'Fury')).i; p0.runes = Array(12).fill(0).map(() => ({ c: runeC, exh: false }));
+      G.pend = null; G.prio = null; G.sd = null; R.renderGame();
+      const po = RB.playOptions(G, 0, u); console.log('baron play options', po.length);
+      if (po.length) { R.doAct(Object.assign({ t: 'play', uid: u }, po[0])); await wait(80); R.renderGame(); }
+      console.log('baron fx layer', !!w.document.querySelector('.fxl'), 'void pit', !!w.document.querySelector('.bf.voidpit'), 'audio ctx', sounds);
+    }
     // best of 3: win and next game
     R.S.match = { bo: 3, wins: [0, 0], game: 1 }; R.S.lastDecks = { decks, names: ['You', 'Bot'], bots: [false, true], format: 'duel' };
     G.win = 1; R.S.G = G; R.renderGame(); await wait(50);

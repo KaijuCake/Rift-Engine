@@ -7,7 +7,7 @@ const RB = window.RB, NET = window.RiftNet;
 const IN_CLAUDE = !!(window.claude && window.claude.use);
 const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rift.' + k, JSON.stringify(v)); } catch (e) {} } };
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs', false), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs', false), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   preview: null, previewName: '', importText: '', tempDeck: null, commFilter: { q: '', dom: '' }, net: null, netKind: null, joinCode: '', chat: [] };
 
@@ -255,7 +255,8 @@ function localPanel(saved) {
 function commonOpts() {
   return `<label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
     ${S.mode !== 'online' ? `<label class="chk" for="speed">Bot speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>` : ''}
-    <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>`;
+    <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
+    <label class="chk"><input type="checkbox" id="soundpref" ${S.sound ? 'checked' : ''}> Sound effects</label>`;
 }
 function dbNote() { return `<p class="muted" style="font-size:13px;margin:12px 0 0">${RB.cards().length} cards through ${esc(RB.dbVersion())}.</p>`; }
 function onlinePanel() {
@@ -646,7 +647,7 @@ function renderGame() {
     const top = opps.map(q => { const u = atBf(q, i); if (!u.length) return ''; const t = tot(q, i);
       return duel ? u.map(withGear).join('') : `<div class="grp" style="--sc:${seatColor(G, q, me)}"><span class="gl">${esc(G.names[q])}${t ? ' · ' + t : ''}</span>${u.map(withGear).join('')}</div>`; }).join('');
     const t1 = duel ? tot(op, i) : 0, t2 = tot(me, i);
-    return `<section class="bf ${cls} ${sd} ${S.art && bc.img ? 'hasart' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">
+    return `<section class="bf ${cls} ${sd} ${S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">
       <div class="half op-side">${top}${t1 ? `<span class="tot t1">${t1} might</span>` : ''}</div>
       <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
       <div class="half my-side">${atBf(me, i).map(withGear).join('')}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
@@ -671,6 +672,9 @@ function renderGame() {
   restoreScrolls(scrolls);
   const sl = document.querySelector('.side-log'); if (sl) sl.scrollTop = sl.scrollHeight;
   if (before && before.gid === S.G.gid) runAnim(before); // a new game (rematch, next game, rewind) reuses card ids: don't animate across games
+  // a battlefield joined the board mid-game (Baron Nashor's Baron Pit): play its entrance
+  if (S.bfSeen && S.bfSeen.gid === G.gid && G.bfs.length > S.bfSeen.n && S.view === 'game') for (let i = S.bfSeen.n; i < G.bfs.length; i++) { try { bfIntro(i, before && before.gid === G.gid ? before : null); } catch (e) { console.warn(e); } }
+  S.bfSeen = { gid: G.gid, n: G.bfs.length };
   boardEvents();
   if (G.roll && !G.roll.chosen && S.rollKey !== rollKey()) startRoll();
 }
@@ -756,6 +760,109 @@ function reveal(o) {
   g.innerHTML = S.art && c.img ? `<img src="${esc(RB.imgUrl(c, 400))}" alt="">` : `<div class="zt" style="${domStyle(c)}"><b class="cn">${esc(c.name)}</b><div class="rt">${rt(c.text)}</div></div>`;
   document.body.appendChild(g);
   g.animate([{ opacity: 0, transform: 'translate(-50%,-50%) perspective(800px) rotateY(90deg) scale(.7)' }, { opacity: 1, transform: 'translate(-50%,-50%) perspective(800px) rotateY(0) scale(1)', offset: 0.25 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.8 }, { opacity: 0, transform: 'translate(-50%,-60%) scale(.9)' }], { duration: 1700, easing: EASE, fill: 'forwards' }).onfinish = () => g.remove();
+}
+/* ------------------------------------------------------------ Baron Nashor: burrow from the hand, erupt as Baron Pit */
+function bfIntro(i, before) {
+  const G = S.G, b = G.bfs[i]; if (!b) return;
+  const baron = Object.values(G.O).find(o => o.zone === 'bf' && o.bf === i && card(o.c) && card(o.c).fx && card(o.c).fx.addBf);
+  if (!baron) return;
+  try { sfxBaron(); } catch (e) { /* sound is optional */ }
+  if (!before) return; // reduced motion, or no table to animate on
+  const bfEl = document.querySelector(`#app .bf[data-bfi="${i}"]`), cardEl = document.querySelector(`#app .cd[data-u="${baron.uid}"]`);
+  if (!bfEl) return;
+  const pi = baron.own, prev = before.m.get(String(baron.uid));
+  const src = prev ? prev.r : before.piles['hand' + pi] || { left: innerWidth / 2 - 40, top: innerHeight - 140, width: 80, height: 112 };
+  const html = prev ? prev.html : cardEl ? cardEl.outerHTML : '';
+  const dst = bfEl.getBoundingClientRect(), D = center(dst);
+  const layer = document.createElement('div'); layer.className = 'fxl'; document.body.appendChild(layer);
+  const T_DIG = 700, T_RUN = 900, T_UP = T_DIG + T_RUN;
+  setTimeout(() => layer.remove(), T_UP + 2600);
+  for (const el of [bfEl, cardEl]) if (el && el.getAnimations) for (const a of el.getAnimations()) a.cancel();
+  // 1. Baron digs down out of the hand
+  const w = Math.min(src.width, 120), h = w * 1.396, sx = src.left + src.width / 2 - w / 2, sy = src.top + Math.min(src.height, h) - h;
+  const pit = document.createElement('div'); pit.className = 'digwin';
+  Object.assign(pit.style, { left: sx - 10 + 'px', top: sy - 30 + 'px', width: w + 20 + 'px', height: h + 30 + 'px' });
+  pit.innerHTML = `<div class="digcard" style="width:${w}px;height:${h}px">${html}</div>`;
+  const inner = pit.querySelector('.digcard').firstElementChild; if (inner) { inner.style.width = '100%'; inner.style.height = '100%'; inner.style.transform = 'none'; inner.removeAttribute('data-u'); }
+  layer.appendChild(pit);
+  pit.firstElementChild.animate([{ translate: '0 0', rotate: '0deg' }, { translate: '0 -18px', rotate: '-6deg', offset: 0.18 }, { translate: '0 -10px', rotate: '5deg', offset: 0.3 }, { translate: '0 8px', rotate: '-4deg', offset: 0.45 }, { translate: `0 ${h + 40}px`, rotate: '3deg' }], { duration: T_DIG, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards' });
+  const ground = { x: sx + w / 2, y: sy + h };
+  const hole = document.createElement('div'); hole.className = 'hole'; Object.assign(hole.style, { left: ground.x + 'px', top: ground.y + 'px' }); layer.appendChild(hole);
+  hole.animate([{ scale: '0 0', opacity: 0 }, { scale: '1 1', opacity: 1, offset: 0.4 }, { scale: '1.2 1', opacity: 1, offset: 0.85 }, { scale: '.2 .2', opacity: 0 }], { duration: T_DIG + 500, fill: 'forwards' });
+  spray(layer, ground, 22, { up: true, spread: 70, dist: 70, dur: 650, delay: 180, cls: 'dirt' });
+  // 2. a void tunnel burrows across the table to the middle
+  const mound = document.createElement('div'); mound.className = 'mound'; Object.assign(mound.style, { left: ground.x + 'px', top: ground.y + 'px' }); layer.appendChild(mound);
+  const dx = D.x - ground.x, dy = D.y - ground.y, path = [];
+  for (let k = 0; k <= 10; k++) { const t = k / 10, wob = Math.sin(t * Math.PI * 3) * 26 * (1 - t); path.push({ translate: `${dx * t + wob}px ${dy * t}px`, scale: `${1 + Math.sin(t * Math.PI) * 0.4}`, opacity: k === 0 ? 0 : 1, offset: t }); }
+  mound.animate(path, { duration: T_RUN, delay: T_DIG - 120, easing: 'ease-in-out', fill: 'both' }).onfinish = () => mound.remove();
+  for (let k = 1; k < 9; k++) setTimeout(() => { const t = k / 9; spray(layer, { x: ground.x + dx * t + Math.sin(t * Math.PI * 3) * 26 * (1 - t), y: ground.y + dy * t }, 5, { up: true, spread: 180, dist: 26, dur: 520, cls: 'dirt' }); }, T_DIG - 120 + (T_RUN * k) / 9);
+  const table = document.querySelector('#app .table');
+  if (table) table.animate([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => ({ translate: k === 9 ? '0 0' : `${(Math.random() - 0.5) * (k < 6 ? 5 : 12)}px ${(Math.random() - 0.5) * (k < 6 ? 4 : 10)}px` })), { duration: T_RUN + 500, delay: T_DIG - 100 });
+  // 3. eruption: the Baron Pit tears open with void energy
+  bfEl.animate([{ opacity: 0, scale: '.35', filter: 'brightness(3) saturate(2) hue-rotate(40deg)' }, { opacity: 0, scale: '.35', offset: 0.01 }, { opacity: 1, scale: '1.08', filter: 'brightness(1.8) saturate(1.6)', offset: 0.35 }, { opacity: 1, scale: '1', filter: 'none' }], { duration: 1100, delay: T_UP, easing: EASE, fill: 'backwards' });
+  if (cardEl) cardEl.animate([{ opacity: 0, translate: '0 70%', scale: '.5', filter: 'brightness(2.5) drop-shadow(0 0 18px #b04cff)' }, { opacity: 1, translate: '0 -18%', scale: '1.25', offset: 0.55 }, { opacity: 1, translate: '0 0', scale: '1', filter: 'none' }], { duration: 900, delay: T_UP + 280, easing: EASE, fill: 'backwards' });
+  setTimeout(() => {
+    const flash = document.createElement('div'); flash.className = 'voidflash'; layer.appendChild(flash);
+    flash.animate([{ opacity: 0 }, { opacity: 0.85, offset: 0.12 }, { opacity: 0 }], { duration: 900, fill: 'forwards' });
+    for (let k = 0; k < 3; k++) {
+      const ring = document.createElement('div'); ring.className = 'voidring'; Object.assign(ring.style, { left: D.x + 'px', top: D.y + 'px' }); layer.appendChild(ring);
+      ring.animate([{ scale: '0', opacity: 1 }, { scale: `${4 + k * 2.2}`, opacity: 0 }], { duration: 900 + k * 260, delay: k * 140, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' });
+    }
+    spray(layer, D, 34, { spread: 360, dist: Math.max(dst.width, dst.height) * 0.75, dur: 1100, cls: 'shard' });
+    spray(layer, D, 26, { spread: 360, dist: Math.max(dst.width, dst.height) * 0.45, dur: 1500, cls: 'mote', delay: 120 });
+    spray(layer, D, 16, { up: true, spread: 90, dist: dst.height * 0.9, dur: 1700, cls: 'mote', delay: 260 });
+  }, T_UP);
+}
+function spray(layer, at, n, o) {
+  for (let k = 0; k < n; k++) {
+    const p = document.createElement('i'); p.className = 'pt ' + (o.cls || '');
+    Object.assign(p.style, { left: at.x + 'px', top: at.y + 'px' }); layer.appendChild(p);
+    const ang = ((o.up ? -90 : 0) + (Math.random() - 0.5) * o.spread) * Math.PI / 180, d = o.dist * (0.45 + Math.random() * 0.75);
+    const tx = Math.cos(ang) * d, ty = Math.sin(ang) * d + (o.up && o.cls === 'dirt' ? d * 0.6 : 0);
+    p.animate([{ translate: '0 0', scale: '1', opacity: 1, rotate: '0deg' }, { translate: `${tx * 0.7}px ${Math.sin(ang) * d * 0.8}px`, opacity: 1, offset: 0.5 }, { translate: `${tx}px ${ty}px`, scale: '.3', opacity: 0, rotate: `${(Math.random() - 0.5) * 540}deg` }], { duration: o.dur * (0.7 + Math.random() * 0.5), delay: (o.delay || 0) + Math.random() * 120, easing: 'cubic-bezier(.15,.7,.4,1)', fill: 'both' }).onfinish = () => p.remove();
+  }
+}
+/* ------------------------------------------------------------ sound: synthesized with Web Audio (no audio files) */
+let AC = null;
+function audio() {
+  if (!S.sound) return null;
+  try { if (!AC) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; AC = new A(); } if (AC.state === 'suspended') AC.resume(); } catch (e) { return null; }
+  return AC;
+}
+document.addEventListener('pointerdown', () => { if (S.sound && (!AC || AC.state === 'suspended')) audio(); }, { capture: true, passive: true });
+function noiseBuf(ctx, sec, brown) {
+  const b = ctx.createBuffer(1, ctx.sampleRate * sec, ctx.sampleRate), d = b.getChannelData(0); let last = 0;
+  for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w; }
+  return b;
+}
+function sfxBaron() {
+  const ctx = audio(); if (!ctx || ctx.state !== 'running' && ctx.state !== 'suspended') return;
+  const t0 = ctx.currentTime + 0.03, up = t0 + 1.55;
+  const out = ctx.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 6; const master = ctx.createGain(); master.gain.value = 0.55; out.connect(master); master.connect(ctx.destination);
+  const env = (g, pts) => { g.gain.setValueAtTime(0.0001, t0); for (const [t, v] of pts) g.gain.exponentialRampToValueAtTime(Math.max(v, 0.0001), t); };
+  // digging: gritty scrapes
+  { const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 1); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.9; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0);
+    for (let k = 0; k < 7; k++) { const t = t0 + 0.05 + k * 0.09 + Math.random() * 0.03; g.gain.exponentialRampToValueAtTime(0.35 + Math.random() * 0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.02, t + 0.08); }
+    n.connect(f); f.connect(g); g.connect(out); n.start(t0); n.stop(t0 + 0.9); }
+  // burrowing: a rumble that builds under the table
+  { const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 2.4, true); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(90, t0 + 0.55); f.frequency.linearRampToValueAtTime(260, up); const g = ctx.createGain();
+    env(g, [[t0 + 0.6, 0.05], [up - 0.05, 0.9], [up + 0.5, 0.25], [up + 1.6, 0.0001]]); n.connect(f); f.connect(g); g.connect(out); n.start(t0 + 0.5); n.stop(up + 1.7);
+    const s = ctx.createOscillator(); s.type = 'sine'; s.frequency.setValueAtTime(38, t0 + 0.6); s.frequency.linearRampToValueAtTime(55, up); const sg = ctx.createGain(); env(sg, [[t0 + 0.65, 0.05], [up - 0.05, 0.5], [up + 0.4, 0.0001]]); s.connect(sg); sg.connect(out); s.start(t0 + 0.6); s.stop(up + 0.5); }
+  // eruption: a deep boom with a burst of debris
+  { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(150, up); o.frequency.exponentialRampToValueAtTime(32, up + 0.9); const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, up); g.gain.exponentialRampToValueAtTime(1, up + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, up + 1.4); o.connect(g); g.connect(out); o.start(up); o.stop(up + 1.5);
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 1.5); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(2400, up); f.frequency.exponentialRampToValueAtTime(200, up + 1.2); const ng = ctx.createGain(); ng.gain.setValueAtTime(0.0001, up); ng.gain.exponentialRampToValueAtTime(0.7, up + 0.01); ng.gain.exponentialRampToValueAtTime(0.0001, up + 1.3); n.connect(f); f.connect(ng); ng.connect(out); n.start(up); n.stop(up + 1.4); }
+  // the beast's roar: growling saw voices through vowel-like filters
+  { const shaper = ctx.createWaveShaper(); const cv = new Float32Array(512); for (let i = 0; i < 512; i++) { const x = i / 256 - 1; cv[i] = Math.tanh(x * 3); } shaper.curve = cv;
+    const g = ctx.createGain(), r0 = up + 0.12; g.gain.setValueAtTime(0.0001, r0); g.gain.exponentialRampToValueAtTime(0.5, r0 + 0.18); g.gain.setValueAtTime(0.5, r0 + 0.8); g.gain.exponentialRampToValueAtTime(0.0001, r0 + 1.7);
+    const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.setValueAtTime(520, r0); f1.frequency.linearRampToValueAtTime(380, r0 + 1.6); f1.Q.value = 3; const f2 = ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.setValueAtTime(1150, r0); f2.frequency.linearRampToValueAtTime(800, r0 + 1.6); f2.Q.value = 5;
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 9; const lg = ctx.createGain(); lg.gain.value = 9; lfo.connect(lg);
+    for (const [base, det] of [[92, 0], [93.5, 7], [46, -5]]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = det; o.frequency.setValueAtTime(base * 1.25, r0); o.frequency.exponentialRampToValueAtTime(base, r0 + 0.3); o.frequency.exponentialRampToValueAtTime(base * 0.62, r0 + 1.7); lg.connect(o.frequency); o.connect(shaper); o.start(r0); o.stop(r0 + 1.8); }
+    shaper.connect(f1); shaper.connect(f2); f1.connect(g); f2.connect(g); g.connect(out); lfo.start(r0); lfo.stop(r0 + 1.8); }
+  // void shimmer: an eerie, detuned chord that fades out
+  { const g = ctx.createGain(), s0 = up + 0.25; g.gain.setValueAtTime(0.0001, s0); g.gain.exponentialRampToValueAtTime(0.09, s0 + 0.3); g.gain.exponentialRampToValueAtTime(0.0001, s0 + 2.2);
+    const trem = ctx.createOscillator(); trem.frequency.value = 6; const tg = ctx.createGain(); tg.gain.value = 0.04; trem.connect(tg); tg.connect(g.gain);
+    for (const fq of [554, 831, 1109, 1175]) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(fq, s0); o.frequency.linearRampToValueAtTime(fq * 0.94, s0 + 2.2); o.connect(g); o.start(s0); o.stop(s0 + 2.3); }
+    g.connect(out); trem.start(s0); trem.stop(s0 + 2.3); }
 }
 function burst(r, color, text) {
   if (RM()) return;
@@ -950,6 +1057,7 @@ function openTools() {
   <div class="tools">${T('draw', 1, 'Draw 1')}${T('point', 1, 'Score +1')}${T('point', -1, 'Score −1')}${T('channel', 1, 'Channel 1 rune')}${T('recycleRune', 1, 'Recycle 1 rune')}${T('readyRunes', 1, 'Ready 1 rune')}${T('readyRunes', 2, 'Ready 2 runes')}${T('readyRunes', 0, 'Ready all runes')}${T('energy', 1, 'Pool energy +1')}${T('energy', -1, 'Pool energy −1')}${T('token', 1, '1-might token')}${T('token', 2, '2-might token')}${T('xp', 1, 'XP +1')}${T('xp', -1, 'XP −1')}</div>
   <h3 class="cn" style="font-size:20px;margin-top:16px">Display</h3>
   <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
+  <label class="chk"><input type="checkbox" id="soundpref" ${S.sound ? 'checked' : ''}> Sound effects</label>
   <div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`);
 }
 function openRune(i) {
@@ -1197,6 +1305,7 @@ document.addEventListener('change', e => {
   if (t.id === 'botfill' && S.net && S.net.role === 'host') { S.net.botFill = t.checked; S.net.ep.send({ t: 'lobby', ...lobbyInfo() }); render(); }
   if (t.id === 'pickbfs') { S.pickBfs = t.checked; store.set('pickbfs', S.pickBfs); }
   if (t.id === 'bo3') { S.bo = t.checked ? 3 : 1; store.set('bo', S.bo); }
+  if (t.id === 'soundpref') { S.sound = t.checked; store.set('sound', S.sound); if (S.sound) audio(); return; }
   if (t.id === 'artpref') { S.artPref = t.checked; store.set('art', S.artPref); S.art = S.artPref && S.artOk; render(); }
 });
 document.addEventListener('input', e => {
@@ -1222,6 +1331,16 @@ window.addEventListener('beforeunload', e => { if (S.net && S.net.role === 'host
 
 // test hook: ?debug exposes the UI state for automated checks
 if (/[?&]debug\b/.test(location.search)) window.__rift = { S, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools };
+// ?debug&demo=baron: once your first turn starts, put Baron Nashor in your hand with runes to pay for it (for checking its entrance)
+if (/[?&]debug\b/.test(location.search) && /[?&]demo=baron\b/.test(location.search)) {
+  const iv = setInterval(() => {
+    const G = S.G; if (!G || G.phase !== 'main' || RB.actor(G) !== 0 || G.turn !== 0 || G.pend) return;
+    clearInterval(iv);
+    const p = G.P[0], u = p.deck.pop(), o = G.O[u], bc = RB.cards().find(c => c.name === 'Baron Nashor'); o.c = bc.i; o.zone = 'hand'; p.hand.push(u);
+    const rc = RB.cards().find(c => c.type === 'R' && c.dom[0] === 'Chaos').i; p.runes = Array(12).fill(0).map(() => ({ c: rc, exh: false }));
+    renderGame(); toast('Demo: Baron Nashor added to your hand');
+  }, 400);
+}
 /* ------------------------------------------------------------ boot */
 function probeArt() {
   const c = RB.cards().find(x => x.img);
