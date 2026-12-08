@@ -670,7 +670,7 @@ function renderGame() {
   ${barHtml()}${overlayHtml()}`;
   restoreScrolls(scrolls);
   const sl = document.querySelector('.side-log'); if (sl) sl.scrollTop = sl.scrollHeight;
-  if (before) runAnim(before);
+  if (before && before.gid === S.G.gid) runAnim(before); // a new game (rematch, next game, rewind) reuses card ids: don't animate across games
   boardEvents();
   if (G.roll && !G.roll.chosen && S.rollKey !== rollKey()) startRoll();
 }
@@ -687,7 +687,7 @@ function snapAnim() {
   }
   const piles = {};
   for (const el of document.querySelectorAll('#app [data-pile]')) piles[el.dataset.pile] = el.getBoundingClientRect();
-  return { m, piles, chain: (S.G.chain || []).map(c => c.uid) };
+  return { m, piles, chain: (S.G.chain || []).map(c => c.uid), gid: S.G.gid };
 }
 function center(r) { return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
 function ghost(b, to, opts) {

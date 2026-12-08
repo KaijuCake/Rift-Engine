@@ -581,7 +581,7 @@ function newGame(decks, opts) {
   const names = Array.from({ length: n }, (x, i) => (opts.names && opts.names[i] !== undefined ? opts.names[i] : dn[i]));
   const bots = Array.from({ length: n }, (x, i) => (opts.bots && opts.bots[i] !== undefined ? !!opts.bots[i] : i > 0));
   const teams = Array.from({ length: n }, (x, i) => (format === '2v2' ? i % 2 : i));
-  const G = { v: 1, rs: opts.seed >>> 0, O: {}, nid: 1, P: [], bfs: [], tn: 0, turn: 0, phase: 'mull', chain: [], prio: null, sd: null,
+  const G = { v: 1, gid: opts.seed >>> 0, rs: opts.seed >>> 0, O: {}, nid: 1, P: [], bfs: [], tn: 0, turn: 0, phase: 'mull', chain: [], prio: null, sd: null,
     pend: null, q: [], log: [], win: null, winTeam: null, names, bots, first: -1, auto: Array(n).fill(true),
     n, format, teams, target: format === '2v2' ? 11 : WIN, teamPts: Array(format === '2v2' ? 2 : n).fill(0) };
   for (let pi = 0; pi < n; pi++) {
