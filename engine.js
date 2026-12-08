@@ -59,6 +59,7 @@ function parseKeywords(t) {
   if (kw.quickdraw) kw.reaction = true;
   const h = t.match(/\[Hunt(?: (\d+))?\]/); if (h) kw.hunt = +(h[1] || 1);
   const eq = t.match(/\[Equip\] ((?:\{[^}]+\})+)/); if (eq) kw.equipCost = parseCost(eq[1]);
+  const rp = t.match(/\[Repeat\] ((?:\{[^}]+\})+)/); if (rp) kw.repeat = parseCost(rp[1]);
   return kw;
 }
 
@@ -106,7 +107,7 @@ function parseTarget(ph) {
   return f;
 }
 function parseClause(c) {
-  c = c.trim().replace(/^then,? /, '').replace(/^(?:you may|may) /, '').replace(/[.]$/, '');
+  c = c.trim().replace(/^then,? /, '').replace(/^(?:you may|may) /, '').replace(/[.]$/, '').replace(/^\[(stun|buff)\] /i, (x, k) => k.toLowerCase() + ' ');
   if (!c) return [];
   let m;
   const T = (ph) => parseTarget(ph);
@@ -132,6 +133,9 @@ function parseClause(c) {
   if ((m = c.match(/^(?:you )?(?:score|gain) (\d+|a) points?$/))) return [{ op: 'score', n: +m[1] || 1 }];
   if (/^counter (?:a|that|an enemy) spell$/.test(c)) return [{ op: 'counter' }];
   if ((m = c.match(/^gain (\d+) xp$/))) return [{ op: 'xp', n: +m[1] }];
+  if (/^\[?predict\]?$/i.test(c)) return [{ op: 'predict', n: 1 }];
+  if ((m = c.match(/^reveal the top card of your main deck, drawing it if it's a (spell|unit|gear)$/i))) return [{ op: 'revealDraw', type: { spell: 'S', unit: 'U', gear: 'G' }[m[1]] }];
+  if ((m = c.match(/^pay ((?:\{[^}]+\})+) to (.+)$/))) { const sub = parseOps(m[2].charAt(0).toUpperCase() + m[2].slice(1) + '.'); return sub.manual.length || !sub.ops.length ? null : [{ op: 'mayPay', cost: parseCost(m[1]), ops: sub.ops }]; }
   return null;
 }
 function parseOps(text) {
@@ -141,12 +145,79 @@ function parseOps(text) {
   for (let s of body.split(/(?<=[.!])\s+/)) {
     s = s.trim(); if (!s) continue;
     const low = s.charAt(0).toLowerCase() + s.slice(1);
-    const parts = low.replace(/[.!]$/, '').split(/,? then |, and (?=draw|deal|give|buff|ready|stun|kill|channel|play)| and then /);
+    const parts = low.replace(/[.!]$/, '').split(/,? then |,? and (?=(?:draw|deal|give|buff|ready|stun|kill|channel|play|gain|exhaust|recall) )| and then /);
     let okAll = true; const got = [];
     for (const p of parts) { const r = parseClause(p); if (!r) { okAll = false; break; } got.push(...r); }
     if (okAll) ops.push(...got); else manual.push(s);
   }
   return { ops, manual };
+}
+/* Additional costs: "You may pay {Calm} as an additional cost to play me", "As an additional cost to play this, exhaust a
+   friendly unit", "As you play me, you may discard 1 as an additional cost. If you do, reduce my cost by {2}." and the
+   follow-ups that depend on it ("If you do, X. Otherwise, Y.", "When you play me, if you paid the additional cost, X.").
+   Sets fx.addl = { opt, cost, what, reduce, free, ready, paid: ops, unpaid: ops } and returns the remaining sentences. */
+const ADDL_WHAT = [
+  [/^discard (\d+|one)$/, m => ({ k: 'discard', n: +m[1] || 1 })],
+  [/^spend (\d+) xp$/, m => ({ k: 'xp', n: +m[1] })],
+  [/^exhaust a friendly unit$/, () => ({ k: 'exhaust', t: { side: 'friend', kinds: ['U'], where: 'any', n: 1, notSelf: true } })],
+  [/^kill a friendly unit$/, () => ({ k: 'kill', t: { side: 'friend', kinds: ['U'], where: 'any', n: 1, notSelf: true } })],
+  [/^kill a friendly \[mighty\] unit$/, () => ({ k: 'kill', t: { side: 'friend', kinds: ['U'], where: 'any', n: 1, notSelf: true, minM: 5 } })],
+  [/^kill a friendly gear$/, () => ({ k: 'kill', t: { side: 'friend', kinds: ['G'], where: 'any', n: 1, notSelf: true } })],
+  [/^kill a friendly unit or gear$/, () => ({ k: 'kill', t: { side: 'friend', kinds: ['U', 'G'], where: 'any', n: 1, notSelf: true } })],
+  [/^return a friendly unit to its owner's hand$/, () => ({ k: 'bounce', t: { side: 'friend', kinds: ['U'], where: 'any', n: 1, notSelf: true } })],
+  [/^return a friendly gear to its owner's hand$/, () => ({ k: 'bounce', t: { side: 'friend', kinds: ['G'], where: 'any', n: 1, notSelf: true } })],
+  [/^spend a buff$/, () => ({ k: 'unbuff', t: { side: 'friend', kinds: ['U'], where: 'any', n: 1, notSelf: true, buffed: true } })],
+  [/^exhaust your legend$/, () => ({ k: 'legend' })],
+  [/^pay ((?:\{[^}]+\})+)$/, m => ({ k: 'pay', cost: parseCost(m[1]) })],
+];
+function addlWhat(ph) {
+  ph = ph.trim().toLowerCase().replace(/\.$/, '');
+  for (const [re, f] of ADDL_WHAT) { const m = ph.match(re); if (m) return f(m); }
+  return null;
+}
+function parseAddl(c, fx, sents) {
+  const out = []; let A = null;
+  const PATS = [
+    // You may pay {Calm} / discard 1 / kill a friendly unit ... as an additional cost to play me.
+    [/^(?:If [^,]+, )?you may (.+?) as an additional cost to play (?:me|this)\.$/i, m => ({ opt: true, what: m[1], cond: /^If /i.test(m[0]) })],
+    // As you play me, you may discard 1 as an additional cost.
+    [/^As you play (?:me|this), you may (.+?) as an additional cost\.$/i, m => ({ opt: true, what: m[1] })],
+    // As an additional cost to play this, (you may) exhaust a friendly unit.
+    [/^As an additional cost to play (?:me|this), (you may )?(.+?)\.$/i, m => ({ opt: !!m[1], what: m[2] })],
+  ];
+  for (let k = 0; k < sents.length; k++) {
+    const s0 = sents[k];
+    const pre = (s0.match(/^(?:\[(?:Action|Reaction|Accelerate|Assault(?: \d+)?|Tank|Ambush|Hidden|Ganking|Deflect(?: \d+)?|Weaponmaster)\]\s*)+/) || [''])[0];
+    const s = s0.slice(pre.length);
+    if (!A) {
+      let hit = null;
+      for (const [re, f] of PATS) { const m = s.match(re); if (m) { hit = f(m); break; } }
+      if (hit && !hit.cond) {
+        const w = addlWhat(hit.what);
+        if (w) { A = { opt: hit.opt, what: w, paid: [], unpaid: [] }; if (w.k === 'pay') A.cost = w.cost; fx.addl = A; if (pre) out.push(pre.trim()); continue; }
+      }
+      out.push(s0); continue;
+    }
+    let m;
+    if ((m = s.match(/^If you do, (?:reduce my cost by|I cost) ((?:\{[^}]+\})+)(?: less)?\.$/i))) { A.reduce = parseCost(m[1]); continue; }
+    if ((m = s.match(/^If you do, I cost \{(\d+)\} less\.$/i))) { A.reduce = parseCost('{' + m[1] + '}'); continue; }
+    if (/^If you do, ignore this spell's cost\.$/i.test(s)) { A.free = true; continue; }
+    if (/^If you do, I enter ready\.$/i.test(s)) { A.ready = true; continue; }
+    if ((m = s.match(/^If you paid the additional cost, (.+?) instead\.$/i))) {
+      // e.g. "Deal 3 to a unit at a battlefield. If you paid the additional cost, deal 5 to it instead."
+      const prev = out[out.length - 1] || '', mm = m[1].match(/^deal (\d+) to it$/i), pm = prev.match(/^Deal \d+ to /);
+      if (mm && pm) { A.insteadBase = /^Deal \d+/; A.insteadText = 'Deal ' + mm[1]; continue; }
+      out.push(s); continue;
+    }
+    if ((m = s.match(/^(?:When you play me, )?if you (?:do|paid (?:the|my) additional cost), (.+)$/i))) {
+      const r = parseOps(m[1]);
+      if (r.manual.length) { out.push(s); A.partial = true; } else A.paid.push(...r.ops);
+      continue;
+    }
+    if ((m = s.match(/^Otherwise, (.+)$/i))) { const r = parseOps(m[1]); if (r.manual.length) out.push(s); else A.unpaid.push(...r.ops); continue; }
+    out.push(s);
+  }
+  return out;
 }
 function parseCard(c) {
   const fx = { move: null, play: null, conquer: null, hold: null, death: null, attack: null, defend: null,
@@ -155,13 +226,15 @@ function parseCard(c) {
   const t = c.text;
   if (!t) { fx.auto = true; return fx; }
   let body = t.replace(/\([^()]*\)/g, '').replace(/\s+/g, ' ').trim();
-  body = body.replace(/\[Equip\] (?:\{[^}]+\})+\s*/g, '');
+  body = body.replace(/reveal the top card of your Main Deck\. If it's an? (spell|unit|gear), draw it\./gi, "reveal the top card of your Main Deck, drawing it if it's a $1.");
+  body = body.replace(/\[Equip\] (?:\{[^}]+\})+\s*/g, '').replace(/\[Repeat\] (?:\{[^}]+\})+\s*/g, '');
   const KW = /\[(?:Accelerate|Assault(?: \d+)?|Shield(?: \d+)?|Tank|Ganking|Hidden|Temporary|Deflect(?: \d+)?|Backline|Ambush|Deploy|Quick-Draw|Vision|Unique|Mighty|Hunt(?: \d+)?|Repeat|Weaponmaster|Action|Reaction)\]/g;
   const KWL = new RegExp('^(?:' + KW.source + '[\\s,]*)+');
   const TRIG = [
     ['play', /^(\[Legion\] — )?When you play (?:me|this)(?: to a battlefield)?, (.+)$/i],
     ['conquer', /^When I conquer, (.+)$/i], ['hold', /^When I hold, (.+)$/i],
     ['attack', /^When I attack, (.+)$/i], ['move', /^When I move(?: to a battlefield)?, (.+)$/i], ['defend', /^When I defend, (.+)$/i],
+    ['attackDefend', /^When I attack or defend, (.+)$/i], ['sdBegin', /^When a showdown begins here, (.+)$/i],
     ['death', /^\[Deathknell\] —? ?(.+)$/i],
     ['begin', /^At (?:the )?start of your Beginning Phase, (.+)$/i],
     ['end', /^At (?:the )?end of your turn, (.+)$/i],
@@ -178,16 +251,25 @@ function parseCard(c) {
     [/^Units you play to battlefields you control enter ready\.?$/i, () => ({ k: 'enterReadyBf' })],
     [/^I enter ready\.?$/i, () => ({ k: 'selfReady' })],
     [/^I must be assigned combat damage last\.?$/i, () => ({ k: 'backline' })],
+    [/^I can't be chosen by enemy spells and abilities\.?$/i, () => ({ k: 'untargetable' })],
+    [/^Units can move here from anywhere\.?$/i, () => ({ k: 'moveAnywhere' })],
     [/^\[Level (\d+)\] \[>\] I have \+(\d+) \{M\}(?: and enter ready)?\.?$/i, m => ({ k: 'level', lv: +m[1], n: +m[2], ready: /enter ready/.test(m[0]) })],
     [/^\[Legion\] — I cost \{(\d+)\} less\.?$/i, m => ({ k: 'legionCost', n: +m[1] })],
   ];
   const ABIL = /^(?:\[(Reaction|Action)\](?:, \[Legion\])? (?:\[>\] )?)?((?:(?:Discard \d+|Kill this|Spend \d+ XP|Exhaust me|\{[^}]+\})(?:, | )?)+): (?:\[(Reaction|Action)\](?:, \[Legion\])? — )?(.+)$/;
-  const sents = body.split(/(?<=[.!])\s+(?=[A-Z\[{])/).map(x => x.trim()).filter(Boolean);
+  let sents = body.split(/(?<=[.!])\s+(?=[A-Z\[{])/).map(x => x.trim()).filter(Boolean);
+  sents = parseAddl(c, fx, sents);
   const spellBody = [];
   let lastAbility = null;
+  let skipNext = null;
   for (let s0 of sents) {
-    let s = s0.replace(KWL, '').replace(/^[\s,—]+/, '').trim() || s0;
+    const speed0 = (s0.match(/^\[(Reaction|Action)\]/) || [])[1] || '';
+    let s = s0.replace(KWL, '').replace(/^[\s,—]+/, '').replace(/^\[>\] /, '').trim() || s0;
+    if (skipNext && skipNext.test(s)) { skipNext = null; continue; }
     if (/^Use only|^Spend this/i.test(s)) { if (lastAbility) lastAbility.restrict = s; continue; }
+    // Baron Nashor style: "As you play me, add the Baron Pit battlefield token to the board if it's not there already. If you do, I enter there."
+    let bm = s.match(/^As you play me, add the (.+?) battlefield token to the board if it's not there already\.$/i);
+    if (bm) { fx.addBf = bm[1]; skipNext = /^If you do, I enter there\.$/i; continue; }
     let done = false;
     for (const [re, f] of STAT) { const m = s.match(re); if (m) { const st = f(m); if (st.k === 'legionCost') fx.legionCost = st.n; else fx.statics.push(st); done = true; break; } }
     if (done) continue;
@@ -196,7 +278,7 @@ function parseCard(c) {
       const cost = parseCost(am[2]);
       if (cost.tap || cost.e || cost.any || Object.keys(cost.p).length || cost.killThis) {
         const r = parseOps(am[4].replace(KWL, '').trim());
-        lastAbility = { cost, ops: r.ops, manual: r.manual, text: s, speed: (am[1] || am[3] || '').toLowerCase() };
+        lastAbility = { cost, ops: r.ops, manual: r.manual, text: s, speed: (am[1] || am[3] || speed0).toLowerCase() };
         fx.abilities.push(lastAbility); if (r.manual.length) fx.manual.push('Ability: ' + r.manual.join(' '));
         continue;
       }
@@ -208,19 +290,24 @@ function parseCard(c) {
       const eff = k === 'play' ? m[2] : m[1];
       if (k === 'play' && m[1]) fx.legion = true;
       const r = parseOps(eff);
-      fx[k] = (fx[k] || []).concat(r.ops);
-      if (r.manual.length) fx.manual.push(labelTrig(k) + r.manual.join(' '));
+      if (k === 'attackDefend') { fx.attack = (fx.attack || []).concat(r.ops); fx.defend = (fx.defend || []).concat(r.ops); }
+      else fx[k] = (fx[k] || []).concat(r.ops);
+      if (r.manual.length) fx.manual.push(labelTrig(k === 'attackDefend' ? 'attack' : k) + r.manual.join(' '));
       done = true; break;
     }
     if (done) continue;
     if (/^\[Legion\] — /.test(s)) { fx.manual.push(s); continue; }
     if (c.type === 'S') spellBody.push(s); else fx.manual.push(s);
   }
-  if (c.type === 'S') { const r = parseOps(spellBody.join(' ')); fx.play = r.ops; fx.manual.push(...r.manual); }
+  if (c.type === 'S') {
+    const r = parseOps(spellBody.join(' ')); fx.play = r.ops; fx.manual.push(...r.manual);
+    // "If you paid the additional cost, deal 5 to it instead": the paid version replaces the base effect
+    if (fx.addl && fx.addl.insteadText) { const r2 = parseOps(spellBody.join(' ').replace(fx.addl.insteadBase, fx.addl.insteadText)); if (!r2.manual.length && !r.manual.length) fx.addl.playPaid = r2.ops; else fx.manual.push('If you paid the additional cost, ' + fx.addl.insteadText + ' instead.'); }
+  }
   fx.auto = fx.manual.length === 0;
   return fx;
 }
-function labelTrig(k) { return ({ play: 'On play: ', conquer: 'On conquer: ', hold: 'On hold: ', death: 'Deathknell: ', attack: 'On attack: ', move: 'On move: ', defend: 'On defend: ', begin: 'Beginning: ', end: 'End of turn: ', bfConquer: 'Conquer here: ', bfHold: 'Hold here: ', youConquer: 'When you conquer: ', youHold: 'When you hold: ' })[k] || ''; }
+function labelTrig(k) { return ({ sdBegin: 'Showdown begins: ', play: 'On play: ', conquer: 'On conquer: ', hold: 'On hold: ', death: 'Deathknell: ', attack: 'On attack: ', move: 'On move: ', defend: 'On defend: ', begin: 'Beginning: ', end: 'End of turn: ', bfConquer: 'Conquer here: ', bfHold: 'Hold here: ', youConquer: 'When you conquer: ', youHold: 'When you hold: ' })[k] || ''; }
 
 /* ------------------------------------------------------------ deck codes
    Implements the Piltover Archive RiftboundDeckCodes format (v1–v6) from its spec. */
@@ -514,9 +601,32 @@ function newGame(decks, opts) {
     if (n > 2) for (let k = 0; k < 20 && G.bfs.some(b => b.c === c); k++) c = pool[Math.floor(rnd(G) * pool.length)];
     G.bfs.push({ c, owner: pi, ctrl: null });
   }
+  G.firstOpt = opts.first >= 0 ? opts.first : -1;
+  // optional: each player picks which of their deck's battlefields to use, in seat order (bots pick at random)
+  if (opts.pickBfs) {
+    G.bfChoices = decks.map(d => Array.from(new Set(d.bfs)).filter(c => CARDS[c] && CARDS[c].type === 'B'));
+    G.bfPicked = G.bfs.map(() => false);
+    if (nextBfPick(G, -1)) return G;
+  }
+  return beginRoll(G);
+}
+/* battlefield choice: the next seat after `after` with more than one battlefield to choose from, else start */
+function nextBfPick(G, after) {
+  for (let pi = after + 1; pi < G.bfs.length; pi++) {
+    const ch = G.bfChoices[pi];
+    if (ch.length > 1 && !G.bfPicked[pi]) {
+      if (G.bots[pi]) { G.bfs[pi].c = ch[Math.floor(rnd(G) * ch.length)]; G.bfPicked[pi] = true; continue; }
+      G.phase = 'bfpick'; G.pend = { pi, kind: 'bfpick', options: ch.slice(), label: 'Choose your battlefield' };
+      return true;
+    }
+  }
+  return false;
+}
+function beginRoll(G) {
+  const n = nSeats(G);
   const bn = G.bfs.map(b => CARDS[b.c].name);
   log(G, `Battlefields: ${bn.length > 2 ? bn.slice(0, -1).join(', ') + ' and ' + bn[bn.length - 1] : bn.join(' and ')}.`);
-  if (opts.first >= 0) { setFirst(G, opts.first); return G; }
+  if (G.firstOpt >= 0) { setFirst(G, G.firstOpt); return G; }
   // roll for turn order: each player rolls a d20; if the highest roll is tied, everyone re-rolls; the high roller chooses
   let r = [], tries = 0;
   const roll = () => Array.from({ length: n }, () => 1 + Math.floor(rnd(G) * 20));
@@ -601,6 +711,21 @@ function poolAdd(G, pi, cost) {
   const pool = G.P[pi].pool; pool.e += cost.e; pool.any += cost.any;
   for (const d in cost.p) pool.p[d] = (pool.p[d] || 0) + cost.p[d];
 }
+/* Basic rune abilities, used by hand to pool resources ahead of time:
+   exhaust a ready rune for {1} energy, or recycle a rune for one power of its domain. */
+function runeToPool(G, pi, i, mode) {
+  const p = G.P[pi], r = p.runes[i];
+  if (!r) return { err: 'No such rune.' };
+  const d = C(r).dom[0];
+  if (mode === 'exh') {
+    if (r.exh) return { err: 'That rune is already exhausted.' };
+    r.exh = true; p.pool.e++;
+    log(G, `${G.names[pi]} exhausts a ${d} rune: +1 energy in the pool.`, pi);
+  } else if (mode === 'rec') {
+    p.runes.splice(i, 1); p.runeDeck.push(r.c); p.pool.p[d] = (p.pool.p[d] || 0) + 1;
+    log(G, `${G.names[pi]} recycles a ${d} rune: +1 ${d} power in the pool.`, pi);
+  } else return { err: 'Unknown rune action.' };
+}
 function emptyPool(G, pi) { G.P[pi].pool = { e: 0, p: {}, any: 0 }; }
 /* cost = {e, reqs:[{doms:[..], n}]} -> plan or null. Pays from pool first, then recycles/exhausts runes. */
 function planPay(G, pi, cost) {
@@ -617,20 +742,18 @@ function planPay(G, pi, cost) {
     }
   }
   let eNeed = Math.max(0, cost.e - pool.e); plan.pool.e = Math.min(cost.e, pool.e);
+  // Power: recycle a matching rune, preferring ones already exhausted. A ready rune can be exhausted for energy and
+  // then recycled for power in the same payment, so recycling a ready rune doesn't cost an energy.
   for (const r of reqs) {
     while (r.n > 0) {
-      let pick = runes.find(x => !x.used && x.exh && r.doms.includes(x.d));
-      if (!pick) {
-        const readyLeft = runes.filter(x => !x.used && !x.exh).length;
-        const cand = runes.filter(x => !x.used && !x.exh && r.doms.includes(x.d));
-        if (cand.length && readyLeft - 1 >= eNeed) pick = cand[0];
-        else if (cand.length && readyLeft - 1 < eNeed) return null;
-      }
+      const pick = runes.find(x => !x.used && x.exh && r.doms.includes(x.d)) || runes.find(x => !x.used && !x.exh && r.doms.includes(x.d));
       if (!pick) return null;
       pick.used = true; plan.recycle.push(pick.i); r.n--;
     }
   }
-  for (const x of runes) { if (eNeed <= 0) break; if (!x.used && !x.exh) { x.used = true; plan.exhaust.push(x.i); eNeed--; } }
+  // Energy: exhaust ready runes, the ones being recycled anyway first
+  const ready = runes.filter(x => !x.exh).sort((a, b) => (b.used - a.used));
+  for (const x of ready) { if (eNeed <= 0) break; plan.exhaust.push(x.i); eNeed--; }
   if (eNeed > 0) return null;
   return plan;
 }
@@ -647,14 +770,45 @@ function doPay(G, pi, plan) {
   return parts.join(', ');
 }
 function costReqs(c) { return c.p ? [{ doms: c.dom.length ? c.dom : DOMAINS, n: c.p }] : []; }
-function playCost(G, pi, o, accel, hide) {
-  const c = C(o), p = G.P[pi];
+function playCost(G, pi, o, accel, hide, addl, repeat) {
+  const c = C(o), p = G.P[pi], A = c.fx.addl;
   if (hide) return { e: 0, reqs: [{ doms: DOMAINS, n: 1 }] };
   let e = c.e;
   if (c.fx.legionCost && p.played > 0) e = Math.max(0, e - c.fx.legionCost);
-  const reqs = costReqs(c);
+  let reqs = costReqs(c);
+  if (addl && A) {
+    if (A.free) { e = 0; reqs = []; }
+    if (A.reduce) {
+      e = Math.max(0, e - A.reduce.e);
+      for (const d in A.reduce.p) { let k = A.reduce.p[d]; for (const r of reqs) while (k > 0 && r.n > 0 && r.doms.includes(d)) { r.n--; k--; } }
+      reqs = reqs.filter(r => r.n > 0);
+    }
+    if (A.cost) addCost(A.cost);
+  }
+  if (repeat && c.kw.repeat) addCost(c.kw.repeat);
   if (accel) { e += 1; reqs.push({ doms: c.dom.length ? [c.dom[0]] : DOMAINS, n: 1 }); }
   return { e, reqs };
+  function addCost(k) { e += k.e; for (const d in k.p) reqs.push({ doms: [d], n: k.p[d] }); if (k.any) reqs.push({ doms: DOMAINS, n: k.any }); }
+}
+/* can pi pay the non-resource part of a card's additional cost (discard, XP, exhaust / kill / return a friendly card, spend a buff)? */
+function addlOk(G, pi, o) {
+  const A = C(o).fx.addl, p = G.P[pi]; if (!A) return false;
+  const w = A.what;
+  if (w.k === 'pay') return true;
+  if (w.k === 'discard') return p.hand.filter(u => u !== o.uid).length >= w.n;
+  if (w.k === 'xp') return p.xp >= w.n;
+  if (w.k === 'legend') return !!(p.legend && !G.O[p.legend].exh);
+  return addlCands(G, pi, o).length > 0;
+}
+function addlCands(G, pi, o) {
+  const w = C(o).fx.addl.what; if (!w.t) return [];
+  return cands(G, { t: w.t, src: o.uid, ctl: pi, here: -1 }).filter(u => w.k !== 'exhaust' || !G.O[u].exh);
+}
+function addlText(c) {
+  const A = c.fx && c.fx.addl; if (!A) return '';
+  const w = A.what, cost = k => (k.e ? `{${k.e}}` : '') + Object.entries(k.p).map(([d, n]) => `{${d}}`.repeat(n)).join('') + '{A}'.repeat(k.any || 0);
+  return ({ pay: () => 'pay ' + cost(w.cost), discard: () => `discard ${w.n}`, xp: () => `spend ${w.n} XP`, legend: () => 'exhaust your legend', exhaust: () => 'exhaust a friendly unit',
+    kill: () => `kill a friendly ${w.t.kinds.join('/').replace('U', 'unit').replace('G', 'gear')}`, bounce: () => `return a friendly ${w.t.kinds[0] === 'G' ? 'gear' : 'unit'} to hand`, unbuff: () => 'spend a buff' })[w.k]();
 }
 function abilCost(a) {
   const reqs = Object.keys(a.cost.p).map(d => ({ doms: [d], n: a.cost.p[d] }));
@@ -698,18 +852,23 @@ function playOptions(G, pi, uid) {
   }
   const ambush = c.kw.ambush && (win !== 'main');
   if (!speedOk(win, c, ambush)) return [];
-  const can = (accel, hide) => !!planPay(G, pi, playCost(G, pi, o, accel, hide));
+  const A = c.fx.addl, aOk = A ? addlOk(G, pi, o) : false;
+  // additional-cost variants: an optional cost adds a variant, a mandatory one replaces the plain play; Repeat adds a variant
+  const vars = (A && !A.opt ? [true] : [false].concat(A && aOk ? [true] : [])).filter(x => !x || aOk);
+  const reps = [false].concat(c.kw.repeat ? [true] : []);
+  const can = (accel, hide, addl, repeat) => !!planPay(G, pi, playCost(G, pi, o, accel, hide, addl, repeat));
+  const push = (base, accel) => { for (const ad of vars) for (const rp of reps) if (can(accel, false, ad, rp)) out.push(Object.assign({}, base, accel ? { accel: true } : {}, ad ? { addl: true } : {}, rp ? { repeat: true } : {})); };
   if (c.type === 'U') {
     const dests = win === 'main' ? ['base', ...myBfs] : (ambush ? G.bfs.map((b, i) => i).filter(i => unitsAt(G, i, pi).length) : ['base', ...myBfs]);
     for (const d of dests) {
-      if (can(false)) out.push({ dest: d });
-      if (c.kw.accelerate && can(true)) out.push({ dest: d, accel: true });
+      push({ dest: d }, false);
+      if (c.kw.accelerate) push({ dest: d }, true);
     }
   } else if (c.type === 'G') {
-    if (c.kw.deploy) { for (const d of G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl === pi || (G.bfs[i].ctrl === null && !allyBlocked(G, pi, i)))) if (can(false)) out.push({ dest: d }); }
-    else if (can(false)) out.push({ dest: 'base' });
+    if (c.kw.deploy) { for (const d of G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl === pi || (G.bfs[i].ctrl === null && !allyBlocked(G, pi, i)))) push({ dest: d }, false); }
+    else push({ dest: 'base' }, false);
   } else if (c.type === 'S') {
-    if (can(false)) out.push({ dest: -1 });
+    push({ dest: -1 }, false);
   }
   if (c.kw.hidden && win === 'main') for (const d of myBfs) if (can(false, true)) out.push({ dest: d, hide: true });
   return out;
@@ -727,6 +886,7 @@ function abilityOptions(G, pi, uid) {
     if (a.cost.discard && p.hand.length < a.cost.discard) return;
     if (a.cost.xp && p.xp < a.cost.xp) return;
     if (a.restrict && /Legion|played (?:a|another) card/i.test(a.restrict + a.text) && !p.played) return;
+    if (a.restrict && /only during showdowns/i.test(a.restrict) && !G.sd) return;
     if (!planPay(G, pi, abilCost(a))) return;
     res.push(i);
   });
@@ -741,7 +901,8 @@ function moveOptions(G, pi, uid) {
   if (window_(G, pi) !== 'main' || !o || o.ctl !== pi || !inPlay(o) || !isUnit(o) || o.exh || o.stunMove) return [];
   if (o.zone === 'base') return G.bfs.map((b, i) => i).filter(i => !allyBlocked(G, pi, i));
   const r = ['base'];
-  if (kwOf(G, o, 'ganking')) G.bfs.forEach((b, i) => { if (i !== o.bf && !allyBlocked(G, pi, i)) r.push(i); });
+  const gank = kwOf(G, o, 'ganking');
+  G.bfs.forEach((b, i) => { if (i !== o.bf && !allyBlocked(G, pi, i) && (gank || C(b).fx.statics.some(s => s.k === 'moveAnywhere'))) r.push(i); });
   return r;
 }
 function hasResponse(G, pi) {
@@ -766,11 +927,13 @@ function act(G, pi, a) {
 function act_(G, pi, a) {
   if (G.win !== null) return { err: 'Game over.' };
   if (a.t === 'manual') return manual(G, pi, a);
+  if (a.t === 'rune') return runeToPool(G, pi, a.i, a.mode);
   if (G.pend) {
     if (G.pend.pi !== pi) return { err: 'Waiting for the other player.' };
     return answer(G, pi, a);
   }
   if (actor(G) !== pi) return { err: 'Not your priority.' };
+  if (G.handAllow) delete G.handAllow[pi];
   switch (a.t) {
     case 'play': return play(G, pi, a);
     case 'move': return move(G, pi, a.uids, a.dest);
@@ -824,6 +987,16 @@ function answer(G, pi, a) {
     if (P.deflect) payDeflect(G, pi, pick);
     G.pend = null; return;
   }
+  if (P.kind === 'bfpick') {
+    const c = +a.choice; if (!P.options.includes(c)) return { err: 'Choose one of your battlefields.' };
+    G.bfs[pi].c = c; G.bfPicked[pi] = true; G.pend = null;
+    if (!nextBfPick(G, pi)) beginRoll(G);
+    return;
+  }
+  if (P.kind === 'choice') {
+    const i = +a.choice; if (!(i >= 0 && i < P.options.length)) return { err: 'Choose an option.' };
+    G.pend = null; resolveChoice(G, pi, P, i); return;
+  }
   if (P.kind === 'equip') {
     const u = (a.uids || [])[0]; if (!P.cands.includes(u)) return { err: 'Choose a unit.' };
     attach(G, P.gear, u); G.pend = null; return;
@@ -839,14 +1012,15 @@ function discardCard(G, pi, u) {
 function play(G, pi, a) {
   const o = G.O[a.uid];
   const opts = playOptions(G, pi, a.uid);
-  const opt = opts.find(x => String(x.dest) === String(a.dest) && !!x.accel === !!a.accel && !!x.hide === !!a.hide && !!x.reveal === !!a.reveal);
+  const opt = opts.find(x => String(x.dest) === String(a.dest) && !!x.accel === !!a.accel && !!x.hide === !!a.hide && !!x.reveal === !!a.reveal && !!x.addl === !!a.addl && !!x.repeat === !!a.repeat);
   if (!opt) return { err: 'You can\'t play that right now.' };
   const p = G.P[pi], c = C(o), win = window_(G, pi);
   let paid = '';
   if (!opt.reveal) {
-    const plan = planPay(G, pi, playCost(G, pi, o, opt.accel, opt.hide));
+    const plan = planPay(G, pi, playCost(G, pi, o, opt.accel, opt.hide, opt.addl, opt.repeat));
     paid = doPay(G, pi, plan);
     if (o.zone === 'hand') p.hand.splice(p.hand.indexOf(o.uid), 1);
+    if (opt.addl) payAddl(G, pi, o);
   }
   const legionOn = p.played > 0;
   p.played++;
@@ -859,10 +1033,19 @@ function play(G, pi, a) {
   const tail = paid ? ` (${paid})` : wasFd ? ' from face down, free' : '';
   if (c.type === 'U') {
     o.zone = opt.dest === 'base' ? 'base' : 'bf'; o.bf = opt.dest === 'base' ? -1 : +opt.dest; o.ctl = pi;
-    const ready = opt.accel || selfEntersReady(G, pi, o);
+    if (c.fx.addBf) {
+      // "As you play me, add the X battlefield token to the board if it's not there already. If you do, I enter there."
+      const ti = findCard(c.fx.addBf);
+      if (ti >= 0 && CARDS[ti].type === 'B' && !G.bfs.some(b => b.c === ti)) {
+        G.bfs.push({ c: ti, owner: -1, ctrl: null, token: true }); o.zone = 'bf'; o.bf = G.bfs.length - 1;
+        log(G, `${CARDS[ti].name} is added to the board.`, pi);
+      }
+    }
+    const ready = opt.accel || selfEntersReady(G, pi, o) || (opt.addl && c.fx.addl.ready);
     o.exh = !ready;
     log(G, `${G.names[pi]} plays ${c.name}${opt.accel ? ' (accelerated)' : ''} to ${o.zone === 'base' ? 'base' : CARDS[G.bfs[o.bf].c].name}${tail}.`, pi);
     if (c.fx.play && (!c.fx.legion || legionOn)) queueOps(G, c.fx.play, o, pi);
+    if (c.fx.addl) queueOps(G, opt.addl ? c.fx.addl.paid : c.fx.addl.unpaid, o, pi);
     manualNote(G, o, 'play');
     // a unit played into an ongoing showdown joins it; a unit played to a contested battlefield outside one starts one
     if (o.zone === 'bf' && !G.sd && G.phase === 'main' && enemyUnitsAt(G, o.bf, pi).length) startShowdown(G, o.bf, pi);
@@ -870,13 +1053,14 @@ function play(G, pi, a) {
     o.zone = opt.dest === 'base' ? 'base' : 'bf'; o.bf = opt.dest === 'base' ? -1 : +opt.dest; o.ctl = pi; o.exh = false;
     log(G, `${G.names[pi]} plays ${c.name}${tail}.`, pi);
     if (c.fx.play) queueOps(G, c.fx.play, o, pi);
+    if (c.fx.addl) queueOps(G, opt.addl ? c.fx.addl.paid : c.fx.addl.unpaid, o, pi);
     if (c.kw.quickdraw) beginEquip(G, pi, o);
     manualNote(G, o, 'play');
   } else {
     o.zone = 'chain'; o.ctl = pi;
-    G.chain.push({ uid: o.uid, ctl: pi, here: wasFd ? o.bf : -1 });
+    G.chain.push({ uid: o.uid, ctl: pi, here: wasFd ? o.bf : -1, addl: !!opt.addl, repeat: !!opt.repeat });
     if (!G.chainStart && G.chainStart !== 0) G.chainStart = pi;
-    log(G, `${G.names[pi]} casts ${c.name}${tail}.`, pi);
+    log(G, `${G.names[pi]} casts ${c.name}${opt.repeat ? ' with Repeat' : ''}${tail}.`, pi);
     G.prio = { pi: nextSeat(G, pi), top: pi, passes: 0 };
   }
 }
@@ -886,9 +1070,21 @@ function selfEntersReady(G, pi, o) {
   const srcs = all(G, x => inPlay(x) && x.ctl === pi && x.uid !== o.uid && !x.fd).concat(p.legend ? [G.O[p.legend]] : []);
   return srcs.some(x => C(x).fx.statics.some(s => s.k === 'enterReady' || (s.k === 'enterReadyBf' && o.zone === 'bf')));
 }
+function payAddl(G, pi, o) {
+  const A = C(o).fx.addl, w = A.what, p = G.P[pi];
+  log(G, `${G.names[pi]} pays the additional cost: ${addlText(C(o))}.`, pi);
+  if (w.k === 'xp') p.xp -= w.n;
+  else if (w.k === 'legend') G.O[p.legend].exh = true;
+  else if (w.k === 'discard') G.q.push({ op: 'discard', n: w.n, src: o.uid, ctl: pi, here: -1 });
+  else if (w.t) G.q.push({ op: w.k === 'unbuff' ? 'unbuff' : w.k, t: Object.assign({}, w.t), src: o.uid, ctl: pi, here: -1, cost: true, label: 'Additional cost: ' + addlText(C(o)) });
+}
 function manualNote(G, o, k) {
-  const c = C(o), m = c.fx.manual.filter(x => k === 'play' ? !/^(On conquer|On hold|Deathknell|On attack|On defend|Beginning|End of turn|When you conquer|When you hold|Conquer here|Hold here|On move|Ability)/.test(x) : x.startsWith(labelTrig(k)));
-  if (m.length && (k !== 'play' || c.type !== 'L')) { log(G, `✋ Resolve by hand — ${c.name}: ${m.join(' ')}`, o.ctl); G.manualFlag = (G.manualFlag || 0) + 1; }
+  const c = C(o), m = c.fx.manual.filter(x => k === 'play' ? !/^(On conquer|On hold|Deathknell|On attack|On defend|Beginning|End of turn|When you conquer|When you hold|Conquer here|Hold here|On move|Ability|Showdown begins)/.test(x) : x.startsWith(labelTrig(k)));
+  if (m.length && (k !== 'play' || c.type !== 'L')) {
+    log(G, `✋ Resolve by hand — ${c.name}: ${m.join(' ')}`, o.ctl); G.manualFlag = (G.manualFlag || 0) + 1;
+    // a by-hand effect that reaches other players' cards lets its controller use hand tools on them until their next action
+    if (/enem|opponent|any |each |all |a unit|units|gear|player/i.test(m.join(' '))) { G.handAllow = G.handAllow || {}; G.handAllow[o.ctl] = c.name; }
+  }
 }
 function useAbility(G, pi, uid, i) {
   const o = G.O[uid];
@@ -948,6 +1144,7 @@ function startShowdown(G, bf, att) {
   if (inv.length === 1) inv = [att, ...opponents(G, att)];
   G.sd = { bf, att, focus: att, passes: 0, combat, inv };
   log(G, `${combat ? 'Combat' : 'Showdown'} at ${CARDS[G.bfs[bf].c].name}.`);
+  for (const o of unitsAt(G, bf)) { if (C(o).fx.sdBegin) queueOps(G, C(o).fx.sdBegin, o, o.ctl); manualNote(G, o, 'sdBegin'); }
   if (combat) {
     for (const o of D) { if (C(o).fx.defend) queueOps(G, C(o).fx.defend, o, o.ctl); manualNote(G, o, 'defend'); }
     for (const o of unitsAt(G, bf, att)) { if (C(o).fx.attack) queueOps(G, C(o).fx.attack, o, o.ctl); manualNote(G, o, 'attack'); }
@@ -982,7 +1179,13 @@ function resolveTop(G) {
   log(G, `${C(o).name} resolves.`, it.ctl);
   const c = C(o);
   o.zone = 'resolving';
-  if (c.fx.play) queueOps(G, c.fx.play, o, it.ctl, it.here);
+  const A = c.fx.addl;
+  const times = it.repeat ? 2 : 1;
+  for (let k = 0; k < times; k++) {
+    const base = it.addl && A && A.playPaid ? A.playPaid : c.fx.play;
+    if (base) queueOps(G, base, o, it.ctl, it.here);
+    if (A) queueOps(G, it.addl ? A.paid : A.unpaid, o, it.ctl, it.here);
+  }
   manualNote(G, o, 'play');
   G.q.push({ op: '_toTrash', src: o.uid, ctl: it.ctl });
   G.prio = null; G.resolving = true;
@@ -1131,6 +1334,8 @@ function cands(G, op) {
     if (t.maxM !== undefined && might(G, o) > t.maxM) return false;
     if (t.minM !== undefined && might(G, o) < t.minM) return false;
     if (t.exhausted && !o.exh) return false;
+    if (t.buffed && !o.buff) return false;
+    if (isEnemy(G, o.ctl, op.ctl) && !t.all && C(o).fx.statics.some(s => s.k === 'untargetable')) return false;
     if (isEnemy(G, o.ctl, op.ctl) && kwOf(G, o, 'deflect') && !t.all) {
       if (!planPay(G, op.ctl, { e: 0, reqs: [{ doms: DOMAINS, n: kwOf(G, o, 'deflect') }] })) return false;
     }
@@ -1168,6 +1373,7 @@ function processQ(G) {
   if (!G.q.length && G.resolving) afterChain(G);
 }
 function opLabel(op) {
+  if (op.label) return op.label;
   const s = op.src ? '' : '';
   const v = { dmg: `deal ${op.n}`, kill: 'kill', might: `give ${op.n > 0 ? '+' : ''}${op.n} might`, buff: 'buff', stun: 'stun', ready: 'ready', exhaust: 'exhaust', bounce: 'return to hand', recall: 'recall', heal: 'heal', grant: `give ${op.k}` }[op.op] || op.op;
   return `Choose ${op.t.upTo ? 'up to ' + op.n : 'a'} target${(op.t.n || 1) > 1 ? 's' : ''}: ${v}` + s;
@@ -1193,6 +1399,28 @@ function runOp(G, op) {
     case 'ready': for (const o of T) { o.exh = false; log(G, `${nm(o)} readies.`, pi); } break;
     case 'exhaust': for (const o of T) { o.exh = true; log(G, `${nm(o)} is exhausted.`, pi); } break;
     case 'heal': for (const o of T) o.dmg = 0; break;
+    case 'mayPay': {
+      const plan = planPay(G, pi, abilCost({ cost: op.cost }));
+      if (!plan) { log(G, `${G.names[pi]} can't pay for ${sn}'s effect.`, pi); break; }
+      G.pend = { pi, kind: 'choice', label: `${sn}: pay ${costText(op.cost)}?`, options: [`Pay ${costText(op.cost)}`, 'Don\'t pay'], what: 'mayPay', op };
+      if (G.bots[pi]) { const P = G.pend; G.pend = null; resolveChoice(G, pi, P, botChoice(G, pi, P)); }
+      break;
+    }
+    case 'predict': {
+      if (!p.deck.length) break;
+      const top = G.O[p.deck[0]];
+      G.pend = { pi, kind: 'choice', label: 'Predict: keep the top card of your deck, or recycle it?', options: [`Keep ${C(top).name} on top`, `Recycle ${C(top).name}`], what: 'predict', op };
+      if (G.bots[pi]) { const P = G.pend; G.pend = null; resolveChoice(G, pi, P, botChoice(G, pi, P)); }
+      break;
+    }
+    case 'revealDraw': {
+      if (!p.deck.length) break;
+      const top = G.O[p.deck[0]], c = C(top);
+      log(G, `${G.names[pi]} reveals ${c.name} from the top of the deck.`, pi);
+      if (c.type === op.type) { p.deck.shift(); top.zone = 'hand'; p.hand.push(top.uid); log(G, `${G.names[pi]} draws it.`, pi); }
+      break;
+    }
+    case 'unbuff': for (const o of T) { o.buff = 0; log(G, `${G.names[pi]} spends ${nm(o)}'s buff.`, pi); } break;
     case 'bounce': for (const o of T) { log(G, `${nm(o)} returns to hand.`, pi); const own = o.own; const tok = o.tok; trashObj(G, o); if (!tok) { const pp = G.P[own]; pp.trash.splice(pp.trash.indexOf(o.uid), 1); o.zone = 'hand'; pp.hand.push(o.uid); } } break;
     case 'recall': for (const o of T) { o.zone = 'base'; o.bf = -1; log(G, `${nm(o)} is recalled.`, pi); } break;
     case 'channel': { const n = channel(G, pi, op.n, op.exh); log(G, `${G.names[pi]} channels ${n} rune${n === 1 ? '' : 's'}.`, pi); break; }
@@ -1218,6 +1446,25 @@ function runOp(G, op) {
     }
     case '_toTrash': { const o = G.O[op.src]; if (o && o.zone === 'resolving') { resetObj(o); o.zone = 'trash'; G.P[o.own].trash.push(o.uid); } break; }
   }
+}
+function costText(k) { return (k.e ? `{${k.e}}` : '') + Object.entries(k.p || {}).map(([d, n]) => `{${d}}`.repeat(n)).join('') + '{A}'.repeat(k.any || 0) || '{0}'; }
+function resolveChoice(G, pi, P, i) {
+  const p = G.P[pi], op = P.op;
+  if (P.what === 'mayPay') {
+    if (i !== 0) { log(G, `${G.names[pi]} doesn't pay.`, pi); return; }
+    const plan = planPay(G, pi, abilCost({ cost: op.cost })); if (!plan) return;
+    const paid = doPay(G, pi, plan); log(G, `${G.names[pi]} pays ${costText(op.cost)}${paid ? ' (' + paid + ')' : ''}.`, pi);
+    const sub = op.ops.map(x => Object.assign(JSON.parse(JSON.stringify(x)), { src: op.src, ctl: op.ctl, here: op.here }));
+    G.q.unshift(...sub);
+  } else if (P.what === 'predict') {
+    if (i === 1 && p.deck.length) { const u = p.deck.shift(); p.deck.push(u); log(G, `${G.names[pi]} predicts and recycles the top card.`, pi); }
+    else log(G, `${G.names[pi]} predicts and keeps the top card.`, pi);
+  }
+}
+function botChoice(G, pi, P) {
+  if (P.what === 'mayPay') return 0;
+  if (P.what === 'predict') { const top = G.P[pi].deck[0]; const c = top !== undefined && C(G.O[top]); return c && (c.e > countReady(G, pi) + 2) ? 1 : 0; }
+  return 0;
 }
 function cleanup(G) {
   for (let pass = 0; pass < 5; pass++) {
@@ -1294,9 +1541,15 @@ function settle(G) {
 }
 
 /* ------------------------------------------------------------ manual tools */
+function handToolsAllowed(G, pi, o) {
+  if (!o) return true;
+  const owner = inPlay(o) ? o.ctl : o.own;
+  return !isEnemy(G, pi, owner) || !!(G.handAllow && G.handAllow[pi]);
+}
 function manual(G, pi, a) {
   const o = a.uid && G.O[a.uid], p = G.P[pi];
   const who = G.names[pi];
+  if (o && !handToolsAllowed(G, pi, o)) return { err: 'Hand tools only work on your own cards, unless a card you’re resolving by hand lets you affect theirs.' };
   switch (a.op) {
     case 'dmg': if (!o) break; o.dmg = Math.max(0, o.dmg + (a.n || 1)); log(G, `✎ ${who}: ${nm(o)} damage ${o.dmg}.`, pi); break;
     case 'might': if (!o) break; o.tmp += (a.n || 1); log(G, `✎ ${who}: ${nm(o)} ${a.n > 0 ? '+' : ''}${a.n} might this turn.`, pi); break;
@@ -1314,7 +1567,23 @@ function manual(G, pi, a) {
     case 'channel': channel(G, pi, a.n || 1, false); log(G, `✎ ${who} channels ${a.n || 1}.`, pi); break;
     case 'xp': p.xp = Math.max(0, p.xp + (a.n || 1)); log(G, `✎ ${who} XP ${p.xp}.`, pi); break;
     case 'energy': p.pool.e = Math.max(0, p.pool.e + (a.n || 1)); log(G, `✎ ${who} pool energy ${p.pool.e}.`, pi); break;
-    case 'readyRunes': for (const r of p.runes) r.exh = false; log(G, `✎ ${who} readies all runes.`, pi); break;
+    case 'readyRunes': {
+      // a.n > 0 readies that many exhausted runes; 0 or missing readies all of them
+      let k = 0; for (const r of p.runes) if (r.exh && (!a.n || k < a.n)) { r.exh = false; k++; }
+      log(G, `✎ ${who} readies ${a.n ? k : 'all'} rune${k === 1 ? '' : 's'}.`, pi); break;
+    }
+    case 'recycleRune': {
+      // recycle one rune to the bottom of the rune deck (an exhausted one first), without pooling anything
+      let i = p.runes.findIndex(r => r.exh); if (i < 0) i = p.runes.length - 1;
+      if (i >= 0) { const r = p.runes.splice(i, 1)[0]; p.runeDeck.push(r.c); log(G, `✎ ${who} recycles a rune.`, pi); }
+      break;
+    }
+    case 'recycle': {
+      // put a card from hand or trash on the bottom of its owner's main deck
+      if (!o || !(o.zone === 'hand' || o.zone === 'trash') || o.tok) break;
+      const pp = G.P[o.own]; const arr = o.zone === 'hand' ? pp.hand : pp.trash; arr.splice(arr.indexOf(o.uid), 1);
+      resetObj(o); o.zone = 'deck'; pp.deck.push(o.uid); log(G, `✎ ${who}: ${o.own === pi ? nm(o) : 'a card'} recycled to the bottom of the deck.`, pi); break;
+    }
     case 'token': { const ti = findToken('Recruit'); const t = mkObj(G, ti, pi, 'base'); t.tok = true; t.mb = a.n || 1; t.exh = true; log(G, `✎ ${who} makes a ${t.mb}-might token.`, pi); break; }
     case 'skip': if (G.pend && G.pend.kind === 'target') { G.q.shift(); G.pend = null; log(G, `✎ ${who} skips an effect.`, pi); } break;
     default: return { err: 'Unknown tool.' };
@@ -1393,6 +1662,8 @@ function botAction(G, pi) {
     if (P.kind === 'mull') return { t: 'answer', uids: p.hand.filter(u => C(G.O[u]).e >= 5).slice(0, 2) };
     if (P.kind === 'discard') return { t: 'answer', uids: botDiscard(G, pi, P.n) };
     if (P.kind === 'target') return { t: 'answer', auto: true };
+    if (P.kind === 'bfpick') return { t: 'answer', choice: P.options[0] };
+    if (P.kind === 'choice') return { t: 'answer', choice: botChoice(G, pi, P) };
     if (P.kind === 'equip') return { t: 'answer', uids: [P.cands.slice().sort((a, b) => unitValue(G, G.O[b]) - unitValue(G, G.O[a]))[0]] };
   }
   const win = window_(G, pi);
@@ -1514,7 +1785,7 @@ function redact(G, seat, logN) {
 
 const API = { DOMAINS, WIN, loadDB, card, cards: () => CARDS.slice(0, HIDDEN < 0 ? CARDS.length : HIDDEN), hiddenIdx: () => HIDDEN, imgUrl, codes: () => CODES, dbVersion: () => DBV, findCard, normName,
   parseCard, parseOps, decodeDeckCode, encodeDeckCode, importDeck, exportDeckCode, exportDeckText, validateDeck, buildStarter, deckEntries };
-Object.assign(API, { newGame, act, actor, phaseWindow: window_, playOptions, abilityOptions, moveOptions, might, kwOf, botAction, botStep, settle, suggest, planPay, playCost, hasResponse, unitsAt, cands, labelTrig, redact });
+Object.assign(API, { newGame, act, actor, phaseWindow: window_, playOptions, abilityOptions, moveOptions, might, kwOf, botAction, botStep, settle, suggest, planPay, playCost, hasResponse, unitsAt, cands, labelTrig, redact, addlText, addlOk, handToolsAllowed });
 Object.assign(API, { opponents, allies, isEnemy, nextSeat, teamScore });
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RB = API;
 })(typeof window !== 'undefined' ? window : globalThis);
