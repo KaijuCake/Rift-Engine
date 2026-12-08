@@ -43,7 +43,7 @@ function mkObj(G, c, own, zone) {
   G.O[uid] = { uid, c, own, ctl: own, zone, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, tok: false, fd: false, att: null, moved: false, eq: 0 };
   return G.O[uid];
 }
-function resetObj(o) { Object.assign(o, { emp: false, eq: 0, eqB: undefined, by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined }); }
+function resetObj(o) { Object.assign(o, { emp: false, eq: 0, eqB: undefined, by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined, so: undefined }); }
 
 function newGame(decks, opts) {
   const n = decks.length;
@@ -526,6 +526,11 @@ function answer(G, pi, a) {
     const i = +a.choice; if (!(i >= 0 && i < P.options.length)) return { err: 'Choose an option.' };
     G.pend = null; resolveChoice(G, pi, P, i); return;
   }
+  if (P.kind === 'showoff') {
+    const u = a.auto ? botShowOff(G, pi, P) : (a.uids || [])[0];
+    if (u !== undefined && u !== null && !P.cands.includes(u)) return { err: 'Choose one of the highlighted cards, or don\'t show off.' };
+    G.pend = null; resolveShowOff(G, pi, P, u); return;
+  }
   if (P.kind === 'predict') {
     const ans = a.auto ? botPredict(G, pi, P) : { recycle: Array.isArray(a.recycle) ? a.recycle : [], order: Array.isArray(a.order) ? a.order : [] };
     G.pend = null; resolvePredict(G, pi, P, ans); return;
@@ -564,9 +569,11 @@ function play(G, pi, a) {
   const opt = opts.find(x => String(x.dest) === String(a.dest) && !!x.accel === !!a.accel && !!x.hide === !!a.hide && !!x.reveal === !!a.reveal && !!x.addl === !!a.addl && !!x.repeat === !!a.repeat);
   if (!opt) return { err: 'You can\'t play that right now.' };
   const p = G.P[pi], c = C(o), win = window_(G, pi);
-  let paid = '';
+  let paid = '', spent = 0;
+  o.so = undefined;
   if (!opt.reveal) {
-    const plan = planPay(G, pi, playCost(G, pi, o, opt.accel, opt.hide, opt.addl, opt.repeat));
+    const cost = playCost(G, pi, o, opt.accel, opt.hide, opt.addl, opt.repeat); spent = cost.e || 0;
+    const plan = planPay(G, pi, cost);
     paid = doPay(G, pi, plan);
     if (o.zone === 'hand') p.hand.splice(p.hand.indexOf(o.uid), 1);
     if (opt.addl) payAddl(G, pi, o);
@@ -596,27 +603,83 @@ function play(G, pi, a) {
     o.exh = !ready;
     log(G, `${G.names[pi]} plays ${c.name}${opt.accel ? ' (accelerated)' : ''} to ${o.zone === 'base' ? 'base' : CARDS[G.bfs[o.bf].c].name}${tail}.`, pi);
     if (c.fx.statics.some(s => s.k === 'anyDmgKills')) vfx(G, { k: 'elder', uid: o.uid, by: pi });
+    if (c.fx.showOff) queueOps(G, [{ op: 'showoff' }], o, pi);
     if (c.fx.play && (!c.fx.legion || legionOn)) queueOps(G, c.fx.play, o, pi);
     if (c.fx.addl) queueOps(G, opt.addl ? c.fx.addl.paid : c.fx.addl.unpaid, o, pi);
     // [Weaponmaster]: you may Equip one of your Equipment to me for {A} less, even if it's already attached
     if ((c.kwl || []).includes('Weaponmaster')) queueOps(G, [{ op: 'moveEq', from: 'any', to: 'self', may: true, wm: true }], o, pi);
     manualNote(G, o, 'play');
+    bfPlayed(G, pi, o);
     // a unit played into an ongoing showdown joins it; a unit played to a contested battlefield outside one starts one
     if (o.zone === 'bf' && !G.sd && G.phase === 'main' && enemyUnitsAt(G, o.bf, pi).length) startShowdown(G, o.bf, pi);
   } else if (c.type === 'G') {
     o.zone = opt.dest === 'base' ? 'base' : 'bf'; o.bf = opt.dest === 'base' ? -1 : +opt.dest; o.ctl = pi; o.exh = !!c.fx.entersExh;
     log(G, `${G.names[pi]} plays ${c.name}${c.fx.entersExh ? ' (it enters exhausted)' : ''}${tail}.`, pi);
+    if (c.fx.showOff) queueOps(G, [{ op: 'showoff' }], o, pi);
     if (c.fx.play) queueOps(G, c.fx.play, o, pi);
     if (c.fx.addl) queueOps(G, opt.addl ? c.fx.addl.paid : c.fx.addl.unpaid, o, pi);
     if (c.kw.quickdraw) beginEquip(G, pi, o);
     manualNote(G, o, 'play');
+    bfPlayed(G, pi, o);
   } else {
     o.zone = 'chain'; o.ctl = pi;
     G.chain.push({ uid: o.uid, ctl: pi, here: wasFd ? o.bf : -1, addl: !!opt.addl, repeat: !!opt.repeat });
     if (!G.chainStart && G.chainStart !== 0) G.chainStart = pi;
     log(G, `${G.names[pi]} casts ${c.name}${opt.repeat ? ' with Repeat' : ''}${tail}.`, pi);
+    // [Show Off] is chosen as the spell is played, before anyone can respond; what was shown is fixed from then on
+    if (c.fx.showOff) G.q.push({ op: 'showoff', src: o.uid, ctl: pi, here: -1 });
+    // Forgotten Library: "While you control this battlefield, when you play a spell, if you spent {4} or more, [Predict]."
+    G.bfs.forEach((b, i) => { const f = CARDS[b.c].fx.bfSpell; if (f && b.ctrl === pi && spent >= f.min) { log(G, `${CARDS[b.c].name}: ${G.names[pi]} spent ${spent}, so they predict.`, pi); queueOps(G, f.ops, null, pi, i); for (let k = G.q.length - f.ops.length; k < G.q.length; k++) G.q[k].via = CARDS[b.c].name; } });
     G.prio = { pi: nextSeat(G, pi), top: pi, passes: 0 };
   }
+}
+/* Rakelstake: "For each player, the first time they play a unit or gear here each turn, they [Predict]." */
+function bfPlayed(G, pi, o) {
+  if (o.zone !== 'bf' || !G.bfs[o.bf]) return;
+  const b = G.bfs[o.bf], f = CARDS[b.c].fx.bfPlayFirst; if (!f) return;
+  G.bfFirst = G.bfFirst || {}; const k = o.bf + ':' + pi;
+  if (G.bfFirst[k] === G.tn) return;
+  G.bfFirst[k] = G.tn;
+  queueOps(G, f, null, pi, o.bf); for (let k2 = G.q.length - f.length; k2 < G.q.length; k2++) G.q[k2].via = CARDS[b.c].name;
+}
+/* [Show Off]: the cards that can be shown off for src. A matching card in hand, or another friendly object on the board
+   (not face down, not in the champion zone). Picking one isn't choosing a target. */
+function soCands(G, pi, src) {
+  const so = C(src).fx.showOff; if (!so) return [];
+  const f = so.f || {}, p = G.P[pi];
+  const ok = o => { const c = C(o); if (!c) return false;
+    if (f.kinds && !f.kinds.includes(c.type)) return false;
+    if (f.tag && !(c.tags || []).includes(f.tag)) return false;
+    if (f.kw && !(c.kw && c.kw[f.kw])) return false;
+    if (f.minE !== undefined && !((c.e || 0) >= f.minE)) return false;
+    return true; };
+  const hand = p.hand.filter(u => u !== src.uid && ok(G.O[u]));
+  const board = all(G, o => (inPlay(o) || o.zone === 'legend') && !o.fd && !isEnemy(G, o.ctl, pi) && o.uid !== src.uid && ok(o)).map(o => o.uid);
+  return hand.concat(board);
+}
+function soMight(G, o) { const c = C(o); return o.zone !== 'hand' && isUnit(o) ? might(G, o) : (c.m || 0); }
+function resolveShowOff(G, pi, P, u) {
+  const src = G.O[P.src]; if (!src) return;
+  if (!u || !P.cands.includes(u)) { log(G, `${G.names[pi]} doesn't show off for ${C(src).name}.`, pi); return; }
+  const o = G.O[u], c = C(o), hand = o.zone === 'hand';
+  const so = { c: o.c, m: soMight(G, o), p: c.p || 0, e: c.e || 0, hand, uid: u };
+  src.so = so;
+  for (const q of G.q) if (q.src === src.uid && q.op === 'ifSo') q.so = so;
+  log(G, `${G.names[pi]} shows off ${c.name}${hand ? ' from hand' : ''} for ${C(src).name}.`, pi);
+  G.plays = G.plays || []; G.plays.push({ id: (G.playN = (G.playN || 0) + 1), c: o.c, pi, tn: G.tn, so: src.c, hand }); if (G.plays.length > 24) G.plays.shift();
+  vfx(G, { k: 'showoff', uid: u, c: o.c, by: pi, src: src.uid, hand });
+  if (C(src).fx.showOff.ready && inPlay(src) && isUnit(src) && src.exh) { src.exh = false; log(G, `${C(src).name} enters ready.`, pi); }
+}
+function botShowOff(G, pi, P) {
+  const src = G.O[P.src], txt = JSON.stringify(C(src).fx);
+  const val = u => { const o = G.O[u], c = C(o); let v = o.zone !== 'hand' ? 1 : 0;
+    if (/soM/.test(txt)) v += 10 * soMight(G, o); if (/soP/.test(txt)) v += 10 * (c.p || 0); return v; };
+  return P.cands.slice().sort((a, b) => val(b) - val(a))[0];
+}
+/* "When I become exhausted": every way a unit gets exhausted on the board goes through here */
+function exhaustObj(G, o) {
+  if (!o) return; const was = o.exh; o.exh = true;
+  if (!was && inPlay(o) && !o.fd && C(o).fx.exhausted) { queueOps(G, C(o).fx.exhausted, o, o.ctl); manualNote(G, o, 'exhausted'); }
 }
 function selfEntersReady(G, pi, o) {
   const c = C(o), p = G.P[pi];
@@ -633,7 +696,7 @@ function payAddl(G, pi, o) {
   else if (w.t) G.q.push({ op: w.k === 'unbuff' ? 'unbuff' : w.k, t: Object.assign({}, w.t), src: o.uid, ctl: pi, here: -1, cost: true, label: 'Additional cost: ' + addlText(C(o)) });
 }
 function manualNote(G, o, k) {
-  const c = C(o), m = c.fx.manual.filter(x => k === 'play' ? !/^(On conquer|On hold|Deathknell|On attack|On defend|Beginning|End of turn|When you conquer|When you hold|Conquer here|Hold here|On move|Ability|Showdown begins|While Empowered|When Empowered)/.test(x) : x.startsWith(labelTrig(k)));
+  const c = C(o), m = c.fx.manual.filter(x => k === 'play' ? !/^(On conquer|On hold|Deathknell|On attack|On defend|Beginning|End of turn|When you conquer|When you hold|Conquer here|Hold here|On move|Ability|Showdown begins|While Empowered|When Empowered|When exhausted)/.test(x) : x.startsWith(labelTrig(k)));
   if (m.length && (k !== 'play' || c.type !== 'L')) {
     log(G, `✋ Resolve by hand — ${c.name}: ${m.join(' ')}`, o.ctl); G.manualFlag = (G.manualFlag || 0) + 1;
     // a by-hand effect that reaches other players' cards lets its controller use hand tools on them until their next action
@@ -657,7 +720,7 @@ function useAbility(G, pi, uid, i) {
   }
   const a = C(o).fx.abilities[i], p = G.P[pi];
   const plan = planPay(G, pi, abilCost(a, G, pi)); const paid = doPay(G, pi, plan);
-  if (a.cost.tap) o.exh = true;
+  if (a.cost.tap) exhaustObj(G, o);
   if (a.cost.xp) p.xp -= a.cost.xp;
   if (a.cost.disemp) { o.emp = false; log(G, `${nm(o)} is disempowered.`, pi); }
   let discardAsk = null;
@@ -780,6 +843,7 @@ function move(G, pi, uids, dest) {
   if (!uids || !uids.length) return { err: 'Pick units to move.' };
   for (const u of uids) if (!moveOptions(G, pi, u).map(String).includes(String(dest))) return { err: `${nm(G.O[u])} can't move there.` };
   const os = uids.map(u => G.O[u]);
+  const fresh = os.filter(o => !o.exh);
   for (const o of os) {
     o.exh = true; o.moved = true;
     if (dest === 'base') { o.zone = 'base'; o.bf = -1; } else { o.zone = 'bf'; o.bf = +dest; }
@@ -787,6 +851,7 @@ function move(G, pi, uids, dest) {
   }
   log(G, `${G.names[pi]} moves ${os.map(nm).join(', ')} to ${dest === 'base' ? 'base' : CARDS[G.bfs[dest].c].name}.`, pi);
   for (const o of os) { if (C(o).fx.move) queueOps(G, C(o).fx.move, o, pi); manualNote(G, o, 'move'); }
+  for (const o of fresh) { o.exh = false; exhaustObj(G, o); }
   if (dest !== 'base') {
     const b = G.bfs[dest];
     // no showdown when moving to a battlefield held by yourself (or, defensively, by a teammate) with no enemies there
@@ -1118,7 +1183,7 @@ function opLabel(op) {
 }
 function runOp(G, op) {
   const pi = op.ctl, p = G.P[pi], src = op.src && G.O[op.src];
-  const sn = src ? nm(src) : 'Effect';
+  const sn = src ? nm(src) : op.via || 'Effect';
   const T = (op.tg || []).map(u => G.O[u]).filter(o => o && inPlay(o));
   switch (op.op) {
     case 'draw': draw(G, pi, op.n); break;
@@ -1135,7 +1200,7 @@ function runOp(G, op) {
     case 'buff': for (const o of T) { if (!o.buff) { o.buff = 1; log(G, `${nm(o)} is buffed.`, pi); } } break;
     case 'stun': for (const o of T) { o.stun = true; log(G, `${nm(o)} is stunned.`, pi); } break;
     case 'ready': for (const o of T) { o.exh = false; log(G, `${nm(o)} readies.`, pi); } break;
-    case 'exhaust': for (const o of T) { o.exh = true; log(G, `${nm(o)} is exhausted.`, pi); } break;
+    case 'exhaust': for (const o of T) { exhaustObj(G, o); log(G, `${nm(o)} is exhausted.`, pi); } break;
     case 'heal': for (const o of T) { o.dmg = 0; o.by = undefined; } break;
     case 'moveEq': {
       const opts = eqMoves(G, op);
@@ -1156,16 +1221,29 @@ function runOp(G, op) {
     }
     case 'predict': {
       if (!p.deck.length) break;
+      // Predict N: look at the top N, recycle any of them, put the rest back in any order (Predict = Predict 1)
       const n = Math.min(op.n || 1, p.deck.length);
-      if (n > 1) {
-        // Predict N: look at the top N, recycle any of them, put the rest back in any order
-        G.pend = { pi, kind: 'predict', n, cards: p.deck.slice(0, n), label: `Predict ${n}: recycle any, put the rest back in any order` };
-        if (G.bots[pi]) { const P = G.pend; G.pend = null; resolvePredict(G, pi, P, botPredict(G, pi, P)); }
-        break;
-      }
-      const top = G.O[p.deck[0]];
-      G.pend = { pi, kind: 'choice', label: 'Predict: keep the top card of your deck, or recycle it?', options: [`Keep ${C(top).name} on top`, `Recycle ${C(top).name}`], what: 'predict', op };
-      if (G.bots[pi]) { const P = G.pend; G.pend = null; resolveChoice(G, pi, P, botChoice(G, pi, P)); }
+      G.pend = { pi, kind: 'predict', n, cards: p.deck.slice(0, n), from: sn, label: n > 1 ? `${sn}: Predict ${n}, recycle any and put the rest back in any order` : `${sn}: Predict, keep the top card or recycle it` };
+      if (G.bots[pi]) { const P = G.pend; G.pend = null; resolvePredict(G, pi, P, botPredict(G, pi, P)); }
+      break;
+    }
+    case 'showoff': {
+      if (!src) break;
+      const cs = soCands(G, pi, src), what = C(src).fx.showOff.what;
+      if (!cs.length) { log(G, `${G.names[pi]} has nothing to show off for ${sn}.`, pi); break; }
+      G.pend = { pi, kind: 'showoff', cands: cs, src: src.uid, what, label: `${sn}: show off ${what}?` };
+      if (G.bots[pi]) { const P = G.pend; G.pend = null; resolveShowOff(G, pi, P, botShowOff(G, pi, P)); }
+      break;
+    }
+    case 'ifSo': {
+      // "If you showed off, X": X runs only if a card was shown off as this was played, with its Might / Power cost as recorded then
+      const so = op.so || (src && src.so);
+      const list = so ? op.ops : (op.otherwise || []);
+      const sub = list.map(x => { const y = Object.assign(JSON.parse(JSON.stringify(x)), { src: op.src, ctl: op.ctl, here: op.here });
+        if (y.n === 'soP') y.n = so.p; if (y.n === 'soM') y.n = so.m; return y; })
+        .filter(y => !((y.op === 'predict' || y.op === 'dmg') && !(y.n > 0)));
+      if (so && list.length && !sub.length) log(G, `${sn}: the card shown off makes that 0, so nothing happens.`, pi);
+      G.q.unshift(...sub);
       break;
     }
     case 'revealDraw': {
@@ -1216,7 +1294,8 @@ function runOp(G, op) {
       // counter the topmost spell (abilities on the chain aren't spells)
       let k = G.chain.length - 1; while (k >= 0 && G.chain[k].abil !== undefined) k--;
       const it = k >= 0 ? G.chain.splice(k, 1)[0] : null;
-      if (it) { const o = G.O[it.uid]; log(G, `${C(o).name} is countered.`, pi); resetObj(o); o.zone = 'trash'; G.P[o.own].trash.push(o.uid); }
+      if (it && op.toHand) { const o = G.O[it.uid]; log(G, `${C(o).name} is countered and returns to its owner's hand.`, pi); resetObj(o); o.zone = 'hand'; G.P[o.own].hand.push(o.uid); }
+      else if (it) { const o = G.O[it.uid]; log(G, `${C(o).name} is countered.`, pi); resetObj(o); o.zone = 'trash'; G.P[o.own].trash.push(o.uid); }
       break;
     }
     case '_toTrash': { const o = G.O[op.src]; if (o && o.zone === 'resolving') { resetObj(o); o.zone = 'trash'; G.P[o.own].trash.push(o.uid); } break; }

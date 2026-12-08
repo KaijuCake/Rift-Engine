@@ -89,7 +89,7 @@ const tokens = (G, pi) => Object.values(G.O).filter(o => o.tok && o.ctl === pi &
   check(!!mv, 'Diana can move to the occupied battlefield');
   if (mv) RB.act(G, 0, mv);
   let saw = false;
-  for (let i = 0; i < 6 && G.pend; i++) { if (G.pend.kind === 'choice') { saw = true; RB.act(G, G.pend.pi, { t: 'answer', choice: 0 }); } else break; }
+  for (let i = 0; i < 6 && G.pend; i++) { if (G.pend.kind === 'choice') { saw = true; RB.act(G, G.pend.pi, { t: 'answer', choice: 0 }); } else if (G.pend.kind === 'predict') RB.act(G, G.pend.pi, { t: 'answer', recycle: [], order: [] }); else break; }
   check(saw, 'Diana showdown trigger asks to pay and predict');
   check(G.log.some(l => /reveals/.test(l.t)), 'Diana reveals the top card');
   } }
@@ -350,6 +350,144 @@ module.exports = { setup, give, runes, byName, check, opts };
   check(G.pend && G.pend.kind === 'target' && G.pend.upTo && G.pend.cands.includes(foe.uid), 'Faefolk: moving it offers to pull an enemy unit (optional)');
   RB.act(G, 0, { t: 'answer', uids: [foe.uid] });
   check(foe.zone === 'bf' && foe.bf === 0, 'Faefolk: the enemy unit is pulled to its battlefield');
+}
+
+/* ---------------------------------------------------------------- Show Off */
+function cast(G, pi, o) { const os = opts(G, pi, o); if (!os.length) return false; RB.act(G, pi, Object.assign({ t: 'play', uid: o.uid }, os.find(x => !x.accel && !x.hide) || os[0])); return true; }
+function payFor(G, pi, o, extra) { const c = RB.card(o.c); runes(G, pi, Array(c.e + (c.p || 0) + (extra || 0)).fill(c.dom[0] || 'Fury')); }
+function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.act(G, G.prio.pi, { t: 'pass' }); }
+/* Incorrigible Construct: show off a Mech from hand, enter ready; decline and it enters exhausted */
+{
+  const G = setup(); const ic = give(G, 0, 'Incorrigible Construct'); const mech = give(G, 0, 'Clocktower Guardian'); payFor(G, 0, ic);
+  check(cast(G, 0, ic), 'Incorrigible Construct is playable');
+  check(G.pend && G.pend.kind === 'showoff' && G.pend.cands.includes(mech.uid) && !G.pend.cands.includes(ic.uid), 'Construct asks to show off a Mech (not itself)');
+  const red = RB.redact(G, 1); check(red.pend && red.pend.kind === 'showoff' && !red.pend.cands.length, 'other players see the show-off choice without the cards in hand');
+  RB.act(G, 0, { t: 'answer', uids: [mech.uid] });
+  check(!G.pend && ic.exh === false, 'showing off a Mech: Construct enters ready');
+  check(mech.zone === 'hand' && G.plays[G.plays.length - 1].c === mech.c && G.plays[G.plays.length - 1].hand, 'the Mech stays in hand and is shown to the table');
+  check(G.log.some(l => /shows off Clocktower Guardian from hand/.test(l.t)), 'show off is logged');
+}
+{
+  const G = setup(); const ic = give(G, 0, 'Incorrigible Construct'); give(G, 0, 'Clocktower Guardian'); payFor(G, 0, ic);
+  cast(G, 0, ic); RB.act(G, 0, { t: 'answer', uids: [] });
+  check(!G.pend && ic.exh === true, "not showing off: Construct enters exhausted");
+  const ic2 = give(G, 0, 'Incorrigible Construct'); G.P[0].hand = G.P[0].hand.filter(u => RB.card(G.O[u].c).name !== 'Clocktower Guardian'); payFor(G, 0, ic2);
+  cast(G, 0, ic2); check(!G.pend || G.pend.kind !== 'showoff', 'no Mech anywhere: no show-off question');
+}
+/* a friendly Mech on the board can be picked instead */
+{
+  const G = setup(); const ic = give(G, 0, 'Incorrigible Construct'); const m = give(G, 0, 'Clocktower Guardian', 'base'); payFor(G, 0, ic);
+  const em = give(G, 1, 'Clocktower Guardian', 'base');
+  cast(G, 0, ic); check(G.pend && G.pend.cands.includes(m.uid) && !G.pend.cands.includes(em.uid), 'a friendly Mech on the board counts, an enemy one does not');
+  RB.act(G, 0, { t: 'answer', uids: [m.uid] }); check(ic.exh === false, 'picking a board Mech readies Construct');
+}
+/* Primordial Roar: damage equals the shown unit's Might, fixed when shown */
+{
+  const G = setup(); const pr = give(G, 0, 'Primordial Roar'); const big = give(G, 0, 'Playful Phantom', 'base'); const foe = give(G, 1, 'Playful Phantom', 'base'); payFor(G, 0, pr);
+  big.tmp = 2; // 7 might when shown
+  cast(G, 0, pr);
+  check(G.pend && G.pend.kind === 'showoff', 'Primordial Roar asks to show off a unit as it is cast');
+  RB.act(G, 0, { t: 'answer', uids: [big.uid] }); big.tmp = 0;
+  settleChain(G);
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [foe.uid] });
+  check(foe.zone === 'trash' || foe.dmg === 7, 'Primordial Roar deals the recorded 7 (got ' + foe.dmg + ', ' + foe.zone + ')');
+}
+{
+  const G = setup(); const pr = give(G, 0, 'Primordial Roar'); give(G, 0, 'Playful Phantom', 'base'); const foe = give(G, 1, 'Playful Phantom', 'base'); payFor(G, 0, pr);
+  cast(G, 0, pr); RB.act(G, 0, { t: 'answer', uids: [] }); settleChain(G);
+  check(!G.pend && foe.dmg === 0, 'Primordial Roar without show off does nothing');
+}
+/* The Empyrean: Predict equal to the shown card's Power cost, then draw 2 */
+{
+  const G = setup(); const em = give(G, 0, 'The Empyrean'); const two = give(G, 0, 'Tryndamere, Barbarian'); payFor(G, 0, em);
+  cast(G, 0, em); RB.act(G, 0, { t: 'answer', uids: [two.uid] });
+  check(G.pend && G.pend.kind === 'predict' && G.pend.n === 2, 'The Empyrean: Predict 2 after showing off a 2-power card (got ' + (G.pend && G.pend.n) + ')');
+  const h0 = G.P[0].hand.length; RB.act(G, 0, { t: 'answer', recycle: [], order: [] });
+  check(G.P[0].hand.length === h0 + 2, 'The Empyrean then draws 2');
+}
+{
+  const G = setup(); const em = give(G, 0, 'The Empyrean'); const zero = give(G, 0, 'Playful Phantom'); payFor(G, 0, em);
+  cast(G, 0, em); const h0 = G.P[0].hand.length; RB.act(G, 0, { t: 'answer', uids: [zero.uid] });
+  check(!G.pend && G.P[0].hand.length === h0 + 2, 'The Empyrean with a 0-power card: no Predict, still draws 2');
+}
+/* Rousing Display: 4 tokens if you showed off a 7+ cost card, else 2 */
+{
+  const G = setup(); const rd = give(G, 0, 'Rousing Display'); const seven = give(G, 0, 'Clocktower Guardian'); payFor(G, 0, rd);
+  cast(G, 0, rd); RB.act(G, 0, { t: 'answer', uids: [seven.uid] }); settleChain(G);
+  check(tokens(G, 0) === 4, 'Rousing Display with show off makes 4 tokens (got ' + tokens(G, 0) + ')');
+  const rd2 = give(G, 0, 'Rousing Display'); payFor(G, 0, rd2);
+  cast(G, 0, rd2); RB.act(G, 0, { t: 'answer', uids: [] }); settleChain(G);
+  check(tokens(G, 0) === 6, 'Rousing Display without show off makes 2 more');
+}
+/* Gutter Guardian: show off a card with Hidden, add {A} */
+{
+  const G = setup(); const gg = give(G, 0, 'Gutter Guardian'); const hid = give(G, 0, 'Noxus Saboteur'); give(G, 0, 'Playful Phantom'); payFor(G, 0, gg);
+  cast(G, 0, gg);
+  check(G.pend && G.pend.kind === 'showoff' && G.pend.cands.length === 1 && G.pend.cands[0] === hid.uid, 'Gutter Guardian offers only cards with Hidden');
+  const any0 = JSON.stringify(G.P[0].pool); RB.act(G, 0, { t: 'answer', uids: [hid.uid] });
+  check(JSON.stringify(G.P[0].pool) !== any0, 'Gutter Guardian adds a rune of any domain to the pool');
+}
+/* Battle Preparations: show off a gear, ready up to 2 runes */
+{
+  const G = setup(); const bp = give(G, 0, 'Battle Preparations'); const gear = give(G, 0, 'Iron Ballista', 'base'); const u = give(G, 0, 'Playful Phantom', 'base'); payFor(G, 0, bp, 2);
+  G.P[0].runes.slice(0, 2).forEach(r => r.exh = true);
+  cast(G, 0, bp); check(G.pend && G.pend.kind === 'showoff' && G.pend.cands.includes(gear.uid) && !G.pend.cands.includes(u.uid), 'Battle Preparations offers gear only');
+  RB.act(G, 0, { t: 'answer', uids: [gear.uid] }); settleChain(G);
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [u.uid] });
+  check(G.log.some(l => /readies 2 runes/.test(l.t)), 'Battle Preparations readies 2 runes after showing off');
+}
+/* a bot shows off on its own */
+{
+  const G = setup(); G.bots[0] = true; const ic = give(G, 0, 'Incorrigible Construct'); give(G, 0, 'Clocktower Guardian'); payFor(G, 0, ic);
+  cast(G, 0, ic); check(!G.pend && ic.exh === false, 'a bot shows off a Mech by itself');
+}
+/* ---------------------------------------------------------------- Predict */
+{
+  const G = setup(); const e = give(G, 0, 'Eclipse'); const t = give(G, 1, 'Playful Phantom', 'base'); payFor(G, 0, e);
+  cast(G, 0, e); settleChain(G); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [t.uid] });
+  check(G.pend && G.pend.kind === 'predict' && G.pend.n === 1 && G.pend.cards.length === 1 && G.pend.cards[0] === G.P[0].deck[0], 'Predict shows the top card in the predict screen');
+  const red0 = RB.redact(G, 0), red1 = RB.redact(G, 1), top = G.pend.cards[0];
+  check(red0.O[top].c === G.O[top].c && red1.O[top].c !== G.O[top].c, 'only the predicting player sees the card');
+  RB.act(G, 0, { t: 'answer', recycle: [top], order: [] });
+  check(G.P[0].deck[G.P[0].deck.length - 1] === top, 'recycling sends it to the bottom');
+}
+{
+  const G = setup(); const o = give(G, 0, 'Strigian Oracle', 'base');
+  RB.act(G, 0, { t: 'move', uids: [o.uid], dest: 0 });
+  check(G.pend && G.pend.kind === 'predict' && G.pend.n === 1, 'Strigian Oracle predicts when it becomes exhausted by moving');
+}
+{
+  const G = setup(); const cg = give(G, 0, 'Clocktower Guardian'); payFor(G, 0, cg); cast(G, 0, cg);
+  check(G.pend && G.pend.kind === 'predict' && G.pend.n === 3, 'Clocktower Guardian predicts 3 when played');
+}
+{
+  const G = setup(); G.bfs[0].c = byName('Rakelstake').i; G.bfs[0].ctrl = 0;
+  const a = give(G, 0, 'Playful Phantom'); runes(G, 0, Array(12).fill('Fury'));
+  const oa = opts(G, 0, a).find(x => String(x.dest) === '0');
+  if (!oa) check(false, 'can play a unit to Rakelstake'); else {
+    RB.act(G, 0, Object.assign({ t: 'play', uid: a.uid }, oa));
+    check(G.pend && G.pend.kind === 'predict', 'Rakelstake: the first unit played there each turn predicts');
+    RB.act(G, 0, { t: 'answer', recycle: [], order: [] });
+    const b = give(G, 0, 'Playful Phantom'); const ob = opts(G, 0, b).find(x => String(x.dest) === '0');
+    if (ob) { RB.act(G, 0, Object.assign({ t: 'play', uid: b.uid }, ob)); check(!G.pend || G.pend.kind !== 'predict', 'Rakelstake: the second one that turn does not'); }
+  }
+}
+{
+  const G = setup(); G.bfs[0].c = byName('Forgotten Library').i; G.bfs[0].ctrl = 0;
+  const pd = give(G, 0, 'Progress Day'); payFor(G, 0, pd); cast(G, 0, pd);
+  check(G.pend && G.pend.kind === 'predict', 'Forgotten Library: a spell that cost 4+ predicts');
+  RB.act(G, 0, { t: 'answer', recycle: [], order: [] });
+  const cs = give(G, 0, 'Consult the Heavens'); payFor(G, 0, cs); cast(G, 0, cs);
+  check(!G.pend || G.pend.kind !== 'predict', 'Forgotten Library: a cheap spell does not');
+}
+{
+  const G = setup(); const pd = give(G, 0, 'Progress Day'); payFor(G, 0, pd); cast(G, 0, pd);
+  const ab = give(G, 1, 'Abandon'); payFor(G, 1, ab); cast(G, 1, ab); settleChain(G);
+  check(pd.zone === 'hand' && G.P[0].hand.includes(pd.uid), 'Abandon returns the countered spell to its owner\'s hand');
+}
+{
+  const G = setup(); const d = byName('Diana, Lunari'); const op = d.fx.sdBegin[0];
+  check(op.op === 'mayPay' && op.ops.some(x => x.op === 'revealDraw') && d.fx.sdBegin.length === 1, 'Diana: the reveal and draw happen only if you pay');
 }
 
 if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }

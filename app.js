@@ -721,7 +721,7 @@ function doUndo(pi) {
 /* ------------------------------------------------------------ cancel: back out of a choice your own action started (choosing a
    unit to equip, targets, a discard to pay with, moving equipment) with nothing paid. It rewinds to just before that action,
    skipping over only other players' passes, and never when cards were drawn or looked at since, so it can't dig for cards. */
-const CANCEL_KINDS = ['target', 'equip', 'moveEq', 'discard', 'choice', 'dest'];
+const CANCEL_KINDS = ['target', 'equip', 'moveEq', 'discard', 'choice', 'dest', 'showoff'];
 function cancelIdx(pi) {
   const G = S.G; if (!G || G.win !== null || G.uv) return -1;
   const P = G.pend; if (!P || P.pi !== pi || !CANCEL_KINDS.includes(P.kind) || (P.kind === 'choice' && P.what === 'predict')) return -1;
@@ -1120,7 +1120,9 @@ function showPlay(p, n) {
   document.querySelectorAll('.playrev').forEach(x => x.remove());
   const el = document.createElement('div'); el.className = 'playrev'; el.setAttribute('role', 'status');
   el.style.setProperty('--sc', seatColor(G, p.pi, humanSeat()));
-  el.innerHTML = `<div class="prh">${esc(G.names[p.pi])} ${G.names[p.pi] === 'You' ? 'play' : 'plays'}${n > 1 ? ` <small>+${n - 1} more in Plays</small>` : ''}</div>${bigCardHtml(c)}`;
+  const you = G.names[p.pi] === 'You', so = p.so !== undefined && card(p.so);
+  const verb = so ? `${you ? 'show' : 'shows'} off${p.hand ? ' from hand' : ''} <small>for ${esc(so.name)}</small>` : you ? 'play' : 'plays';
+  el.innerHTML = `<div class="prh">${esc(G.names[p.pi])} ${verb}${n > 1 ? ` <small>+${n - 1} more in Plays</small>` : ''}</div>${bigCardHtml(c)}`;
   el.addEventListener('click', () => { el.remove(); openPlays(); });
   document.body.appendChild(el);
   const ms = RM() ? 2600 : 2400;
@@ -1194,6 +1196,7 @@ function playVfx(list, before) {
   for (const e of list) if (e.k === 'elder') { try { elderIntro(e, before); } catch (er) { console.warn(er); } }
   const busy = S.elderHide ? S.elderHide.until - Date.now() : 0; let k = 0;
   for (const e of list) if (e.k === 'burn') { try { burnFx(e, before, busy + 200 + k++ * 170); } catch (er) { console.warn(er); } }
+  for (const e of list) if (e.k === 'showoff' && !e.hand && S.anim !== false && !RM()) { const el = document.querySelector(`#board [data-u="${e.uid}"]`) || document.querySelector(`[data-u="${e.uid}"]`); if (el) el.animate([{ boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }, { boxShadow: '0 0 0 4px rgba(255,215,110,.95), 0 0 30px rgba(255,215,110,.8)', transform: 'scale(1.08)', offset: .35 }, { boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }], { duration: 1100, easing: 'ease-out' }); }
 }
 function runAnim(before, skip) {
   const G = S.G, me = S.me;
@@ -1900,6 +1903,7 @@ function barHtml() {
     btns.push(['dmgok', 'Confirm', 'pri', !picked.length], ['dmgauto', 'Auto-assign'], ['dmgreset', 'Reset', '', !picked.length]);
   }
   else if (P && P.kind === 'predict') { msg = esc(P.label); }
+  else if (P && P.kind === 'showoff') { msg = esc(P.label); btns.push(['soNone', "Don't show off"], ['soAuto', 'Choose for me']); }
   else if (P && P.kind === 'dest') { msg = `${esc(P.label)} <small>Tap a place below or a glowing battlefield</small>`; for (const d of P.dests) btns.push(['destc', esc(destLabel(G, d, P.uid)), '', false, d]); btns.push(['destauto', 'Choose for me']); }
   else if (P && P.kind === 'equip') { msg = esc(P.label); btns.push(['confirm', 'Attach', 'pri']); }
   else if (P && P.kind === 'choice') { msg = esc(P.label); (P.options || []).forEach((o, i) => btns.push(['choice', esc(o), i ? '' : 'pri', false, i])); }
@@ -1974,9 +1978,25 @@ function predictOverlay() {
   const G = S.G, P = G.pend; predInit(P);
   const tile = (u, k, kept) => { const o = G.O[u], c = card(o.c), n = S.pred.keep.length;
     return `<div class="ptile ${kept ? '' : 'rec'}">${cardHtml(o, 'big').replace('data-u=', 'data-pu=')}<div class="row" style="justify-content:center;gap:4px;margin-top:6px">${kept ? `<button class="btn sm" data-act="predmv" data-u="${u}" data-d="-1" ${k ? '' : 'disabled'} aria-label="Move ${esc(c.name)} up">◀</button>` : ''}<button class="btn sm ${kept ? '' : 'pri'}" data-act="predtg" data-u="${u}">${kept ? 'Recycle' : 'Keep'}</button>${kept ? `<button class="btn sm" data-act="predmv" data-u="${u}" data-d="1" ${k < n - 1 ? '' : 'disabled'} aria-label="Move ${esc(c.name)} down">▶</button>` : ''}</div>${kept ? `<small class="muted">${k === 0 ? 'Top of deck' : 'Card ' + (k + 1)}</small>` : '<small class="muted">To the bottom</small>'}</div>`; };
-  return `<div class="cover pred"><div style="max-width:1000px"><h2 class="cn">Predict ${P.n}</h2><p class="muted" style="margin:0 0 10px">Recycle any of these cards to the bottom of your deck. Put the rest back in the order shown, left is the top.</p>
+  const from = P.from && P.from !== 'Effect' ? ` <small class="muted">· ${esc(P.from)}</small>` : '';
+  const how = P.n > 1 ? 'Recycle any of these cards to the bottom of your deck. Put the rest back in the order shown, left is the top.' : 'This is the top card of your deck. Keep it on top, or recycle it to the bottom.';
+  return `<div class="cover pred"><div style="max-width:1000px"><h2 class="cn">Predict${P.n > 1 ? ' ' + P.n : ''}${from}</h2><p class="muted" style="margin:0 0 10px">${how}</p>
     <div class="ptiles" style="--cw:clamp(84px,17vw,140px);--ch:calc(var(--cw) * 1.396)">${S.pred.keep.map((u, k) => tile(u, k, true)).join('')}${S.pred.rec.map((u, k) => tile(u, k, false)).join('')}</div>
     <div class="row" style="justify-content:center;margin-top:12px"><button class="btn pri" data-act="predok">Done${S.pred.rec.length ? ` · recycle ${S.pred.rec.length}` : ''}</button><button class="btn" data-act="predauto">Choose for me</button></div></div></div>`;
+}
+/* [Show Off]: as a card is played, its player may reveal a matching card from hand or pick another friendly one on the board */
+function showOffOverlay() {
+  const G = S.G, P = G.pend, src = G.O[P.src], sc = src && card(src.c);
+  const tile = u => { const o = G.O[u], c = card(o.c), mt = o.zone !== 'hand' && c.type === 'U' ? RB.might(G, o) : c.m;
+    const facts = [c.type === 'U' && mt !== null && mt !== undefined ? `might ${mt}` : '', c.p ? `power cost ${c.p}` : '', c.e ? `energy ${c.e}` : ''].filter(Boolean).join(' · ');
+    return `<div class="ptile">${cardHtml(o, 'big').replace('data-u=', 'data-pu=')}<button class="btn sm pri" data-act="soPick" data-u="${u}" style="margin-top:6px">Show off</button><small class="muted">${esc(facts)}</small></div>`; };
+  const hand = P.cands.filter(u => G.O[u] && G.O[u].zone === 'hand'), board = P.cands.filter(u => G.O[u] && G.O[u].zone !== 'hand');
+  const sect = (t, list) => list.length ? `<h3 class="cn" style="font-size:15px;margin:12px 0 6px">${t}</h3><div class="ptiles" style="--cw:clamp(84px,16vw,132px);--ch:calc(var(--cw) * 1.396)">${list.map(tile).join('')}</div>` : '';
+  return `<div class="cover pred so"><div style="max-width:1000px"><h2 class="cn">Show off ${esc(P.what || 'a card')}</h2>
+    <p class="muted" style="margin:0 0 4px">As you play <b>${esc(sc ? sc.name : 'this')}</b>, you may reveal ${esc(P.what || 'a card')} from your hand or pick one of yours on the board. Everyone sees what you show. A card from hand stays in your hand.</p>
+    ${sc ? `<p class="tl" style="margin:0 0 6px">${esc(sc.name)}: ${esc((sc.text || '').replace(/\([^()]*\)/g, '').replace(/\s+/g, ' ').trim())}</p>` : ''}
+    ${sect('From your hand', hand)}${sect('On the board', board)}
+    <div class="row" style="justify-content:center;margin-top:14px"><button class="btn" data-act="soNone">Don't show off</button><button class="btn" data-act="soAuto">Choose for me</button></div></div></div>`;
 }
 function mullOrder(G, me) {
   const n = G.n || G.P.length, pos = (me - G.first + n) % n;
@@ -1987,6 +2007,7 @@ function mullOrder(G, me) {
 function overlayHtml() {
   const G = S.G, me = humanSeat(), P = G.pend;
   if (P && P.kind === 'predict' && P.pi === me && myTurnUI(G, me) && P.cards && !S.cover) return predictOverlay();
+  if (P && P.kind === 'showoff' && P.pi === me && myTurnUI(G, me) && !S.cover) return showOffOverlay();
   if (G.phase === 'bfpick' && P && P.kind === 'bfpick' && !S.cover) return bfPickOverlay();
   if (G.roll && G.phase === 'roll' && !S.cover) return rollOverlay();
   if (S.cover) return `<div class="cover"><div><h2 class="cn">${esc(poss(G.names[me]))} turn to act</h2><p class="muted">Pass the device, then reveal.</p><button class="btn pri" data-act="uncover">Reveal my hand</button></div></div>`;
@@ -2065,6 +2086,7 @@ function openCard(uid) {
     const gear = Object.values(G.O).filter(g => g.att === uid);
     if (gear.length) h += `<p class="tl">Equipped: ${gear.map(g => `<button class="linkb" data-act="gearcard" data-u="${g.uid}" data-of="${uid}">${esc(card(g.c).name)} (${(g.eqB || 0) >= 0 ? '+' : ''}${g.eqB || 0} might)</button>`).join(', ')}</p>`;
   } else if (!hidden && o.emp) h += '<p class="tl">Now: Empowered</p>';
+  if (!hidden && o.so && card(o.so.c)) h += `<p class="tl">Showed off: ${esc(card(o.so.c).name)}${o.so.hand ? ' from hand' : ''} (might ${o.so.m}, power cost ${o.so.p})</p>`;
   if (!hidden && o.att && G.O[o.att]) h += `<p class="tl">Attached to <button class="linkb" data-act="gearcard" data-u="${o.att}">${esc(card(G.O[o.att].c).name)}</button>, giving ${(o.eqB || 0) >= 0 ? '+' : ''}${o.eqB || 0} might</p>`;
   const opts = []; S.sheetOpts = [];
   const canAct = !(S.net && S.net.role === 'spec');
@@ -2142,8 +2164,8 @@ function openTrash(pi) {
 /* every card played face up, newest first; tap one to read it */
 function openPlays() {
   const G = S.G, me = humanSeat(), list = (G.plays || []).slice().reverse();
-  const rows = list.map(p => { const c = card(p.c); return `<button class="prow" data-act="pcard" data-ci="${p.c}" style="--sc:${seatColor(G, p.pi, me)}"><span class="pth" style="${domStyle(c)}">${S.art && c.img ? img(c, 120) : ''}</span><span><b>${esc(c.name)}</b><small>${esc(G.names[p.pi])} · turn ${p.tn}</small></span></button>`; }).join('');
-  openSheet(`<h2 class="cn">Recent plays</h2><p class="muted" style="margin:0 0 8px">Cards played face up this game, newest first. Tap one to read it.</p><div class="plist">${rows || '<p class="muted">Nothing played yet.</p>'}</div>
+  const rows = list.map(p => { const c = card(p.c); return `<button class="prow" data-act="pcard" data-ci="${p.c}" style="--sc:${seatColor(G, p.pi, me)}"><span class="pth" style="${domStyle(c)}">${S.art && c.img ? img(c, 120) : ''}</span><span><b>${esc(c.name)}</b><small>${esc(G.names[p.pi])}${p.so !== undefined && card(p.so) ? ` showed it off${p.hand ? ' from hand' : ''} for ${esc(card(p.so).name)}` : ''} · turn ${p.tn}</small></span></button>`; }).join('');
+  openSheet(`<h2 class="cn">Recent plays</h2><p class="muted" style="margin:0 0 8px">Cards played face up and cards shown off this game, newest first. Tap one to read it.</p><div class="plist">${rows || '<p class="muted">Nothing played yet.</p>'}</div>
     <div class="row" style="margin-top:14px"><button class="btn" data-act="trash">Trash</button><button class="btn" data-act="close">Close</button></div>`);
   S.sheetKind = 'plays';
 }
@@ -2389,6 +2411,9 @@ document.addEventListener('click', async e => {
     case 'predtg': { const P = G.pend; if (!P || P.kind !== 'predict') return; predInit(P); const u = t.dataset.u; if (S.pred.rec.includes(u)) { S.pred.rec = S.pred.rec.filter(x => x !== u); S.pred.keep.push(u); } else { S.pred.keep = S.pred.keep.filter(x => x !== u); S.pred.rec.push(u); } renderGame(); return; }
     case 'predok': { const P = G.pend; if (!P || P.kind !== 'predict') return; predInit(P); doAct({ t: 'answer', recycle: S.pred.rec.slice(), order: S.pred.keep.slice() }); S.pred = null; return; }
     case 'predauto': doAct({ t: 'answer', auto: true }); S.pred = null; return;
+    case 'soPick': { const P = G.pend; if (!P || P.kind !== 'showoff') return; doAct({ t: 'answer', uids: [t.dataset.u] }); return; }
+    case 'soNone': { const P = G.pend; if (!P || P.kind !== 'showoff') return; doAct({ t: 'answer', uids: [] }); return; }
+    case 'soAuto': { const P = G.pend; if (!P || P.kind !== 'showoff') return; doAct({ t: 'answer', auto: true }); return; }
     case 'auto': {
       if (isGuest()) { const on = !G.bots[me]; S.net.ep.send({ t: 'pref', autopilot: on }, S.net.hostPeer); toast(on ? 'Autopilot on' : 'Autopilot off'); return; }
       G.bots[me] = !G.bots[me]; if (!G.bots[me]) S.coverFor = me; toast(G.bots[me] ? 'Autopilot on — the bot plays for you' : 'Autopilot off'); afterChange(); return;
