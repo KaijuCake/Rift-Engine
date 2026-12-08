@@ -126,7 +126,9 @@ function parseClause(c) {
   if ((m = c.match(/^(?:recall|move) (.+?)(?: to (?:its|their) base)?$/)) && /^recall|to (?:its|their) base$/.test(c)) { const t = T(m[1]); return t ? [{ op: 'recall', t }] : null; }
   if ((m = c.match(/^heal (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'heal', t }] : null; }
   if ((m = c.match(/^channel (\d+|a|one|two) runes?( exhausted)?$/))) return [{ op: 'channel', n: NUMW[m[1]] || +m[1], exh: !!m[2] }];
-  if ((m = c.match(/^play (a|an|one|two|three|four|\d+) (ready )?(\d+) \{M\} ([A-Za-z' ]+?) unit tokens?(?: with \[(\w+)\])?(?: (to your base|at your base|into your base|in your base|here|there|to (?:a|this|that) battlefield(?: you control)?))?$/)))
+  if ((m = c.match(/^play (a|an|one|two|three|four|\d+) (ready )?(gold) gear tokens?( exhausted)?(?: (?:to|in|into) your base)?$/i)))
+    return [{ op: 'gearToken', n: NUMW[m[1].toLowerCase()] || +m[1], name: 'Gold', ready: !!m[2] && !m[4] }];
+  if ((m = c.match(/^play (a|an|one|two|three|four|\d+) (ready )?\{?(\d+)\}? \{M\} ([A-Za-z' ]+?) unit tokens?(?: with \[(\w+)\])?(?: (to your base|at your base|into your base|in your base|here|there|to (?:a|this|that) battlefield(?: you control)?))?$/)))
     return [{ op: 'token', n: NUMW[m[1]] || +m[1], ready: !!m[2], m: +m[3], name: m[4], kw: m[5] ? m[5].toLowerCase() : null, where: m[6] && /here|there|this|that/.test(m[6]) ? 'here' : 'base' }];
   if ((m = c.match(/^(?:\[add\]|add) ((?:\{[^}]+\})+)$/i))) return [{ op: 'add', cost: parseCost(m[1]) }];
   if ((m = c.match(/^(?:you )?(?:score|gain) (\d+|a) points?$/))) return [{ op: 'score', n: +m[1] || 1 }];

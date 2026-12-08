@@ -81,6 +81,7 @@ function newGame(decks, opts) {
     G.bfs.push({ c, owner: pi, ctrl: null });
   }
   G.firstOpt = opts.first >= 0 ? opts.first : -1;
+  G.chooserOpt = opts.chooser >= 0 ? opts.chooser : -1;
   // optional: each player picks which of their deck's battlefields to use, in seat order (bots pick at random)
   if (opts.pickBfs) {
     G.bfChoices = decks.map(d => Array.from(new Set(d.bfs)).filter(c => CARDS[c] && CARDS[c].type === 'B'));
@@ -106,6 +107,14 @@ function beginRoll(G) {
   const bn = G.bfs.map(b => CARDS[b.c].name);
   log(G, `Battlefields: ${bn.length > 2 ? bn.slice(0, -1).join(', ') + ' and ' + bn[bn.length - 1] : bn.join(' and ')}.`);
   if (G.firstOpt >= 0) { setFirst(G, G.firstOpt); return G; }
+  // later games of a match: the loser of the previous game chooses who goes first, no roll
+  if (G.chooserOpt >= 0) {
+    const w = G.chooserOpt;
+    G.roll = { r: [], w, rerolls: 0, chosen: true }; G.phase = 'roll';
+    log(G, `${G.names[w]} lost the last game and chooses who goes first.`, w);
+    G.pend = { pi: w, kind: 'first' };
+    return G;
+  }
   // roll for turn order: each player rolls a d20; if the highest roll is tied, everyone re-rolls; the high roller chooses
   let r = [], tries = 0;
   const roll = () => Array.from({ length: n }, () => 1 + Math.floor(rnd(G) * 20));
@@ -913,6 +922,12 @@ function runOp(G, op) {
         if (op.kw === 'temporary') o.temp = true;
       }
       log(G, `${G.names[pi]} makes ${op.n} ${op.m}-might ${op.name} token${op.n > 1 ? 's' : ''}.`, pi);
+      break;
+    }
+    case 'gearToken': {
+      const ti = findToken(op.name); if (ti < 0) break;
+      for (let k = 0; k < op.n; k++) { const o = mkObj(G, ti, pi, 'base'); o.tok = true; o.exh = !op.ready; }
+      log(G, `${G.names[pi]} makes ${op.n} ${op.name} gear token${op.n > 1 ? 's' : ''}${op.ready ? '' : ' (exhausted)'}.`, pi);
       break;
     }
     case 'add': poolAdd(G, pi, op.cost); log(G, `${G.names[pi]} adds resources to the pool.`, pi); break;
