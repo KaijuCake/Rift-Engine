@@ -664,7 +664,7 @@ function renderGame() {
   const nb = G.bfs.length, cols = nb <= 3 ? nb : 2;
   $('#app').innerHTML = `<div class="game"><div class="table ${duel ? 'duel' : 'multi'}">
     ${match}${duel ? oppSide(op) : `<div class="opps" style="--k:${opps.length}">${opps.map(oppSide).join('')}</div>`}
-    <section class="arena" style="--nb:${cols}">${bfs}</section>
+    <section class="arena n${cols}" style="--nb:${cols}">${bfs}</section>
     <section class="side me" style="--sc:var(--acc)">${matHtml(me, objs, withGear)}${canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : ''}${runeRowHtml(me)}${hudHtml(me, 'me')}</section>
     <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
   </div><aside class="side-log log" aria-label="Game log">${logHtml(160)}</aside></div>
@@ -1031,7 +1031,8 @@ function openCard(uid) {
   const canAct = !(S.net && S.net.role === 'spec');
   if (canAct && (o.own === me || o.ctl === me) && !hidden) {
     for (const op of RB.playOptions(G, me, uid)) {
-      const where = op.dest === 'base' ? 'base' : op.dest === -1 ? '' : card(G.bfs[op.dest].c).name;
+      const pit = c.fx && c.fx.addBf && op.dest === 'base' && !G.bfs.some(b => card(b.c).name === c.fx.addBf || RB.normName(card(b.c).name) === RB.normName(c.fx.addBf));
+      const where = pit ? c.fx.addBf + ' (new battlefield)' : op.dest === 'base' ? 'base' : op.dest === -1 ? '' : card(G.bfs[op.dest].c).name;
       const extra = (op.addl ? ` · additional cost: ${RB.addlText(c)}` : '') + (op.repeat ? ' · with Repeat' : '');
       const label = (op.reveal ? `Reveal and play${where ? ' at ' + where : ''} (free)` : op.hide ? `Hide face down at ${where}` : c.type === 'S' ? 'Cast' : `Play to ${where}${op.accel ? ' · Accelerate (enters ready)' : ''}`) + extra;
       const cost = op.reveal ? '' : RB.planPay(G, me, RB.playCost(G, me, o, op.accel, op.hide, op.addl, op.repeat));
