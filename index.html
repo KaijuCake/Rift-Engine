@@ -215,7 +215,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .bf{border-radius:14px;display:grid;grid-template-rows:minmax(calc(var(--ch) + 12px),1fr) auto minmax(calc(var(--ch) + 12px),1fr);position:relative;overflow:hidden;background:color-mix(in srgb,var(--panel) 45%,transparent);box-shadow:0 0 0 1px var(--line)}
 .bf.me{box-shadow:0 0 0 2px var(--acc)}
 .bf.op{box-shadow:0 0 0 2px var(--warn)}
-.bf.sd{animation:glow 1.4s infinite}
+.bf.sd{animation:glow 1.4s infinite;animation-delay:var(--ph14,0s)}
 @keyframes glow{50%{box-shadow:0 0 0 3px var(--acc),0 0 24px var(--glow)}}
 .bf .band{position:relative;display:flex;gap:8px;align-items:center;padding:7px 10px;min-height:40px;background:linear-gradient(90deg,rgba(6,22,24,.86),rgba(6,22,24,.55)),var(--bfimg,linear-gradient(90deg,#173a3d,#0f2a2d)) center/cover;border-block:1px solid rgba(255,255,255,.08)}
 .bf .band button{all:unset;cursor:pointer;flex:1;min-width:0;font:700 17px "Barlow Condensed","Arial Narrow",sans-serif;color:#eef6f5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 3px rgba(0,0,0,.6)}
@@ -264,7 +264,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .cd.fd,.cd.back{background:repeating-linear-gradient(45deg,#1b4547 0 6px,#133436 6px 12px);box-shadow:0 0 0 1px #3a6a68,0 4px 8px rgba(0,0,0,.35)}
 .cd.fd .nm,.cd.back .nm{color:#9cc}
 .cd.back::before{content:"";position:absolute;inset:32% 27%;background:var(--acc);opacity:.45;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
-.cd.tgt{box-shadow:0 0 0 3px var(--acc),0 0 16px var(--acc);animation:pulse 1.2s infinite}
+.cd.tgt{box-shadow:0 0 0 3px var(--acc),0 0 16px var(--acc);animation:pulse 1.2s infinite;animation-delay:var(--ph12,0s)}
 .cd.pick{box-shadow:0 0 0 4px var(--acc);transform:translateY(-6px)}
 .cd.sel{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--acc)}
 .cd.can::after{content:"";position:absolute;inset:auto 8% -6px;height:4px;border-radius:2px;background:var(--acc);box-shadow:0 0 8px var(--acc)}
@@ -303,6 +303,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 @keyframes fadeIn{from{opacity:0}}
 .cover{animation:fadeIn .25s ease}
 .cover>div{animation:sheetUp .35s cubic-bezier(.2,.8,.2,1)}
+.cover.still,.cover.still>div{animation:none}
 .toast.on{animation:toastIn .25s cubic-bezier(.2,.8,.2,1)}
 @keyframes toastIn{from{transform:translate(-50%,-14px);opacity:0}}
 .bar{box-shadow:0 -10px 30px rgba(0,0,0,.25)}
@@ -448,7 +449,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 /* battlefield choice and multi-player dice */
 .bftiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;text-align:left}
 .bftile{display:grid;gap:6px;align-content:start;padding:8px;border-radius:14px;border:1px solid var(--line);background:var(--panel);transition:transform .15s,border-color .15s}
-.bftile img{width:100%;aspect-ratio:1.4;object-fit:cover;border-radius:10px;display:block}
+.bftile img{width:100%;aspect-ratio:1.82;object-fit:cover;object-position:50% 86%;border-radius:10px;display:block}
 .bftile span{font-size:22px}.bftile small{color:var(--mute);font-size:13px;line-height:1.35}
 .bftile:hover{border-color:var(--acc);transform:translateY(-3px)}
 .dice{flex-wrap:wrap}

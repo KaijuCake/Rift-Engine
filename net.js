@@ -157,17 +157,21 @@ async function relayTransport(code) {
     if (pkt && pkt.hb) return;
     raw.onRaw(pkt, env.f);
   };
-  const connectOne = url => new Promise(res => {
-    let done = false;
-    const c = window.mqtt.connect(url, { clientId: 'rift_' + rid() + rid(), clean: true, connectTimeout: 8000, reconnectPeriod: 3000, keepalive: 30 });
-    const t = setTimeout(() => { if (!done) { done = true; res(null); try { c.end(true); } catch (e) {} } }, 9000);
-    c.on('connect', () => { c.subscribe(topic, { qos: 0 }); if (!done) { done = true; clearTimeout(t); res(c); } });
+  /* Resolve as soon as the first broker connects, so joining takes as long as the fastest broker, not the slowest.
+     The others keep trying in the background and join the set the moment they connect (and after any reconnect). */
+  let closed = false;
+  const all = BROKERS.map(url => {
+    const c = window.mqtt.connect(url, { clientId: 'rift_' + rid() + rid(), clean: true, connectTimeout: 8000, reconnectPeriod: 2500, keepalive: 20 });
     c.on('message', onMessage);
     c.on('error', () => {});
+    c.on('connect', () => { if (closed) return; c.subscribe(topic, { qos: 0 }); if (!clients.includes(c)) clients.push(c); if (ep.onStatus) ep.onStatus('open'); });
+    return c;
   });
-  const results = await Promise.all(BROKERS.map(connectOne));
-  for (const c of results) if (c) clients.push(c);
-  if (!clients.length) throw new Error('Could not reach the room relay. Check your connection and try again.');
+  await new Promise((res, rej) => {
+    const t = setTimeout(() => clients.length ? res() : rej(new Error('Could not reach the room relay. Check your connection and try again.')), 9000);
+    const tick = setInterval(() => { if (clients.length) { clearInterval(tick); clearTimeout(t); res(); } }, 50);
+    setTimeout(() => clearInterval(tick), 9100);
+  }).catch(e => { closed = true; for (const c of all) { try { c.end(true); } catch (x) {} } throw e; });
   let n = 0;
   const publish = async pkt => {
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -185,8 +189,9 @@ async function relayTransport(code) {
     const up = clients.some(c => c.connected);
     if (ep.onStatus) ep.onStatus(up ? 'open' : 'reconnecting');
   }, 4000);
+  setTimeout(() => publish({ hb: 1 }), 1200);
   publish({ hb: 1 });
-  raw.close = () => { clearInterval(hb); for (const c of clients) { try { c.end(true); } catch (e) {} } };
+  raw.close = () => { closed = true; clearInterval(hb); for (const c of all) { try { c.end(true); } catch (e) {} } };
   ep.relays = clients.length;
   return ep;
 }

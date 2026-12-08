@@ -367,7 +367,7 @@ async function hostRoom() {
   const d0 = resolveSeat(S.seat[0]); if (!d0) { toast('Pick a deck first.'); return; }
   const v = RB.validateDeck(d0); if (d0.legend < 0) { toast('That deck has no legend.'); return; }
   const code = NET.newCode();
-  S.net = { role: 'host', seat: 0, code, hostName: S.name || 'Host', deck: d0, guests: [], specs: [], status: 'Connecting', seq: 0, botFill: true };
+  S.net = { role: 'host', seat: 0, code, hostName: S.name || 'Host', deck: d0, guests: [], specs: [], status: 'Connecting', seq: 0, botFill: true, hs: Math.random().toString(36).slice(2, 8), sent: {}, acked: {} };
   render();
   try {
     const ep = await NET.open(S.netKind, code, true);
@@ -379,7 +379,12 @@ async function hostRoom() {
       if (!S.G) { n.guests = n.guests.filter(g => !g.away); n.ep.send({ t: 'lobby', ...lobbyInfo() }); }
       n.specs = (n.specs || []).filter(p => !ch.left.includes(p)); refresh();
     };
-    ep.onStatus = s => { if (S.net) { S.net.status = s; refresh(); } };
+    ep.onStatus = s => { if (S.net && S.net.status !== s) { S.net.status = s; refresh(); } }; // only redraw when it changes: the relay reports every few seconds
+    // a guest that missed a state (dropped packet, brief disconnect) gets it again until they confirm it
+    S.net.resync = setInterval(() => {
+      const n = S.net; if (!n || n.role !== 'host' || !S.G) return;
+      for (const [peer, x] of Object.entries(n.sent)) if ((n.acked[peer] || 0) < x.seq && Date.now() - x.t > 1400 && (n.guests.some(g => g.peer === peer && !g.away) || n.specs.includes(peer))) sendState(peer, x.seat);
+    }, 1000);
   } catch (e) { toast(e.message); S.net = null; }
   render();
 }
@@ -387,6 +392,10 @@ function refresh() { if (S.view === 'game') renderGame(); else if (S.view === 'p
 function hostOnMsg(m, from) {
   const n = S.net; if (!n || !m || typeof m !== 'object') return;
   const gOf = peer => n.guests.find(g => g.peer === peer && !g.away);
+  if (m.t === 'ack') { n.acked[from] = Math.max(n.acked[from] || 0, +m.seq || 0); return; }
+  // a seat that was marked away is talking again on the same connection: it reconnected
+  const back = S.G && m.t !== 'hello' && n.guests.find(g => g.peer === from && g.away);
+  if (back) { back.away = false; toast(`${back.name} is back`); sendState(from, back.seat); refresh(); }
   if (m.t === 'hello') {
     const name = String(m.name || 'Guest').slice(0, 24);
     if (m.spec) { if (!n.specs.includes(from)) n.specs.push(from); n.ep.send({ t: 'lobby', ...lobbyInfo() }, from); if (S.G) sendState(from, -1); refresh(); return; }
@@ -408,7 +417,9 @@ function hostOnMsg(m, from) {
   }
   const g = gOf(from);
   if (m.t === 'act' && g && S.G && g.seat >= 0) {
-    const a = m.a && typeof m.a === 'object' ? m.a : {};
+    const a = m.a && typeof m.a === 'object' ? m.a : {}, aid = +m.aid || 0;
+    if (aid && aid <= (g.lastAid || 0)) { sendState(from, g.seat); return; } // a retry of a move that already arrived
+    if (aid) g.lastAid = aid;
     const r = RB.act(S.G, g.seat, a);
     if (r.err) n.ep.send({ t: 'err', msg: r.err }, from);
     afterChange(); return;
@@ -423,7 +434,9 @@ function hostOnMsg(m, from) {
 function lobbyInfo() { const n = S.net; return { code: n.code, hostName: n.hostName, format: S.format, max: fmt().n, botFill: !!n.botFill, guests: n.guests.map(g => ({ name: g.name, deckName: g.deckName, away: !!g.away })), specs: n.specs.length, started: !!S.G }; }
 function sendState(to, seat) {
   const n = S.net; if (!n || !n.ep || !S.G) return;
-  n.ep.send({ t: 'state', seq: ++n.seq, seat, G: RB.redact(S.G, seat, 90) }, to);
+  const g = n.guests.find(x => x.peer === to), seq = ++n.seq;
+  n.sent[to] = { seq, seat, t: Date.now() };
+  n.ep.send({ t: 'state', seq, hs: n.hs, seat, aa: g ? g.lastAid || 0 : 0, G: RB.redact(S.G, seat, 90) }, to);
 }
 function broadcastState() {
   const n = S.net; if (!n || n.role !== 'host' || !S.G) return;
@@ -452,13 +465,20 @@ async function joinRoom() {
   const spec = !!($('#spec') && $('#spec').checked);
   let deck = null;
   if (!spec) { deck = resolveSeat(S.seat[0]); if (!deck || deck.legend < 0) { toast('Pick a deck with a legend first.'); return; } }
-  S.net = { role: spec ? 'spec' : 'guest', seat: spec ? 0 : 1, code, hostName: '', guests: [], specs: [], status: 'Connecting', hostPeer: null, seq: 0 };
+  S.net = { role: spec ? 'spec' : 'guest', seat: spec ? 0 : 1, code, hostName: '', guests: [], specs: [], status: 'Connecting', hostPeer: null, seq: 0, aid: 0, pend: null };
   render();
   try {
     const ep = await NET.open(S.netKind, code, false);
     S.net.ep = ep; S.net.status = 'open';
     ep.onMsg = (m, from) => guestOnMsg(m, from);
-    ep.onStatus = s => { if (S.net) { S.net.status = s === 'nohost' ? 'Host not found' : s; refresh(); } };
+    ep.onStatus = s => { const v = s === 'nohost' ? 'Host not found' : s; if (S.net && S.net.status !== v) { S.net.status = v; refresh(); } };
+    // resend a move until the host's next state shows it arrived
+    S.net.retry = setInterval(() => {
+      const n = S.net; if (!n || !n.pend || !n.ep) return;
+      if (Date.now() - n.pend.t < 1300) return;
+      if (n.pend.tries >= 6) { n.pend = null; toast('Your move did not reach the host. Check your connection and try again.'); return; }
+      n.pend.tries++; n.pend.t = Date.now(); n.ep.send({ t: 'act', a: n.pend.a, aid: n.pend.aid }, n.hostPeer);
+    }, 500);
     ep.onPeers = ch => { if (S.net && S.net.hostPeer && ch.left.includes(S.net.hostPeer)) { S.net.status = 'Host disconnected'; toast('The host disconnected. The game resumes if they come back.'); refresh(); } };
     const rec = deck ? deckRecord(deck) : null;
     const hello = () => ep.send({ t: 'hello', name: S.name || 'Guest', spec, autoPass: S.autoPass, deck: rec ? { code: rec.code, text: rec.code ? '' : rec.text, name: rec.name } : null });
@@ -477,14 +497,18 @@ function guestOnMsg(m, from) {
     refresh(); return;
   }
   if (m.t === 'state' && m.G && typeof m.G === 'object') {
-    n.hostPeer = from; if (m.seq <= (n.lastSeq || 0)) return; n.lastSeq = m.seq;
+    n.hostPeer = from;
+    if (m.hs && m.hs !== n.hs) { n.hs = m.hs; n.lastSeq = 0; } // the host reloaded: its numbering starts over
+    if (m.seq <= (n.lastSeq || 0)) { n.ep.send({ t: 'ack', seq: n.lastSeq }, from); return; }
+    n.lastSeq = m.seq; n.ep.send({ t: 'ack', seq: m.seq }, from);
+    if (n.pend && (+m.aa || 0) >= n.pend.aid) n.pend = null;
     if (n.role === 'guest' && Number.isInteger(m.seat) && m.seat >= 0 && m.seat < 4) n.seat = m.seat;
     S.G = m.G; S.picks = S.picks.filter(u => S.G.O[u]);
     if (S.view !== 'game') nav('game'); else renderGame();
     if ((S.G.manualFlag || 0) > S.lastManual) { S.lastManual = S.G.manualFlag; toast('A card needs part of its text resolved by hand — see the log.', 3500); }
     return;
   }
-  if (m.t === 'err') { toast(String(m.msg || 'Error').slice(0, 160)); if (!S.G) { leaveRoom(); } return; }
+  if (m.t === 'err') { n.pend = null; toast(String(m.msg || 'Error').slice(0, 160)); if (!S.G) { leaveRoom(); } return; }
   if (m.t === 'chat') { addChat(String(m.who || '').slice(0, 24), m.text); return; }
 }
 function addChat(who, text) {
@@ -500,7 +524,7 @@ function sendChat(text) {
 }
 function leaveRoom() {
   const n = S.net; if (!n) return;
-  clearInterval(n.helloTimer);
+  clearInterval(n.helloTimer); clearInterval(n.resync); clearInterval(n.retry);
   try { n.ep && n.ep.close(); } catch (e) {}
   S.net = null;
 }
@@ -537,7 +561,7 @@ function afterChange() {
 function doAct(a) {
   const G = S.G; if (!G) return false;
   if (S.net && S.net.role === 'spec') return false;
-  if (isGuest()) { S.net.ep.send({ t: 'act', a }, S.net.hostPeer); S.picks = []; closeSheet(); return true; }
+  if (isGuest()) { const n = S.net, aid = ++n.aid; n.pend = { a, aid, t: Date.now(), tries: 0 }; n.ep.send({ t: 'act', a, aid }, n.hostPeer); S.picks = []; closeSheet(); return true; }
   const pi = humanSeat(), snap = S.net ? null : JSON.stringify(G);
   const r = RB.act(G, pi, a);
   if (r.err) { toast(r.err); return false; }
@@ -630,6 +654,7 @@ function renderGame() {
   const G = S.G; if (!G) { nav('play'); return; }
   const me = humanSeat(); S.me = me; const opps = others(G, me), duel = G.P.length === 2, op = opps[0];
   if (!S.net && S.mode === 'hot' && !G.bots[me] && S.coverFor !== me && G.win === null && RB.actor(G) === me) { S.cover = true; S.coverFor = me; }
+  if (G.roll && !G.roll.chosen && S.rollKey !== rollKey()) startRoll(); // before drawing, so the dice show rolling from the first frame
   const animate = S.view === 'game' && document.querySelector('#app .table') && !RM();
   const before = animate ? snapAnim() : null;
   const scrolls = saveScrolls();
@@ -668,7 +693,8 @@ function renderGame() {
     <section class="side me" style="--sc:var(--acc)">${matHtml(me, objs, withGear)}${canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : ''}${runeRowHtml(me)}${hudHtml(me, 'me')}</section>
     <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
   </div><aside class="side-log log" aria-label="Game log">${logHtml(160)}</aside></div>
-  ${barHtml()}${overlayHtml()}`;
+  ${barHtml()}${steadyOverlay(overlayHtml())}`;
+  const ph = performance.now(); document.documentElement.style.setProperty('--ph12', `-${(ph % 1200).toFixed(0)}ms`); document.documentElement.style.setProperty('--ph14', `-${(ph % 1400).toFixed(0)}ms`);
   restoreScrolls(scrolls);
   fixBfArt();
   const sl = document.querySelector('.side-log'); if (sl) sl.scrollTop = sl.scrollHeight;
@@ -680,7 +706,6 @@ function renderGame() {
   hideLanding();
   playVfx(fresh, before && before.gid === G.gid ? before : null);
   boardEvents();
-  if (G.roll && !G.roll.chosen && S.rollKey !== rollKey()) startRoll();
 }
 const C_ = o => card(o.c);
 function saveScrolls() { const m = {}; document.querySelectorAll('#app [data-lane]').forEach(el => { m[el.dataset.lane] = el.scrollLeft; }); return m; }
@@ -1377,7 +1402,7 @@ function startRoll() {
   clearInterval(S.rollIv);
   S.rollIv = setInterval(() => {
     const ds = document.querySelectorAll('[id^="die"]');
-    if (Date.now() >= S.rollUntil || !ds.length) { clearInterval(S.rollIv); if (S.view === 'game') renderGame(); return; }
+    if (Date.now() >= S.rollUntil || S.view !== 'game') { clearInterval(S.rollIv); if (S.view === 'game') renderGame(); return; }
     ds.forEach(d => { d.textContent = 1 + Math.floor(Math.random() * 20); });
   }, 70);
 }
@@ -1409,6 +1434,13 @@ function winText(G) {
 function scoreLine(G) {
   if (G.format === '2v2') return [0, 1].map(t => `${G.P.map((p, i) => i).filter(i => G.teams[i] === t).map(i => esc(G.names[i])).join(' & ')} ${G.teamPts[t]}`).join(' – ');
   return G.P.map((p, i) => `${esc(G.names[i])} ${p.pts}`).join(' · ');
+}
+// The board is redrawn whenever anything changes (a bot's step, a network update), which used to replay an overlay's
+// fade-in each time and made screens like the opening hand flash. An overlay now animates in only when it first appears.
+function steadyOverlay(html) {
+  const key = html ? (/<h2 class="cn">([^<]*)/.exec(html) || [, 'x'])[1] : '';
+  const still = key && key === S.ovKey; S.ovKey = key;
+  return still ? html.replace('class="cover', 'class="cover still') : html;
 }
 function overlayHtml() {
   const G = S.G, me = humanSeat(), P = G.pend;
