@@ -1110,9 +1110,15 @@ function useAbility(G, pi, uid, i) {
   if (a.cost.xp) p.xp -= a.cost.xp;
   if (a.cost.discard) { const ds = botDiscard(G, pi, a.cost.discard); for (const u of ds) discardCard(G, pi, u); }
   log(G, `${G.names[pi]} uses ${C(o).name.split(',')[0]}: ${a.text.replace(/\{[^}]+\}[, ]*/g, '').replace(/^[:\s]+/, '')}${paid ? ' (' + paid + ')' : ''}`, pi);
+  const here = o.zone === 'bf' ? o.bf : -1;
   if (a.cost.killThis) die(G, o);
-  queueOps(G, a.ops, o, pi);
   if (a.manual.length) { log(G, `✋ Resolve by hand — ${a.manual.join(' ')}`, pi); G.manualFlag = (G.manualFlag || 0) + 1; }
+  // Abilities go on the chain like spells, so other players get a chance to react.
+  // Abilities that only add resources can't be reacted to and resolve at once.
+  if (!a.ops.length || a.ops.every(x => x.op === 'add')) { queueOps(G, a.ops, o, pi, here); return; }
+  G.chain.push({ uid: o.uid, ctl: pi, here, abil: i, ops: a.ops });
+  if (!G.chainStart && G.chainStart !== 0) G.chainStart = pi;
+  G.prio = { pi: nextSeat(G, pi), top: pi, passes: 0 };
 }
 function beginEquip(G, pi, gear) {
   const cands = all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi).map(x => x.uid);
@@ -1186,6 +1192,13 @@ function pass(G, pi) {
 }
 function resolveTop(G) {
   const it = G.chain.pop(), o = G.O[it.uid];
+  if (it.abil !== undefined) {
+    log(G, `${o ? C(o).name.split(',')[0] : 'An'} ability resolves.`, it.ctl);
+    queueOps(G, it.ops, o, it.ctl, it.here);
+    G.prio = null; G.resolving = true;
+    if (!G.q.length) afterChain(G);
+    return;
+  }
   if (!o || o.zone !== 'chain') { afterChain(G); return; }
   log(G, `${C(o).name} resolves.`, it.ctl);
   const c = C(o);
@@ -1457,7 +1470,9 @@ function runOp(G, op) {
     case 'score': addPoints(G, pi, op.n, 'card effect'); break;
     case 'xp': p.xp += op.n; break;
     case 'counter': {
-      const it = G.chain.pop();
+      // counter the topmost spell (abilities on the chain aren't spells)
+      let k = G.chain.length - 1; while (k >= 0 && G.chain[k].abil !== undefined) k--;
+      const it = k >= 0 ? G.chain.splice(k, 1)[0] : null;
       if (it) { const o = G.O[it.uid]; log(G, `${C(o).name} is countered.`, pi); resetObj(o); o.zone = 'trash'; G.P[o.own].trash.push(o.uid); }
       break;
     }

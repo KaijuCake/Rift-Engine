@@ -2,12 +2,12 @@
 
 A browser table for the **Riftbound** trading card game that runs the rules for you, so players only make decisions.
 
-- **Automated rules:** awaken, hold scoring, channel and draw each turn; auto-pay from runes (exhaust and recycle, Accelerate, Legion); standard moves and Ganking; showdowns with focus; combat with Assault, Shield, Tank and lethal damage assignment; conquer, hold, the final point rule and burn out.
-- **Card effects:** a text parser turns common card text (draw, deal damage, kill, buff, stun, ready, tokens, channel, recall and more) into effects. About a quarter of cards resolve fully on their own and about 60% at least partly. Anything else is flagged in the log, with hand tools to adjust damage, might, score and so on.
+- **Automated rules:** awaken, hold scoring, channel and draw each turn; auto-pay from runes (exhaust and recycle, Accelerate, Legion, additional costs, Repeat); pool energy and power from runes by hand; standard moves and Ganking; showdowns with focus and showdown-begins triggers; spells and activated abilities on the chain with response windows; combat with Assault, Shield, Tank and lethal damage assignment, surviving attackers falling back to base; conquer, hold, the final point rule and burn out.
+- **Card effects:** a text parser turns common card text (draw, deal damage, kill, buff, stun, ready, tokens, channel, recall and more) into effects. About a quarter of cards resolve fully on their own and about 60% at least partly. Unique cards such as Baron Nashor (Baron Pit), Diana (pay and predict) and Gold gear tokens are handled. Anything else is flagged in the log, with hand tools to adjust damage, might, score, runes and recycling. Hand tools only touch your own cards unless a flagged effect lets you reach an opponent's.
 - **Decks:** import Piltover Archive deck codes (v1–v6, the format most deck sites share) or plain text lists, export both, and auto-build a legal starter deck for any legend.
 - **Community board:** share decks and play other players' decks.
-- **Ways to play:** vs bot, online rooms with a 5-letter code, pass-and-play, or watch bots play. Roll for turn order, autopilot, hints and rewind.
-- **Table:** a mirrored playmat (legend and champion, base, deck and trash, rune row) with the battlefields on the centre line, card animations for draws, plays, moves, reveals, deaths and spell casts, and hover zoom.
+- **Ways to play:** 1v1, 3- and 4-player free-for-all, and 2v2, vs bots, pass-and-play, or online rooms of up to 4 with a 5-letter code (spectators, chat, rejoin, bots fill empty seats). Optional battlefield pick at game start and best-of-3 matches for 1v1. Roll for turn order, autopilot, hints and rewind.
+- **Table:** a mirrored playmat (legend and champion, base, deck and trash, rune row) with full-art battlefields on the centre line, drag a card to play or move it, card animations for draws, plays, moves, reveals, deaths and spell casts, and hover zoom.
 - **Card images** on the standalone site.
 
 ## How it's built
@@ -33,7 +33,11 @@ Rooms are host-authoritative. The host's browser runs the engine, applies the gu
 python3 -m http.server 8000      # serve the page
 python3 tools/assemble.py        # rebuild engine.js after editing src/
 node test/sim.js 60              # 60 bot-vs-bot games as a smoke test
+node test/sim_multi.js 10        # free-for-all and 2v2 games
+node test/rules.js               # targeted rules checks
 ```
+
+UI tests run the page in jsdom; see `test/ui/README.md`.
 
 Add `?net=local` to the URL to test online rooms between two tabs of one browser.
 

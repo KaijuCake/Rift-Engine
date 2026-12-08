@@ -804,7 +804,8 @@ function barHtml() {
   let msg = '', btns = [];
   const spec = S.net && S.net.role === 'spec';
   const isMine = myTurnUI(G, me) && a === me;
-  const top = G.chain.length ? card(G.O[G.chain[G.chain.length - 1].uid].c).name : '';
+  const tc = G.chain.length ? G.chain[G.chain.length - 1] : null;
+  const top = tc ? card(G.O[tc.uid].c).name + (tc.abil !== undefined ? '’s ability' : '') : '';
   const netp = S.net ? `<span class="netpill ${S.net.status === 'open' ? 'ok' : ''}">Room ${esc(S.net.code)}${S.net.status !== 'open' ? ' · ' + esc(S.net.status) : ''}</span>` : '';
   if (G.win !== null) { msg = winText(G); if (!isGuest()) { if (matchOn()) btns.push(['nextgame', 'Next game', 'pri']); else btns.push(['rematch', S.match ? 'New match' : 'Rematch', 'pri']); } btns.push(['leave', 'Lobby']); }
   else if (spec) msg = `Watching · ${esc(G.names[a] || '')} to act`;

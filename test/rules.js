@@ -123,5 +123,27 @@ const tokens = (G, pi) => Object.values(G.O).filter(o => o.tok && o.ctl === pi &
   G.handAllow = { 0: 'Test card' };
   check(RB.act(G, 0, { t: 'manual', op: 'dmg', uid: foe.uid, n: 1 }).ok && foe.dmg === 1, 'a by-hand effect unlocks hand tools on opponent cards');
 }
+/* activated abilities use the chain and open a response window */
+{
+  const G = setup(); const u = give(G, 0, 'Ultrasoft Poro', 'base');
+  const ai = RB.abilityOptions(G, 0, u.uid).find(i => i !== 'equip');
+  check(ai !== undefined, 'Ultrasoft Poro ability is usable');
+  const t0 = tokens(G, 0);
+  const r = RB.act(G, 0, { t: 'ability', uid: u.uid, i: ai });
+  check(r.ok && G.chain.length === 1 && G.chain[0].abil === ai && !!G.prio && G.prio.pi === 1, 'the ability waits on the chain and the opponent gets priority');
+  check(tokens(G, 0) === t0, 'nothing resolves before the opponent passes');
+  for (let k = 0; k < 4 && G.prio; k++) RB.act(G, G.prio.pi, { t: 'pass' });
+  check(!G.chain.length && tokens(G, 0) > t0, 'the ability resolves after both pass');
+}
+/* combat: when both sides survive, the attackers go back to base */
+{
+  const G = setup(); const a = give(G, 0, 'Kadregrin the Infernal', 'base'); const d = give(G, 1, 'Tryndamere, Barbarian', 'base');
+  d.zone = 'bf'; d.bf = 0; G.bfs[0].ctrl = 1;
+  check(RB.moveOptions(G, 0, a.uid).includes(0), 'attacker can move in');
+  RB.act(G, 0, { t: 'move', uids: [a.uid], dest: 0 });
+  a.stun = true; // a stunned attacker deals no damage, so both sides survive
+  for (let k = 0; k < 12 && (G.prio || G.pend || G.sd); k++) { if (G.prio || !G.pend) RB.act(G, G.prio ? G.prio.pi : G.sd.focus, { t: 'pass' }); else if (G.pend.kind === 'choice') RB.act(G, G.pend.pi, { t: 'answer', choice: 0 }); else RB.act(G, G.pend.pi, { t: 'answer', uids: [] }); }
+  check(a.zone === 'base' && d.zone === 'bf' && G.log.some(l => /fall back/.test(l.t)), 'surviving attackers fall back to base, defenders stay');
+}
 module.exports = { setup, give, runes, byName, check, opts };
 if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }
