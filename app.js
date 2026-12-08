@@ -2526,6 +2526,19 @@ if (/[?&]debug\b/.test(location.search) && /[?&]demo=elder\b/.test(location.sear
     renderGame(); toast('Demo: Elder Dragon added to your hand');
   }, 400);
 }
+// ?debug&demo=showoff: Show Off and Predict cards in your hand, a Strigian Oracle at your base, runes for all of it, an enemy unit
+if (/[?&]debug\b/.test(location.search) && /[?&]demo=showoff\b/.test(location.search)) {
+  const iv = setInterval(() => {
+    const G = S.G; if (!G || G.phase !== 'main' || RB.actor(G) !== 0 || G.turn !== 0 || G.pend) return;
+    clearInterval(iv);
+    const p = G.P[0], put = (name, zone, pi) => { const q = G.P[pi || 0], u = q.deck.pop(), o = G.O[u], c = RB.cards().find(x => x.name === name); if (!c) return; o.c = c.i; o.own = pi || 0; o.ctl = pi || 0; o.exh = false; o.zone = zone; if (zone === 'hand') q.hand.push(u); };
+    for (const n of ['Incorrigible Construct', 'Clocktower Guardian', 'The Empyrean', 'Primordial Roar', 'Rousing Display', 'Consult the Heavens']) put(n, 'hand');
+    put('Strigian Oracle', 'base'); put('Kadregrin the Infernal', 'base', 1);
+    const rc = d => RB.cards().find(c => c.type === 'R' && c.dom[0] === d).i;
+    p.runes = ['Fury', 'Mind', 'Body', 'Order', 'Calm'].flatMap(d => Array(5).fill(0).map(() => ({ c: rc(d), exh: false })));
+    renderGame(); toast('Demo: Show Off and Predict cards added to your hand');
+  }, 400);
+}
 /* ------------------------------------------------------------ boot */
 function probeArt() {
   const c = RB.cards().find(x => x.img);
