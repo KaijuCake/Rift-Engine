@@ -1644,7 +1644,7 @@ function dragonSvg(id) {
     <circle cx="350" cy="154" r="5" fill="url(#ey${id})"/><circle cx="350" cy="166" r="5" fill="url(#ey${id})"/>
     <path d="M372,159 L386,160 L372,161 Z" fill="#ffd27a" class="breath"/></svg>`;
 }
-// ?debug&fxslow=N plays the Elder Dragon flight N times slower (for checking it frame by frame)
+// ?debug&fxslow=N plays the Elder Dragon flight and the particle effects N times slower (for checking them frame by frame)
 const FX_SLOW = (/[?&]debug\b/.test(location.search) && +((/[?&]fxslow=(\d+)/.exec(location.search) || [])[1])) || 1;
 function elderIntro(e, before) {
   try { sfxElder(); } catch (er) { /* sound is optional */ }
@@ -1871,13 +1871,13 @@ const PFX_MAX = () => innerWidth < 700 ? 260 : 480;
 function pAdd(p) {
   if (RM() || !pfxCtx()) return;
   const now = performance.now();
-  PFX.ps.push(Object.assign({ vx: 0, vy: 0, g: 0, drag: 0.94, size: 3, life: 600, a: 1, shape: 'dot', grow: 0, rot: 0, vr: 0 }, p, { born: now + (p.delay || 0) }));
+  PFX.ps.push(Object.assign({ vx: 0, vy: 0, g: 0, drag: 0.94, size: 3, life: 600, a: 1, shape: 'dot', grow: 0, rot: 0, vr: 0 }, p, { born: now + (p.delay || 0) * FX_SLOW, life: (p.life || 600) * FX_SLOW }));
   const over = PFX.ps.length - PFX_MAX(); if (over > 0) PFX.ps.splice(0, over);
   if (!PFX.raf) { PFX.last = now; PFX.raf = requestAnimationFrame(pTick); }
 }
 function pTick(now) {
   const x = PFX.x, d = PFX.dpr, cv = PFX.cv; if (!x || !cv.isConnected) { PFX.raf = 0; PFX.ps = []; return; }
-  const dt = Math.min(48, now - PFX.last) / 16.67; PFX.last = now;
+  const dt = Math.min(48, now - PFX.last) / 16.67 / FX_SLOW; PFX.last = now;
   x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); x.setTransform(d, 0, 0, d, 0, 0);
   const keep = [];
   for (const p of PFX.ps) {
@@ -1956,6 +1956,19 @@ function pFly(a, b, color, o) {
   if (!a || !b) return; o = o || {};
   const lift = o.lift !== undefined ? o.lift : Math.min(160, Math.hypot(b.x - a.x, b.y - a.y) * .35);
   pAdd({ x: a.x, y: a.y, path: [a, { x: (a.x + b.x) / 2 + rnd(-30, 30), y: Math.min(a.y, b.y) - lift }, b], ease: k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2, trail: true, size: o.size || 5, life: o.ms || 650, color, delay: o.delay || 0, hold: 8, end: o.end });
+}
+/* the win screen: a few fireworks rise from the bottom and burst in the winner's colours */
+function winFireworks(cols) {
+  if (RM() || !pfxCtx()) return;
+  const W = innerWidth, H = innerHeight, n = innerWidth < 700 ? 5 : 8;
+  for (let i = 0; i < n; i++) {
+    const col = cols[i % cols.length], a = { x: W * rnd(.2, .8), y: H + 10 }, b = { x: W * rnd(.12, .88), y: H * rnd(.12, .42) };
+    pFly(a, b, col, { ms: rnd(650, 900), size: 3.5, lift: 0, delay: i * 260 + rnd(0, 120), end: () => {
+      pAdd({ shape: 'ring', x: b.x, y: b.y, r0: 6, r1: rnd(70, 110), size: 3, life: 620, color: col });
+      pAdd({ x: b.x, y: b.y, size: 16, grow: 1.2, life: 260, color: '#fff' });
+      pSparks(b, col, 34, { speed: 7.5, min: 2.5, g: 0.07, life: 1100, white: .2, size: 2.2 });
+    } });
+  }
 }
 /* little stars wheel round a stunned unit's head */
 function pStun(r) {
@@ -2221,6 +2234,8 @@ function endScreen(G) {
   }
   const main = isGuest() ? `<span class="muted ewait">${spec ? 'Waiting for the host.' : 'The host can start a rematch.'}</span>`
     : matchOn() ? `<button class="btn pri" data-act="nextgame">Next game · game ${M.game + 1}</button>` : `<button class="btn pri" data-act="rematch">${M ? 'New match' : 'Rematch'}</button>`;
+  const fxKey = `${G.win}|${G.tn}|${G.P.map(p => p.pts).join(',')}|${(G.log[G.log.length - 1] || {}).t}`;
+  if (side !== 'loss' && S.endFx !== fxKey) { S.endFx = fxKey; setTimeout(() => winFireworks(side === 'win' ? ['#35d0c1', '#e8c35a', '#ffffff', '#4d9bff'] : ['#e8c35a', '#ffffff']), 450); }
   const confetti = side === 'loss' || RM() ? '' : `<div class="confetti" aria-hidden="true">${Array.from({ length: 36 }, (x, k) => `<i style="--x:${(k * 37) % 100}%;--d:${(k * 53) % 90 / 100 + 0.1}s;--r:${(k * 71) % 360}deg;--c:${['var(--acc)', '#e8c35a', 'var(--Mind)', 'var(--Fury)', '#fff'][k % 5]}"></i>`).join('')}</div>`;
   return `<div class="cover endc ${side}">${confetti}<div class="endcard"><div class="etag">${tag}</div><h2 class="cn">${winText(G)}</h2>
     <p class="muted emeta">${M ? `Game ${M.game} of 3 · ` : ''}${G.format === 'ffa' ? G.P.length + '-player free-for-all' : G.format === '2v2' ? '2v2' : '1v1'} · ${G.tn} turn${G.tn === 1 ? '' : 's'}</p>
