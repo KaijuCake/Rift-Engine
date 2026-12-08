@@ -1126,7 +1126,7 @@ function showPlay(p, n) {
   el.addEventListener('click', () => { el.remove(); openPlays(); });
   document.body.appendChild(el);
   const ms = RM() ? 2600 : 2400;
-  if (!RM()) { const rr = el.getBoundingClientRect(); pSigil(mid(rr), domCol(c), Math.min(170, rr.width * .75), { ms: 1300, delay: 60 }); pSparks(mid(rr), domCol(c), 18, { speed: 7, g: 0, delay: 120 }); }
+  if (!RM()) revealHalo(el.getBoundingClientRect(), domCol(c));
   if (!RM()) el.animate([{ opacity: 0, transform: 'translate(-50%,-46%) scale(.86)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.12 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.85 }, { opacity: 0, transform: 'translate(-50%,-52%) scale(.97)' }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
   setTimeout(() => el.remove(), ms + 50);
 }
@@ -1258,7 +1258,7 @@ function runAnim(before, skip) {
     if (now.has(u) || (skip && skip.has(u))) continue;
     const o = G.O[u];
     if (!o) { ghost(b, null, { die: true }); continue; }
-    if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); if (!RM()) { const cc = C_(o), at = { x: innerWidth / 2, y: innerHeight * 0.42 }, sz = Math.min(150, innerWidth * .28); pSigil(at, domCol(cc), sz, { delay: 260, ms: 950 }); pSparks(at, domCol(cc), 26, { speed: 9, g: .05, delay: 1000, white: .4 }); } continue; }
+    if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); if (!RM() && !document.querySelector('.playrev, .reveal')) { const cc = C_(o), at = { x: innerWidth / 2, y: innerHeight * 0.42 }, sz = Math.min(150, innerWidth * .28); pSigil(at, domCol(cc), sz, { delay: 260, ms: 950 }); pSparks(at, domCol(cc), 26, { speed: 9, g: .05, delay: 1000, white: .4 }); } continue; }
     if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { burst(b.r, '#e0483e', 'Dies'); pShatter(b.r, domCol(C_(o))); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
     else if (o.zone === 'deck') ghost(b, piles['deck' + o.own]);
     else if (o.zone === 'hand') ghost(b, piles['hand' + o.own]);
@@ -1968,6 +1968,18 @@ function winFireworks(cols) {
       pAdd({ x: b.x, y: b.y, size: 16, grow: 1.2, life: 260, color: '#fff' });
       pSparks(b, col, 34, { speed: 7.5, min: 2.5, g: 0.07, life: 1100, white: .2, size: 2.2 });
     } });
+  }
+}
+/* a revealed card: rings open outward from just beyond its corners and sparks fly off its edges, so nothing crosses the card itself */
+function revealHalo(r, color) {
+  const c = mid(r), R = Math.hypot(r.width, r.height) / 2;
+  pAdd({ shape: 'ring', x: c.x, y: c.y, r0: R * .98, r1: R * 1.45, size: 4, life: 900, color, delay: 60 });
+  pAdd({ shape: 'ring', x: c.x, y: c.y, r0: R * 1.02, r1: R * 1.25, size: 2, life: 700, color: '#fff', a: .6, delay: 160 });
+  const n = Math.round(22 * lite());
+  for (let i = 0; i < n; i++) {
+    const side = i % 4, t = Math.random(), x = side < 2 ? r.left + t * r.width : side === 2 ? r.left : r.right, y = side === 0 ? r.top : side === 1 ? r.bottom : r.top + t * r.height;
+    const an = Math.atan2(y - c.y, x - c.x) + rnd(-.35, .35), sp = rnd(2.5, 6.5);
+    pAdd({ x, y, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, drag: .9, shape: 'spark', size: 2, life: rnd(380, 640), color: Math.random() < .25 ? '#fff' : color, delay: 100 + rnd(0, 120) });
   }
 }
 /* little stars wheel round a stunned unit's head */
