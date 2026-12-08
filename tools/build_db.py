@@ -99,6 +99,9 @@ for c in order:
             img_of(c),
         ])
         base[key] = len(out) - 1
+    elif not out[base[key]][11]:
+        # the first printing has no gallery image (judge and event promos): take the picture from another printing
+        out[base[key]][11] = img_of(c)
     codes.setdefault(code, base[key])
     if code.endswith("*"):
         codes.setdefault(code[:-1] + "s", base[key])
@@ -109,6 +112,8 @@ for i, o in enumerate(out):
     k = (o[0].lower(), o[1])
     if k in first:
         remap[i] = first[k]
+        if not keep[first[k]][11]:
+            keep[first[k]][11] = o[11]
     else:
         first[k] = len(keep); remap[i] = len(keep); keep.append(o)
 codes = {k: remap[v] for k, v in codes.items()}

@@ -1323,8 +1323,7 @@ function fixBfArt() {
     if (k.port) {
       let d = el.querySelector('.bfrot');
       if (!d) { el.classList.add('rot'); d = document.createElement('div'); d.className = 'bfrot'; d.style.backgroundImage = `url('${u}')`; el.prepend(d); }
-      sizeRot(d, k);
-      backFill(el, k, u, el.clientWidth, el.clientHeight, [0.2, 0.04, 0.6, 0.96]);
+      fitRot(el, k, u, d);
     } else fitLand(el, k, u);
   });
   pitRims();
@@ -1355,6 +1354,25 @@ function backFill(el, k, u, w, h, keep) {
   let b = el.querySelector(':scope>.bfback');
   if (!b) { b = document.createElement('div'); b.className = 'bfback'; b.style.backgroundImage = `url('${u}')`; el.prepend(b); }
   const f = artFit(k, w, h, keep, null);
+  b.style.backgroundSize = `${f.W.toFixed(1)}px ${f.H.toFixed(1)}px`;
+  b.style.backgroundPosition = `${f.X.toFixed(1)}px ${f.Y.toFixed(1)}px`;
+}
+/* Baron Pit and other portrait-stored battlefields on a tall tile: the same layout as fitLand, done on the turned
+   frame. The turned card runs the tile's full width and sits at the bottom; above it, the picture part of the card,
+   turned the same way and enlarged to cover the tile, so the art reads the right way up and the text is never cut. */
+function fitRot(el, k, u, d) {
+  const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
+  const [x0, y0, x1, y1] = ART_KEEP.port, s = w / ((y1 - y0) * k.h), hv = (x1 - x0) * k.w * s;
+  const gap = Math.round(h - hv);
+  let b = el.querySelector(':scope>.bfback');
+  if (gap <= 2) { if (b) b.remove(); el.classList.remove('tall'); d.classList.remove('fade'); d.style.top = ''; sizeRot(d, k); return; }
+  el.classList.add('tall');
+  // before the quarter turn the frame's width becomes its height on screen
+  d.style.width = hv.toFixed(1) + 'px'; d.style.height = w + 'px'; d.style.top = (h - hv / 2).toFixed(1) + 'px'; d.classList.add('fade');
+  cropArt(d, k, hv, w, ART_KEEP.port, false);
+  if (!b) { b = document.createElement('div'); b.className = 'bfback rotb'; b.style.backgroundImage = `url('${u}')`; el.prepend(b); }
+  b.style.width = h + 'px'; b.style.height = w + 'px';
+  const f = artFit(k, h, w, [x0, y0, 0.6, y1], null);
   b.style.backgroundSize = `${f.W.toFixed(1)}px ${f.H.toFixed(1)}px`;
   b.style.backgroundPosition = `${f.X.toFixed(1)}px ${f.Y.toFixed(1)}px`;
 }
