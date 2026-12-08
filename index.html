@@ -627,7 +627,10 @@ button.pool .pe{font-weight:800;color:var(--acc)}
 .lrn-more{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
 .lrn-mh{font-size:13px;color:var(--mute);font-weight:600;margin:0 0 4px}
 .lrn-more details{border-bottom:1px solid var(--line)}
-.lrn-more summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;font-size:15px}
+.lrn-more summary{cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600;font-size:15px;list-style:none}
+.lrn-more summary::-webkit-details-marker{display:none}
+.lrn-more summary::after{content:'+';font-size:22px;font-weight:400;color:var(--acc);flex:none}
+.lrn-more details[open] summary::after{content:'−'}
 .lrn-more details p{margin:0 0 12px;font-size:15px;color:var(--mute);line-height:1.5}
 .lrn-nav{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:22px}
 .lrn-nav .btn{max-width:100%;white-space:normal;text-align:left}
@@ -641,7 +644,7 @@ button.pool .pe{font-weight:800;color:var(--acc)}
 @media(max-width:520px){.gl div{grid-template-columns:minmax(0,1fr);gap:2px}}
 .sheet .lrn-ch h2{font-size:28px}
 /* coach tip: floats near the top so it never covers your hand or the bar */
-.coach{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 50px);z-index:31;width:min(560px,calc(100vw - 20px));background:var(--panel);border:1px solid var(--acc);border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.4);display:grid;gap:8px;animation:fadeIn .25s ease}
+.coach{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 50px);z-index:70;width:min(560px,calc(100vw - 20px));background:var(--panel);border:1px solid var(--acc);border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.4);display:grid;gap:8px;animation:fadeIn .25s ease}
 .coach b{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:20px}
 .coach p{margin:2px 0 0;font-size:15px;line-height:1.4}
 .coach .row{gap:6px}

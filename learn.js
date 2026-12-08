@@ -60,7 +60,7 @@ const CH = [
       <p>A rune you recycle can still be exhausted for energy in the same payment, so one rune can give both.</p>
       <p>When you tap a card, every way to play it shows its cost, like “2 exhaust, recycle Fury”. Pick one and the table pays. You get 2 more runes each turn, up to 12.</p>`,
     more: [['What is the pool?', `<p>Tap one of your runes to exhaust or recycle it on purpose, ahead of a payment. That energy or power waits in your <b>pool</b>, and the next cost is paid from the pool first. The pool empties at the end of the turn. You only need this for card text the table leaves to you.</p>`],
-      ['What does a grey or rainbow dot mean?', `<p>${ANY} means power of any colour.</p>`],
+      ['What does a rainbow dot mean?', `<p>${ANY} means power of any colour.</p>`],
       ['Why not recycle all the time?', `<p>Every recycled rune leaves play, so next turn you have fewer runes to exhaust. The table keeps as many runes ready as it can and recycles the colours you need least.</p>`]] },
 
   { id: 'cards', t: 'Playing cards', min: 3,
@@ -119,7 +119,7 @@ const CH = [
       <p>Buttons you’ll use most:</p>
       <ul class="lrn-list"><li><b>Hint:</b> suggests a good next move.</li><li><b>Undo:</b> takes back your last action. Online, after 2 in a row the others are asked to allow it.</li>
       <li><b>Autopilot:</b> the bot plays for you until you turn it off.</li><li><b>Log:</b> everything that happened, in order.</li></ul>`,
-    more: [['What if a card says “Resolve by hand”?', `<p>About a quarter of cards resolve fully on their own, and most of the rest partly. When a part isn’t automated, the log flags it with ✋. Use <b>Hand tools</b> (on the card, or the <b>Tools</b> button) to adjust damage, might, score, runes and so on. Every change is logged.</p>`],
+    more: [['What if a card says “Resolve by hand”?', `<p>Most cards resolve fully or partly on their own. The Play screen shows the current numbers. When a part isn’t automated, the log flags it with ✋. Use <b>Hand tools</b> (on the card, or the <b>Tools</b> button) to adjust damage, might, score, runes and so on. Every change is logged.</p>`],
       ['Can I turn off animations or sound?', `<p>Yes, under <b>Tools</b>: card images, sound effects and animations each have a switch.</p>`],
       ['What are the coloured outlines?', `<p>Cards you can use right now glow. During a choice, the cards you can pick are highlighted.</p>`]] },
 
@@ -244,9 +244,8 @@ function kwSheet(k) {
 /* ---------------------------------------------------------------- coach tips (opt-in) */
 /* Each tip shows once, the first time its situation comes up while tips are on. ch = chapter to open for more. */
 const TIPS = {
-  first: { t: 'Who goes first?', b: 'Going first gets you on the board sooner. Going second gets you 1 extra rune on your first turn.', ch: 'setup' },
   bfpick: { t: 'Pick a battlefield', b: 'This is the battlefield you bring to the table. Tap one to read what it does.', ch: 'setup' },
-  mull: { t: 'Keep or swap your opening hand', b: 'Tap up to 2 cards you don’t want, then confirm. Swap out cards that cost 5 or more. Keep cheap units.', ch: 'setup' },
+  mull: { t: 'Keep or swap your opening hand', b: 'Tap up to 2 cards you don’t want, then press the button under them. They go to the bottom of your deck and you draw new ones. Swap out cards that cost 5 or more, and keep cheap units.', ch: 'setup' },
   turn: { t: 'Your turn', b: 'Tap a card in your hand to see what it does and every way to play it. Units go to your base. When you’re done, press End turn.', ch: 'turn' },
   runes: { t: 'Your runes', b: 'The coloured dots by your name are your runes. They pay for cards, and the table picks which ones for you. You get 2 more each turn.', ch: 'runes' },
   move: { t: 'A unit is ready to move', b: 'Tap a ready unit at your base and choose a battlefield, or drag it there. Taking a battlefield scores 1 point.', ch: 'move' },

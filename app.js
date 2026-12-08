@@ -2322,7 +2322,7 @@ function coachKey() {
   const me = humanSeat(); if (!myTurnUI(G, me)) return null;
   const P = G.pend, seen = k => S.tipSeen.includes(k);
   const pick = (...ks) => ks.find(k => k && !seen(k)) || null;
-  if (P) return P.pi === me ? pick({ first: 'first', bfpick: 'bfpick', mull: 'mull', dmg: 'dmg', target: 'target' }[P.kind]) : null;
+  if (P) return P.pi === me ? pick({ bfpick: 'bfpick', mull: 'mull', dmg: 'dmg', target: 'target' }[P.kind]) : null;
   if (G.phase !== 'main') return null;
   if (G.prio) return pick('prio');
   if (G.sd) return pick('sd');
