@@ -824,13 +824,21 @@ function fixBfArt() {
   pitRims();
 }
 // cover-fit the kept part of the image into a w by h box
-function artFit(k, w, h, keep) {
-  const [x0, y0, x1, y1] = keep, rw = (x1 - x0) * k.w, rh = (y1 - y0) * k.h, s = Math.max(w / rw, h / rh);
+/* Scale the kept part of the art to the tile. Landscape battlefields fit the kept part's full width, so the card's
+   name and rules text are never cut at the sides, and line its bottom up with the tile's bottom; the art above fills
+   the rest. When the tile is too tall for that, fall back to covering it. */
+function artFit(k, w, h, keep, wide) {
+  const [x0, y0, x1, y1] = keep, rw = (x1 - x0) * k.w, rh = (y1 - y0) * k.h;
+  if (wide) {
+    const s = w / rw, H = k.h * s;
+    if (H >= h) { const Y = Math.min(0, Math.max(h - H, h - y1 * k.h * s)); return { W: k.w * s, H, X: -x0 * k.w * s, Y }; }
+  }
+  const s = Math.max(w / rw, h / rh);
   return { W: k.w * s, H: k.h * s, X: -x0 * k.w * s - (rw * s - w) / 2, Y: -y0 * k.h * s - (rh * s - h) / 2 };
 }
 function cropArt(el, k, w, h, keep, shade) {
   if (!w || !h) return;
-  const f = artFit(k, w, h, keep), sz = `${f.W.toFixed(1)}px ${f.H.toFixed(1)}px`, pos = `${f.X.toFixed(1)}px ${f.Y.toFixed(1)}px`;
+  const f = artFit(k, w, h, keep, keep === ART_KEEP.land), sz = `${f.W.toFixed(1)}px ${f.H.toFixed(1)}px`, pos = `${f.X.toFixed(1)}px ${f.Y.toFixed(1)}px`;
   el.style.backgroundSize = shade ? `100% 100%, ${sz}` : sz;
   el.style.backgroundPosition = shade ? `0 0, ${pos}` : pos;
 }
@@ -1126,11 +1134,13 @@ function dragonSvg(id) {
     <circle cx="350" cy="154" r="5" fill="url(#ey${id})"/><circle cx="350" cy="166" r="5" fill="url(#ey${id})"/>
     <path d="M372,159 L386,160 L372,161 Z" fill="#ffd27a" class="breath"/></svg>`;
 }
+// ?debug&fxslow=N plays the Elder Dragon flight N times slower (for checking it frame by frame)
+const FX_SLOW = (/[?&]debug\b/.test(location.search) && +((/[?&]fxslow=(\d+)/.exec(location.search) || [])[1])) || 1;
 function elderIntro(e, before) {
   try { sfxElder(); } catch (er) { /* sound is optional */ }
   if (!before || RM()) return 0;
   const cardEl = document.querySelector(`#app .cd[data-u="${e.uid}"]`); if (!cardEl) return 0;
-  const T_IN = 0.85, T_LOOP = 1.75, T_CLIMB = 0.5, T_DIVE = 0.4, T_ALL = T_IN + T_LOOP + T_CLIMB + T_DIVE, landMs = T_ALL * 1000;
+  const T_IN = 0.85, T_LOOP = 1.75, T_CLIMB = 0.5, T_DIVE = 0.4, T_ALL = T_IN + T_LOOP + T_CLIMB + T_DIVE, landMs = T_ALL * 1000 * FX_SLOW;
   S.elderHide = { uid: String(e.uid), until: Date.now() + landMs, gid: S.G.gid }; hideLanding();
   S.fxHold = Math.max(S.fxHold || 0, Date.now() + landMs + 900);
   const arena = document.querySelector('#app .arena'), A = arena ? arena.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
@@ -1156,7 +1166,7 @@ function elderIntro(e, before) {
   box.append(sh, dr); document.body.appendChild(box);
   const t0 = performance.now(); let ang = Math.atan2(E.y - St.y, E.x - St.x), prev = at(0), diving = false;
   function frame(now) {
-    const t = (now - t0) / 1000;
+    const t = (now - t0) / 1000 / FX_SLOW;
     if (t >= T_ALL) { box.remove(); elderImpact(e, T); return; }
     const c = document.querySelector(`#app .cd[data-u="${e.uid}"]`); if (c) T = center(c.getBoundingClientRect());
     const p = at(t), q = at(Math.min(T_ALL - 0.001, t + 0.03)), want = Math.atan2(q.y - p.y, q.x - p.x);

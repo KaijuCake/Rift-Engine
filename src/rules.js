@@ -95,8 +95,11 @@ function nextBfPick(G, after) {
   for (let pi = after + 1; pi < G.bfs.length; pi++) {
     const ch = G.bfChoices[pi];
     if (ch.length > 1 && !G.bfPicked[pi]) {
-      if (G.bots[pi]) { G.bfs[pi].c = ch[Math.floor(rnd(G) * ch.length)]; G.bfPicked[pi] = true; continue; }
-      G.phase = 'bfpick'; G.pend = { pi, kind: 'bfpick', options: ch.slice(), label: 'Choose your battlefield' };
+      // no two players use the same battlefield: leave out ones already fixed for another seat, when anything else is left
+      const taken = new Set(G.bfs.map((b, j) => j !== pi && (G.bfPicked[j] || G.bfChoices[j].length <= 1) ? CARDS[b.c].name : null).filter(Boolean));
+      let opts = ch.filter(c => !taken.has(CARDS[c].name)); if (!opts.length) opts = ch.slice();
+      if (G.bots[pi] || opts.length === 1) { G.bfs[pi].c = opts[Math.floor(rnd(G) * opts.length)]; G.bfPicked[pi] = true; continue; }
+      G.phase = 'bfpick'; G.pend = { pi, kind: 'bfpick', options: opts, label: 'Choose your battlefield' };
       return true;
     }
   }
