@@ -465,7 +465,7 @@ function loop() {
   if (!S.net) store.set('game', { G, mode: S.mode });
   if (G.win !== null) { render(); return; }
   const a = RB.actor(G);
-  if (a >= 0 && G.bots[a]) S.timer = setTimeout(() => { RB.botStep(G); afterChange(); }, S.speed);
+  if (a >= 0 && G.bots[a]) S.timer = setTimeout(() => { const first = G.pend && G.pend.kind === 'first'; RB.botStep(G); if (first && G.first >= 0 && !(S.mode === 'watch')) toast(`${G.names[a]} chose to ${G.first === a ? 'go first' : 'go second'}`); afterChange(); }, G.pend && G.pend.kind === 'first' ? Math.max(2600, (S.rollUntil || 0) - Date.now() + 1400) : S.speed);
   render();
 }
 function afterChange() {
@@ -485,21 +485,28 @@ function doAct(a) {
 }
 
 /* ------------------------------------------------------------ board rendering */
-function cardHtml(o, extra) {
+const RM = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+function cardHtml(o, extra, attrs) {
   const G = S.G, c = card(o.c);
   const showFace = o.c !== HID() && !(o.fd && o.own !== S.me && !(S.mode === 'watch' && !S.net));
-  if (!showFace || !c) return `<button class="cd back ${extra || ''}" data-u="${o.uid}" aria-label="Face-down card"><span class="nm">${o.fd ? 'Hidden' : ''}</span></button>`;
+  const ex = attrs || '';
+  if (!showFace || !c) return `<button class="cd back ${extra || ''}" data-u="${o.uid}" ${ex} aria-label="Face-down card"><span class="nm">${o.fd ? 'Hidden' : ''}</span></button>`;
   const cls = ['cd']; const art = S.art && c.img;
   if (art) cls.push('art');
   if (c.dom.length > 1) cls.push('dual');
-  if (o.exh) cls.push('exh'); if (o.tok) cls.push('tok'); if (o.fd) cls.push('fd');
+  if (o.exh && o.zone !== 'hand') cls.push('exh'); if (o.tok) cls.push('tok'); if (o.fd) cls.push('fd');
   if (extra) cls.push(extra);
   let mt = '';
-  if (c.type === 'U' && !o.fd) { const m = RB.might(G, o), base = o.mb !== undefined ? o.mb : c.m; if (!art || m !== base || o.tok) mt = `<span class="mt ${m > base ? 'up' : m < base ? 'dn' : ''}">${m}</span>`; }
+  if (c.type === 'U' && !o.fd) {
+    const live = o.zone === 'base' || o.zone === 'bf';
+    const m = live ? RB.might(G, o) : c.m, base = o.mb !== undefined ? o.mb : c.m;
+    mt = `<span class="mt ${m > base ? 'up' : m < base ? 'dn' : ''}" title="Might ${m}">${m}</span>`;
+  }
   const cost = (c.type === 'U' || c.type === 'S' || c.type === 'G') ? `<span class="co">${c.e}${c.p ? `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(Math.min(c.p, 3)) : ''}</span>` : '';
-  const bd = [o.buff ? '+1' : '', o.stun ? 'stun' : '', c.type === 'G' && !art ? 'gear' : '', o.fd ? 'hidden' : ''].filter(Boolean).map(x => `<span>${x}</span>`).join('');
-  const w = (extra || '').includes('big') || o.zone === 'hand' ? 200 : 140;
-  return `<button class="${cls.join(' ')}" style="${domStyle(c)}" data-u="${o.uid}" aria-label="${esc(c.name)}${o.exh ? ', exhausted' : ''}">${art ? img(c, w) : ''}${cost}<span class="nm">${esc(c.name)}</span>${mt}${o.dmg ? `<span class="dm">${o.dmg}</span>` : ''}${bd ? `<span class="bd">${bd}</span>` : ''}</button>`;
+  const bd = [o.buff ? '<span class="buff">+1</span>' : '', o.stun ? '<span class="stun">Stun</span>' : '', c.type === 'G' && !art ? '<span>Gear</span>' : '', o.fd ? '<span>Hidden</span>' : ''].join('');
+  const w = o.zone === 'hand' || (extra || '').includes('big') ? 260 : 200;
+  return `<button class="${cls.join(' ')}" style="${domStyle(c)}" data-u="${o.uid}" data-dmg="${o.dmg || 0}" ${ex} aria-label="${esc(c.name)}${c.type === 'U' && !o.fd ? ', might ' + (o.zone === 'base' || o.zone === 'bf' ? RB.might(G, o) : c.m) : ''}${o.exh ? ', exhausted' : ''}">${art ? img(c, w) : ''}${cost}<span class="nm">${esc(c.name)}</span>${mt}${o.dmg ? `<span class="dm">${o.dmg}</span>` : ''}${bd ? `<span class="bd">${bd}</span>` : ''}</button>`;
 }
 function myTurnUI(G, me) { return RB.actor(G) === me && !G.bots[me] && !(S.net && S.net.role === 'spec'); }
 function cardState(o) {
@@ -517,58 +524,197 @@ function cardState(o) {
   }
   return '';
 }
-function stripHtml(pi) {
+function hudHtml(pi, side) {
   const G = S.G, p = G.P[pi], name = G.names[pi];
   const pts = Array.from({ length: RB.WIN }, (_, i) => `<i class="${i < p.pts ? 'on' : ''}"></i>`).join('');
-  const runes = p.runes.map(r => `<span class="rn ${r.exh ? 'x' : ''}" style="--d:var(--${card(r.c).dom[0]})"></span>`).join('');
-  const ready = p.runes.filter(r => !r.exh).length;
   const pool = p.pool.e || p.pool.any || Object.values(p.pool.p).some(Boolean) ? `<span class="pool">Pool ${p.pool.e ? `<span class="en">${p.pool.e}</span>` : ''}${Object.entries(p.pool.p).filter(([d, n]) => n > 0).map(([d, n]) => `<span class="rn" style="--d:var(--${d})"></span>`.repeat(n)).join('')}${'<span class="rn any"></span>'.repeat(p.pool.any)}</span>` : '';
+  const hand = side === 'op' && !(S.mode === 'watch' && !S.net) ? `<span class="backs" data-pile="hand${pi}" title="${p.hand.length} cards in hand">${'<i></i>'.repeat(Math.min(p.hand.length, 10))}</span><span class="stat">Hand <b>${p.hand.length}</b></span>` : '';
+  return `<div class="hud"><span class="who"><span class="av" style="--c:${avColor(name)}">${esc(String(name)[0] || '?')}</span>${esc(name)}${G.turn === pi && G.phase === 'main' && G.win === null ? '<span class="turnmark">Turn</span>' : ''}</span>
+    <span class="score" aria-label="${p.pts} of ${RB.WIN} points"><span class="big" data-score="${pi}">${p.pts}<small>/${RB.WIN}</small></span><span class="pts">${pts}</span></span>
+    ${hand}${p.xp ? `<span class="stat">XP <b>${p.xp}</b></span>` : ''}${pool}</div>`;
+}
+function runeRowHtml(pi) {
+  const p = S.G.P[pi];
+  const ready = p.runes.filter(r => !r.exh).length;
+  const runes = p.runes.slice().sort((a, b) => (a.exh - b.exh)).map(r => `<span class="rn ${r.exh ? 'x' : ''}" style="--d:var(--${card(r.c).dom[0]})" title="${card(r.c).dom[0]} rune${r.exh ? ', exhausted' : ''}"></span>`).join('');
+  return `<div class="runerow"><span class="rlab">Runes <b>${ready}</b>/${p.runes.length}</span><span class="runes">${runes || '<span class="rlab">none yet</span>'}</span><span class="rlab" style="margin-left:auto">Rune deck <b>${p.runeDeck.length}</b></span></div>`;
+}
+function matHtml(pi, objs, withGear) {
+  const G = S.G, p = G.P[pi], me = S.me;
   const L = p.legend && G.O[p.legend], ch = p.champ && G.O[p.champ];
-  return `<div class="strip" aria-label="${esc(name)}">
-    <span class="who"><span class="av" style="--c:${avColor(name)}">${esc(String(name)[0] || '?')}</span>${esc(name)}${G.turn === pi && G.phase === 'main' && G.win === null ? '<span class="turnmark">Turn</span>' : ''}</span>
-    <span class="pts" title="${p.pts} of ${RB.WIN} points" aria-label="${p.pts} points">${pts}</span><span class="stat"><b>${p.pts}</b>/${RB.WIN}</span>
-    <span class="stat">Hand <b>${p.hand.length}</b></span><span class="stat">Deck <b>${p.deck.length}</b></span>
-    <button class="stat" style="all:unset;cursor:pointer;font-size:13px;color:var(--mute)" data-act="trash" data-p="${pi}">Trash <b style="color:var(--ink)">${p.trash.length}</b></button>
-    ${p.xp ? `<span class="stat">XP <b>${p.xp}</b></span>` : ''}
-    <span class="runes" title="${ready} of ${p.runes.length} runes ready">${runes}<span class="stat">&nbsp;${ready}/${p.runes.length}</span></span>${pool}
-    <span class="zones">${L ? cardHtml(L, cardState(L)) : ''}${ch && ch.zone === 'champ' ? cardHtml(ch, cardState(ch)) : ''}</span></div>`;
+  const base = objs.filter(o => o.zone === 'base' && o.ctl === pi && !o.att);
+  const top = p.trash.length ? G.O[p.trash[p.trash.length - 1]] : null;
+  const topImg = top && S.art && card(top.c) && card(top.c).img ? img(card(top.c), 160) : '';
+  return `<div class="mat">
+    <div class="slot lc"><label>Legend · Champion</label>${L ? cardHtml(L, 'small ' + cardState(L)) : ''}${ch && ch.zone === 'champ' ? cardHtml(ch, 'small ' + cardState(ch)) : ''}</div>
+    <div class="slot base" data-lane="base${pi}"><label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>
+    <div class="slot piles"><label>Deck · Trash</label><span class="pile" data-pile="deck${pi}" title="${p.deck.length} cards in deck"><span class="n">${p.deck.length}</span><span class="t">Deck</span></span><button class="pile trash" data-pile="trash${pi}" data-act="trash" data-p="${pi}" title="${p.trash.length} cards in trash">${topImg}<span class="n">${p.trash.length}</span><span class="t">Trash</span></button></div>
+  </div>`;
 }
 function renderGame() {
   const G = S.G; if (!G) { nav('play'); return; }
   const me = humanSeat(); S.me = me; const op = 1 - me;
   if (!S.net && S.mode === 'hot' && !G.bots[me] && S.coverFor !== me && G.win === null && RB.actor(G) === me) { S.cover = true; S.coverFor = me; }
+  const animate = S.view === 'game' && document.querySelector('#app .table') && !RM();
+  const before = animate ? snapAnim() : null;
+  const scrolls = saveScrolls();
   const objs = Object.values(G.O);
-  const at = (z, pi, bf) => objs.filter(o => o.zone === z && o.ctl === pi && (bf === undefined || o.bf === bf) && !o.att);
   const withGear = o => cardHtml(o, cardState(o)) + objs.filter(g => g.att === o.uid).map(g => cardHtml(g, 'attached ' + cardState(g))).join('');
+  const atBf = (pi, i) => objs.filter(o => o.zone === 'bf' && o.ctl === pi && o.bf === i && !o.att);
+  const tot = (pi, i) => atBf(pi, i).filter(o => C_(o).type === 'U' && !o.fd).reduce((s, o) => s + RB.might(G, o), 0);
   const bfs = G.bfs.map((b, i) => {
     const bc = card(b.c);
     const cls = b.ctrl === me ? 'me' : b.ctrl === op ? 'op' : '';
     const sd = G.sd && G.sd.bf === i ? 'sd' : '';
     const ctl = b.ctrl === null ? 'Open' : b.ctrl === me ? (G.names[me] === 'You' ? 'Yours' : poss(G.names[me])) : poss(G.names[b.ctrl]);
     const canGo = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).map(String).includes(String(i)));
-    const bg = S.art && bc.img ? ` style="--bfimg:url('${esc(RB.imgUrl(bc, 480))}')"` : '';
-    return `<section class="bf ${cls} ${sd}" aria-label="${esc(bc.name)}"><header${bg}><button data-bf="${i}">${esc(bc.name)}</button><span class="pill">${esc(ctl)}</span></header>
-      <div class="side">${at('bf', op, i).map(withGear).join('')}</div>
-      <div class="side mine">${at('bf', me, i).map(withGear).join('')}</div>
+    const bg = S.art && bc.img ? ` style="--bfimg:url('${esc(RB.imgUrl(bc, 640))}')"` : '';
+    const t1 = tot(op, i), t2 = tot(me, i);
+    return `<section class="bf ${cls} ${sd}" data-bfi="${i}" aria-label="${esc(bc.name)}">
+      <div class="half op-side">${atBf(op, i).map(withGear).join('')}${t1 ? `<span class="tot t1">${t1} might</span>` : ''}</div>
+      <div class="band"${bg}><button data-bf="${i}">${esc(bc.name)}</button>${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
+      <div class="half my-side">${atBf(me, i).map(withGear).join('')}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
       ${canGo ? `<button class="btn pri go" data-act="mvsel" data-dest="${i}">Move ${S.sel.length} here</button>` : ''}</section>`;
   }).join('');
   const showOpHand = S.mode === 'watch' && !S.net;
-  const hand = G.P[me].hand.map(u => cardHtml(G.O[u], cardState(G.O[u]))).join('');
-  const opHand = showOpHand ? `<div class="zone"><h4>${esc(poss(G.names[op]))} hand</h4><div class="lane hand">${G.P[op].hand.map(u => cardHtml(G.O[u], '')).join('') || '<span class="muted">Empty</span>'}</div></div>` : '';
+  const spec = (S.net && S.net.role === 'spec') || showOpHand;
   const canGoBase = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).includes('base'));
-  const spec = (S.net && S.net.role === 'spec') || (S.mode === 'watch' && !S.net);
-  $('#app').innerHTML = `<div class="game"><div class="board">
-    ${stripHtml(op)}
-    <div class="zone" style="padding:4px 8px"><h4>${esc(poss(G.names[op]))} base</h4><div class="lane">${at('base', op).map(withGear).join('') || '<span class="muted" style="font-size:13px">Empty</span>'}</div></div>
-    ${opHand}
-    <div class="bfs">${bfs}</div>
-    <div class="zone"><h4><span>${spec ? esc(poss(G.names[me])) + ' base' : 'Your base'}</span>${canGoBase ? `<button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button>` : ''}</h4><div class="lane" data-z="mybase">${at('base', me).map(withGear).join('') || '<span class="muted" style="font-size:13px">Play units here, then move them to battlefields.</span>'}</div></div>
-    ${stripHtml(me)}
-    <div class="zone"><h4><span>${spec ? esc(poss(G.names[me])) + ' hand' : 'Your hand'}</span><span>${G.P[me].hand.length}</span></h4><div class="lane hand" data-z="hand">${hand || '<span class="muted">Empty</span>'}</div></div>
+  const hand = G.P[me].hand, n = hand.length;
+  const handHtml = hand.map((u, k) => cardHtml(G.O[u], cardState(G.O[u]), `style="--r:${n > 1 ? ((k - (n - 1) / 2) * Math.min(4, 24 / n)).toFixed(2) : 0}deg"`)).join('');
+  $('#app').innerHTML = `<div class="game"><div class="table">
+    <section class="side op">${hudHtml(op, 'op')}${runeRowHtml(op)}${matHtml(op, objs, withGear)}
+      ${showOpHand ? `<div class="ophand">${G.P[op].hand.map(u => cardHtml(G.O[u], '')).join('')}</div>` : ''}</section>
+    <section class="arena">${bfs}</section>
+    <section class="side me">${matHtml(me, objs, withGear)}${canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : ''}${runeRowHtml(me)}${hudHtml(me, 'me')}</section>
+    <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
   </div><aside class="side-log log" aria-label="Game log">${logHtml(160)}</aside></div>
   ${barHtml()}${overlayHtml()}`;
+  restoreScrolls(scrolls);
   const sl = document.querySelector('.side-log'); if (sl) sl.scrollTop = sl.scrollHeight;
+  if (before) runAnim(before);
+  boardEvents();
+  if (G.roll && S.rollKey !== rollKey()) startRoll();
 }
+const C_ = o => card(o.c);
+function saveScrolls() { const m = {}; document.querySelectorAll('#app [data-lane]').forEach(el => { m[el.dataset.lane] = el.scrollLeft; }); return m; }
+function restoreScrolls(m) { document.querySelectorAll('#app [data-lane]').forEach(el => { if (m[el.dataset.lane]) el.scrollLeft = m[el.dataset.lane]; }); }
+
+/* ------------------------------------------------------------ animation: FLIP moves, draws, flips, deaths, casts */
+function snapAnim() {
+  const m = new Map();
+  for (const el of document.querySelectorAll('#app .cd[data-u]')) {
+    const r = el.getBoundingClientRect(); if (!r.width) continue;
+    m.set(el.dataset.u, { r, back: el.classList.contains('back'), exh: el.classList.contains('exh'), dmg: +(el.dataset.dmg || 0), html: el.outerHTML });
+  }
+  const piles = {};
+  for (const el of document.querySelectorAll('#app [data-pile]')) piles[el.dataset.pile] = el.getBoundingClientRect();
+  return { m, piles, chain: (S.G.chain || []).map(c => c.uid) };
+}
+function center(r) { return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
+function ghost(b, to, opts) {
+  const g = document.createElement('div');
+  g.className = 'ghost'; g.innerHTML = b.html;
+  Object.assign(g.style, { left: b.r.left + 'px', top: b.r.top + 'px', width: b.r.width + 'px', height: b.r.height + 'px' });
+  const inner = g.firstElementChild; if (inner) { inner.style.width = '100%'; inner.style.height = '100%'; inner.style.transform = 'none'; inner.removeAttribute('data-u'); }
+  document.body.appendChild(g);
+  const a = center(b.r), t = to ? center(to) : { x: a.x, y: a.y - 30 };
+  const frames = opts && opts.cast
+    ? [{ translate: '0 0', scale: '1', opacity: 1 }, { translate: `${innerWidth / 2 - a.x}px ${innerHeight * 0.42 - a.y}px`, scale: '1.9', opacity: 1, offset: 0.45 }, { translate: `${innerWidth / 2 - a.x}px ${innerHeight * 0.42 - a.y}px`, scale: '1.9', opacity: 1, offset: 0.8 }, { translate: `${t.x - a.x}px ${t.y - a.y}px`, scale: '0.3', opacity: 0 }]
+    : [{ translate: '0 0', scale: '1', opacity: 1, filter: 'none' }, { translate: `${(t.x - a.x) * 0.15}px ${(t.y - a.y) * 0.15 - 14}px`, scale: '1.05', opacity: 1, filter: opts && opts.die ? 'grayscale(1) brightness(.6)' : 'none', offset: 0.25 }, { translate: `${t.x - a.x}px ${t.y - a.y}px`, scale: '0.45', opacity: 0, filter: opts && opts.die ? 'grayscale(1) brightness(.4)' : 'none' }];
+  g.animate(frames, { duration: opts && opts.cast ? 1300 : 620, easing: EASE, fill: 'forwards' }).onfinish = () => g.remove();
+}
+function runAnim(before) {
+  const G = S.G, me = S.me;
+  const now = new Map();
+  for (const el of document.querySelectorAll('#app .cd[data-u]')) now.set(el.dataset.u, el);
+  const piles = {}; for (const el of document.querySelectorAll('#app [data-pile]')) piles[el.dataset.pile] = el.getBoundingClientRect();
+  let count = 0;
+  for (const [u, el] of now) {
+    if (count > 60) break;
+    const b = before.m.get(u), r = el.getBoundingClientRect(); if (!r.width) continue;
+    const isBack = el.classList.contains('back');
+    if (b) {
+      const dx = b.r.left - r.left, dy = b.r.top - r.top, s = b.r.width / r.width;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2 || Math.abs(s - 1) > 0.04) { count++; el.animate([{ translate: `${dx}px ${dy}px`, scale: `${s}` }, { translate: '0 0', scale: '1' }], { duration: 460, easing: EASE }); }
+      if (b.back && !isBack) { count++; el.animate([{ transform: 'perspective(600px) rotateY(90deg)' }, { transform: 'perspective(600px) rotateY(0)' }], { duration: 420, easing: EASE, delay: 120, fill: 'backwards' }); }
+      const ex = el.classList.contains('exh');
+      if (b.exh !== ex) el.animate([{ transform: b.exh ? 'rotate(8deg) scale(.95)' : 'none' }, { transform: ex ? 'rotate(8deg) scale(.95)' : 'none' }], { duration: 320, easing: EASE });
+      const d = +(el.dataset.dmg || 0);
+      if (d > b.dmg) { count++; el.animate([{ rotate: '0deg', filter: 'none' }, { rotate: '-5deg', filter: 'brightness(1.6) drop-shadow(0 0 12px #e0483e)' }, { rotate: '4deg' }, { rotate: '-2deg' }, { rotate: '0deg', filter: 'none' }], { duration: 480, easing: 'ease-out' }); burst(r, 'var(--warn)', '-' + (d - b.dmg)); }
+    } else {
+      const o = G.O[u]; if (!o) continue;
+      count++;
+      let src = null, flip = false;
+      if (o.zone === 'hand' && o.own === me) src = before.piles['deck' + o.own];
+      else if (o.own !== me && (o.zone === 'base' || o.zone === 'bf') && !o.tok) { src = before.piles['hand' + o.own]; flip = !isBack; }
+      else if (o.zone === 'base' || o.zone === 'bf') src = null;
+      if (src) {
+        const a = center(src), t = center(r);
+        el.animate([{ translate: `${a.x - t.x}px ${a.y - t.y}px`, scale: '.55', opacity: 0.2 }, { translate: '0 0', scale: '1', opacity: 1 }], { duration: 560, easing: EASE, delay: Math.min(count, 6) * 40, fill: 'backwards' });
+        if (flip || (o.zone === 'hand' && o.own === me)) el.animate([{ transform: 'perspective(600px) rotateY(180deg)', filter: 'brightness(.4)' }, { transform: 'perspective(600px) rotateY(0)', filter: 'none' }], { duration: 560, easing: EASE, delay: Math.min(count, 6) * 40, fill: 'backwards' });
+      } else {
+        el.animate([{ scale: '.4', opacity: 0, filter: 'brightness(2.2)' }, { scale: '1.08', opacity: 1, offset: 0.7 }, { scale: '1', filter: 'none' }], { duration: 420, easing: EASE });
+      }
+    }
+  }
+  // cards that left the board or hand
+  const newChain = (G.chain || []).map(c => c.uid).filter(u => !before.chain.includes(u));
+  for (const [u, b] of before.m) {
+    if (now.has(u)) continue;
+    const o = G.O[u];
+    if (!o) { ghost(b, null, { die: true }); continue; }
+    if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); continue; }
+    if (o.zone === 'trash') ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' });
+    else if (o.zone === 'deck') ghost(b, piles['deck' + o.own]);
+    else if (o.zone === 'hand') ghost(b, piles['hand' + o.own]);
+  }
+  // opponent casts appear as a reveal in the middle of the table
+  for (const u of newChain) { const o = G.O[u]; if (o && o.own !== me && !before.m.has(u)) reveal(o); }
+}
+function reveal(o) {
+  const c = card(o.c); if (!c) return;
+  const g = document.createElement('div'); g.className = 'reveal';
+  g.innerHTML = S.art && c.img ? `<img src="${esc(RB.imgUrl(c, 400))}" alt="">` : `<div class="zt" style="${domStyle(c)}"><b class="cn">${esc(c.name)}</b><div class="rt">${rt(c.text)}</div></div>`;
+  document.body.appendChild(g);
+  g.animate([{ opacity: 0, transform: 'translate(-50%,-50%) perspective(800px) rotateY(90deg) scale(.7)' }, { opacity: 1, transform: 'translate(-50%,-50%) perspective(800px) rotateY(0) scale(1)', offset: 0.25 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.8 }, { opacity: 0, transform: 'translate(-50%,-60%) scale(.9)' }], { duration: 1700, easing: EASE, fill: 'forwards' }).onfinish = () => g.remove();
+}
+function burst(r, color, text) {
+  if (RM()) return;
+  const b = document.createElement('div'); b.className = 'burst'; b.textContent = text; b.style.color = color;
+  Object.assign(b.style, { left: (r.left + r.width / 2) + 'px', top: (r.top + r.height * 0.35) + 'px' });
+  document.body.appendChild(b);
+  b.animate([{ opacity: 0, transform: 'translate(-50%,0) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-18px) scale(1.15)', offset: 0.3 }, { opacity: 0, transform: 'translate(-50%,-46px) scale(1)' }], { duration: 900, easing: 'ease-out', fill: 'forwards' }).onfinish = () => b.remove();
+}
+/* table-wide moments: new turn banner, scoring pops, combat and conquer flashes */
+function boardEvents() {
+  const G = S.G, me = S.me;
+  const pts = G.P.map(p => p.pts);
+  if (S.evGame !== G) { S.evGame = G; S.evPts = pts; S.evTn = G.tn; S.evLog = G.log.length; return; }
+  if (RM()) { S.evPts = pts; S.evTn = G.tn; S.evLog = G.log.length; return; }
+  pts.forEach((v, pi) => { if (S.evPts && v > S.evPts[pi]) { const el = document.querySelector(`[data-score="${pi}"]`); if (el) { el.animate([{ scale: '1' }, { scale: '1.6', color: pi === me ? 'var(--acc)' : 'var(--warn)' }, { scale: '1' }], { duration: 600, easing: EASE }); burst(el.getBoundingClientRect(), pi === me ? 'var(--acc)' : 'var(--warn)', '+' + (v - S.evPts[pi])); } } });
+  if (G.tn !== S.evTn && G.phase === 'main' && G.win === null) banner(G.turn === me && !(S.mode === 'watch' && !S.net) ? 'Your turn' : poss(G.names[G.turn]) + ' turn', G.turn === me);
+  const fresh = G.log.length >= (S.evLog || 0) ? G.log.slice(S.evLog || 0).slice(-12) : [];
+  for (const l of fresh) {
+    let m = l.t.match(/^(?:Combat|Showdown) at (.+)\.$/);
+    if (m) flashBf(m[1], 'var(--acc)', l.t.startsWith('Combat'));
+    m = l.t.match(/ conquers (.+)\.$/);
+    if (m) flashBf(m[1], l.pi === me ? 'var(--acc)' : 'var(--warn)', false, true);
+  }
+  S.evPts = pts; S.evTn = G.tn; S.evLog = G.log.length;
+}
+function flashBf(name, color, clash, conquer) {
+  const i = S.G.bfs.findIndex(b => card(b.c).name === name); if (i < 0) return;
+  const el = document.querySelector(`.bf[data-bfi="${i}"]`); if (!el) return;
+  el.animate([{ boxShadow: `0 0 0 2px ${color}, 0 0 0 0 ${color}` }, { boxShadow: `0 0 0 3px ${color}, 0 0 40px 6px ${color}` }, { boxShadow: `0 0 0 2px ${color}, 0 0 0 0 transparent` }], { duration: clash ? 700 : 900, easing: 'ease-out' });
+  if (clash) { const band = el.querySelector('.band'); if (band) band.animate([{ scale: '1' }, { scale: '1.04' }, { scale: '1' }], { duration: 380, easing: EASE }); }
+  if (conquer) burst(el.querySelector('.band').getBoundingClientRect(), color, 'Conquered');
+}
+function banner(text, mine) {
+  const b = document.createElement('div'); b.className = 'turnban' + (mine ? ' mine' : '');
+  b.innerHTML = `<span>${esc(text)}</span>`; document.body.appendChild(b);
+  b.animate([{ opacity: 0, clipPath: 'inset(0 50% 0 50%)' }, { opacity: 1, clipPath: 'inset(0 0 0 0)', offset: 0.2 }, { opacity: 1, offset: 0.75 }, { opacity: 0, clipPath: 'inset(0 0 0 0)' }], { duration: 1500, easing: EASE, fill: 'forwards' }).onfinish = () => b.remove();
+}
+
 function logHtml(n) {
   const G = S.G, me = humanSeat();
   return G.log.slice(-n).map(l => `<p class="${l.pi >= 0 ? 'p' + (l.pi === me ? 0 : 1) : ''} ${l.t.startsWith('—') ? 'turn' : ''} ${l.t.startsWith('✋') ? 'man' : ''}">${esc(youFix(l.t))}</p>`).join('')
@@ -601,12 +747,37 @@ function barHtml() {
   if (G.win === null) btns.push(['logsheet', 'Log'], ['leave', 'Leave']);
   return `<div class="bar"><div class="msgl">${netp}${msg}</div><div class="row">${btns.map(([k, t, c, dis]) => `<button class="btn sm ${c || ''}" data-act="${k}" ${dis ? 'disabled' : ''}>${t}</button>`).join('')}</div></div>`;
 }
+const DIE = (n, cls, id) => `<svg viewBox="0 0 100 100" aria-hidden="true"><path class="face" d="M50 3 93 27.5v45L50 97 7 72.5v-45z" fill="#163f42" stroke="#5fe0d3" stroke-width="3"/><path d="M50 3 27 40h46zM27 40 7 72.5M73 40l20 32.5M27 40 50 97l23-57" fill="none" stroke="#5fe0d3" stroke-opacity=".35" stroke-width="2"/><text class="num" ${id ? `id="${id}"` : ''} x="50" y="66" text-anchor="middle" fill="#fff">${n}</text></svg>`;
+function rollKey() { const G = S.G; return G && G.roll ? G.roll.r.join('-') + '|' + G.names.join('|') + '|' + (G.log[0] ? G.log[0].t : '') : ''; }
+function startRoll() {
+  const G = S.G; S.rollKey = rollKey(); S.rollUntil = RM() ? 0 : Date.now() + 1400;
+  if (!S.rollUntil) return;
+  clearInterval(S.rollIv);
+  S.rollIv = setInterval(() => {
+    const d0 = document.getElementById('die0'), d1 = document.getElementById('die1');
+    if (Date.now() >= S.rollUntil || !d0) { clearInterval(S.rollIv); if (S.view === 'game') renderGame(); return; }
+    d0.textContent = 1 + Math.floor(Math.random() * 20); d1.textContent = 1 + Math.floor(Math.random() * 20);
+  }, 70);
+}
+function rollOverlay() {
+  const G = S.G, me = humanSeat(), P = G.pend, R = G.roll;
+  const rolling = S.rollUntil && Date.now() < S.rollUntil;
+  const order = [me, 1 - me];
+  const dice = order.map((pi, k) => `<div class="die ${!rolling && R.w === pi ? 'win' : ''} ${rolling ? 'rolling' : ''}">${DIE(rolling ? '?' : R.r[pi], '', rolling ? 'die' + k : '')}<b>${esc(G.names[pi])}</b><small>${rolling ? 'Rolling…' : 'rolled ' + R.r[pi]}</small></div>`).join('');
+  const chooser = P && P.kind === 'first' && P.pi === me && myTurnUI(G, me);
+  let foot;
+  if (rolling) foot = '<p class="muted">Rolling for turn order…</p>';
+  else if (chooser) foot = `<p>${G.names[me] === 'You' ? 'You' : esc(G.names[me])} rolled higher${R.rerolls ? ' after a tie' : ''}. Go first or second?</p><p class="muted" style="font-size:14px;margin-top:-6px">Going second, you channel an extra rune on your first turn.</p><div class="row" style="justify-content:center"><button class="btn pri" data-act="gofirst" data-first="1">Go first</button><button class="btn" data-act="gofirst" data-first="0">Go second</button></div>`;
+  else foot = `<p class="muted">${esc(G.names[R.w])} rolled higher and is choosing…</p>`;
+  return `<div class="cover roll"><div><h2 class="cn">Roll for turn order</h2><p class="muted" style="margin:0">Each player rolls a d20. High roll picks who goes first.</p><div class="dice">${dice}</div>${foot}</div></div>`;
+}
 function overlayHtml() {
   const G = S.G, me = humanSeat(), P = G.pend;
+  if (G.roll && G.phase === 'roll' && !S.cover) return rollOverlay();
   if (S.cover) return `<div class="cover"><div><h2 class="cn">${esc(poss(G.names[me]))} turn to act</h2><p class="muted">Pass the device, then reveal.</p><button class="btn pri" data-act="uncover">Reveal my hand</button></div></div>`;
   if (P && P.kind === 'mull' && P.pi === me && myTurnUI(G, me)) {
     return `<div class="cover"><div><h2 class="cn">Opening hand</h2><p class="muted">Tap up to 2 cards to put on the bottom and redraw. ${G.first === me ? 'You go first.' : 'You go second and channel an extra rune on turn 1.'}</p>
-    <div class="mull">${G.P[me].hand.map(u => cardHtml(G.O[u], 'big ' + (S.picks.includes(u) ? 'pick' : '')).replace('data-u=', 'data-mu=')).join('')}</div>
+    <div class="mull" style="--cw:clamp(96px,22vw,150px);--ch:calc(var(--cw) * 1.396)">${G.P[me].hand.map(u => cardHtml(G.O[u], 'big ' + (S.picks.includes(u) ? 'pick' : '')).replace('data-u=', 'data-mu=')).join('')}</div>
     <button class="btn pri" data-act="mull">${S.picks.length ? 'Redraw ' + S.picks.length : 'Keep hand'}</button></div></div>`;
   }
   if (G.win !== null) {
@@ -790,6 +961,7 @@ document.addEventListener('click', async e => {
     }
     case 'uncover': S.cover = false; renderGame(); return;
     case 'mull': doAct({ t: 'answer', uids: S.picks.slice() }); return;
+    case 'gofirst': doAct({ t: 'answer', first: t.dataset.first === '1' }); return;
     case 'end': if (S.selMode) { S.selMode = false; S.sel = []; } doAct({ t: 'end' }); return;
     case 'pass': doAct({ t: 'pass' }); return;
     case 'confirm': doAct({ t: 'answer', uids: S.picks.slice() }); return;

@@ -453,7 +453,7 @@ function resetObj(o) { Object.assign(o, { bf: -1, exh: false, dmg: 0, buff: 0, t
 function newGame(decks, opts) {
   opts = Object.assign({ seed: (Math.random() * 2 ** 31) | 0, names: ['You', 'Bot'], bots: [false, true], first: -1 }, opts || {});
   const G = { v: 1, rs: opts.seed >>> 0, O: {}, nid: 1, P: [], bfs: [], tn: 0, turn: 0, phase: 'mull', chain: [], prio: null, sd: null,
-    pend: null, q: [], log: [], win: null, names: opts.names, bots: opts.bots.slice(), first: 0, auto: [true, true] };
+    pend: null, q: [], log: [], win: null, names: opts.names, bots: opts.bots.slice(), first: -1, auto: [true, true] };
   for (let pi = 0; pi < 2; pi++) {
     const d = decks[pi];
     const p = { pts: 0, deck: [], runeDeck: [], runes: [], hand: [], trash: [], pool: { e: 0, p: {}, any: 0 }, xp: 0, played: 0, scored: [], started: false, legend: null, champ: null, mullDone: false };
@@ -470,12 +470,23 @@ function newGame(decks, opts) {
     const pool = decks[pi].bfs.length ? decks[pi].bfs : CARDS.filter(c => c.type === 'B' && c.sup !== 'Token').map(c => c.i);
     G.bfs.push({ c: pool[Math.floor(rnd(G) * pool.length)], owner: pi, ctrl: null });
   }
-  G.first = opts.first >= 0 ? opts.first : (rnd(G) < 0.5 ? 0 : 1);
-  G.turn = G.first;
-  log(G, `${G.names[G.first]} goes first. Battlefields: ${G.bfs.map(b => CARDS[b.c].name).join(' and ')}.`);
-  for (let pi = 0; pi < 2; pi++) draw(G, pi, 4, true);
-  G.pend = { pi: G.first, kind: 'mull', n: 2 };
+  log(G, `Battlefields: ${G.bfs.map(b => CARDS[b.c].name).join(' and ')}.`);
+  if (opts.first >= 0) { setFirst(G, opts.first); return G; }
+  // roll for turn order: each player rolls a d20, ties re-roll; the high roller chooses
+  let r = [0, 0], tries = 0;
+  do { r = [1 + Math.floor(rnd(G) * 20), 1 + Math.floor(rnd(G) * 20)]; } while (r[0] === r[1] && ++tries < 50);
+  const w = r[0] > r[1] ? 0 : 1;
+  G.roll = { r, w, rerolls: tries };
+  G.phase = 'roll';
+  log(G, `Roll for turn order: ${G.names[0]} rolls ${r[0]}, ${G.names[1]} rolls ${r[1]}${tries ? ' (after ' + tries + ' tie' + (tries > 1 ? 's' : '') + ')' : ''}. ${G.names[w]} chooses.`, w);
+  G.pend = { pi: w, kind: 'first' };
   return G;
+}
+function setFirst(G, pi) {
+  G.first = pi; G.turn = pi; G.phase = 'mull';
+  log(G, `${G.names[pi]} goes first.`, pi);
+  for (let q = 0; q < 2; q++) draw(G, q, 4, true);
+  G.pend = { pi, kind: 'mull', n: 2 };
 }
 
 /* --------------------------------------------------------- might & keywords */
@@ -711,6 +722,13 @@ function act_(G, pi, a) {
 }
 function answer(G, pi, a) {
   const P = G.pend, p = G.P[pi];
+  if (P.kind === 'first') {
+    const goFirst = a.first === undefined ? true : !!a.first;
+    G.pend = null;
+    log(G, `${G.names[pi]} chooses to go ${goFirst ? 'first' : 'second'}.`, pi);
+    setFirst(G, goFirst ? pi : other(pi));
+    return;
+  }
   if (P.kind === 'mull') {
     const pick = (a.uids || []).filter(u => p.hand.includes(u)).slice(0, 2);
     for (const u of pick) { p.hand.splice(p.hand.indexOf(u), 1); }
@@ -1255,6 +1273,7 @@ function botAction(G, pi) {
   if (G.win !== null) return null;
   if (G.pend && G.pend.pi === pi) {
     const P = G.pend, p = G.P[pi];
+    if (P.kind === 'first') return { t: 'answer', first: true };
     if (P.kind === 'mull') return { t: 'answer', uids: p.hand.filter(u => C(G.O[u]).e >= 5).slice(0, 2) };
     if (P.kind === 'discard') return { t: 'answer', uids: botDiscard(G, pi, P.n) };
     if (P.kind === 'target') return { t: 'answer', auto: true };

@@ -1,6 +1,7 @@
 /* Rift Engine networking: one interface over three transports.
    - "claude": the Claude artifact `room` capability (named rooms), used when the page runs as a Claude artifact.
-   - "peer":   WebRTC data channels through the public PeerJS broker, used on the standalone site.
+   - "relay":  MQTT over secure WebSockets through public brokers, used on the standalone site (works behind NATs and firewalls).
+   - "peer":   WebRTC data channels through the public PeerJS broker (optional: add ?net=p2p).
    - "local":  BroadcastChannel between tabs of one browser (testing).
    Messages are JSON. Large payloads are gzip-compressed (when available) and split into chunks. */
 (function (root) {
@@ -114,6 +115,82 @@ async function peerTransport(code, isHost) {
   return ep;
 }
 
+
+/* ---- Relay (MQTT over secure WebSockets through public brokers) ----
+   Works on any network that can load a web page: no direct browser-to-browser link is needed.
+   Messages go to every reachable broker and are de-duplicated; payloads are AES-GCM encrypted with a key
+   derived from the room code, so only people with the code can read them. */
+const BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
+function loadMqtt() {
+  if (window.mqtt) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/mqtt@5.16.1/dist/mqtt.min.js';
+    s.onload = res; s.onerror = () => rej(new Error('Could not load the networking library.'));
+    document.head.appendChild(s);
+  });
+}
+async function roomKey(code) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode('rift-engine:' + code.toUpperCase()), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('rift-engine-room-v1'), iterations: 60000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+const b64 = buf => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = str => { const s = atob(str); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; };
+async function relayTransport(code) {
+  await loadMqtt();
+  const key = await roomKey(code);
+  const me = 'p' + rid() + rid();
+  const topic = 'rift-engine/v1/' + code.toLowerCase();
+  const raw = { kind: 'relay', onRaw: null };
+  const ep = makeEndpoint(raw, { chunk: 24000 }); ep.me = me;
+  const seen = new Map(), lastSeen = new Map();
+  const clients = [];
+  const onMessage = async (t, payload) => {
+    let env; try { env = JSON.parse(new TextDecoder().decode(payload)); } catch (e) { return; }
+    if (!env || env.f === me || typeof env.c !== 'string') return;
+    let pkt;
+    try { const all = unb64(env.c); const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, 12) }, key, all.slice(12)); pkt = JSON.parse(new TextDecoder().decode(plain)); } catch (e) { return; }
+    const id = env.f + ':' + env.m; if (seen.has(id)) return; seen.set(id, Date.now());
+    if (seen.size > 2000) { const cut = Date.now() - 60000; for (const [k, v] of seen) if (v < cut) seen.delete(k); }
+    const was = lastSeen.has(env.f); lastSeen.set(env.f, Date.now());
+    if (!was && ep.onPeers) ep.onPeers({ joined: [env.f], left: [] });
+    if (pkt && pkt.hb) return;
+    raw.onRaw(pkt, env.f);
+  };
+  const connectOne = url => new Promise(res => {
+    let done = false;
+    const c = window.mqtt.connect(url, { clientId: 'rift_' + rid() + rid(), clean: true, connectTimeout: 8000, reconnectPeriod: 3000, keepalive: 30 });
+    const t = setTimeout(() => { if (!done) { done = true; res(null); try { c.end(true); } catch (e) {} } }, 9000);
+    c.on('connect', () => { c.subscribe(topic, { qos: 0 }); if (!done) { done = true; clearTimeout(t); res(c); } });
+    c.on('message', onMessage);
+    c.on('error', () => {});
+  });
+  const results = await Promise.all(BROKERS.map(connectOne));
+  for (const c of results) if (c) clients.push(c);
+  if (!clients.length) throw new Error('Could not reach the room relay. Check your connection and try again.');
+  let n = 0;
+  const publish = async pkt => {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(pkt)));
+    const all = new Uint8Array(12 + ct.byteLength); all.set(iv); all.set(new Uint8Array(ct), 12);
+    const msg = JSON.stringify({ f: me, m: ++n, c: b64(all) });
+    for (const c of clients) if (c.connected) c.publish(topic, msg, { qos: 0 });
+  };
+  raw.send = pkt => publish(pkt);
+  raw.peers = () => [...lastSeen.keys()];
+  const hb = setInterval(() => {
+    publish({ hb: 1 });
+    const now = Date.now();
+    for (const [p, t] of lastSeen) if (now - t > 16000) { lastSeen.delete(p); ep.onPeers && ep.onPeers({ joined: [], left: [p] }); }
+    const up = clients.some(c => c.connected);
+    if (ep.onStatus) ep.onStatus(up ? 'open' : 'reconnecting');
+  }, 4000);
+  publish({ hb: 1 });
+  raw.close = () => { clearInterval(hb); for (const c of clients) { try { c.end(true); } catch (e) {} } };
+  ep.relays = clients.length;
+  return ep;
+}
+
 /* ---- BroadcastChannel (same browser, for testing) ---- */
 async function localTransport(code) {
   const bc = new BroadcastChannel('rift-' + code);
@@ -136,14 +213,16 @@ async function localTransport(code) {
 async function open(kind, code, isHost) {
   if (kind === 'claude') return claudeTransport(code);
   if (kind === 'local') return localTransport(code);
+  if (kind === 'relay') return relayTransport(code);
   const ep = await peerTransport(code, isHost);
   if (!isHost) await ep.connectTo();
   return ep;
 }
 async function available() {
   if (/[?&]net=local\b/.test(location.search)) return 'local';
+  if (/[?&]net=p2p\b/.test(location.search)) return 'peer';
   if (window.claude && window.claude.use) { const r = await window.claude.use('room'); return r ? 'claude' : null; }
-  return 'peer';
+  return 'relay';
 }
 root.RiftNet = { open, available, newCode, pack, unpack };
 })(window);
