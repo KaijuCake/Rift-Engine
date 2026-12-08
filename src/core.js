@@ -48,7 +48,7 @@ function parseKeywords(t) {
   const kw = {};
   const num = (re) => { const m = t.match(re); return m ? (m[1] ? +m[1] : 1) : 0; };
   // only count keywords that describe this card (not "give a unit [Assault]")
-  const own = t.replace(/give[^.]*?\]/gi, '').replace(/(?:with|have|has|gains?|get) \[[^\]]+\]/gi, '').replace(/units? (?:here )?have \[[^\]]+\]/gi, '').replace(/\[Level \d+\] \[>\][^.]*\./g, '');
+  const own = t.replace(/give[^.]*?\]/gi, '').replace(/(?:with|have|has|gains?|get) \[[^\]]+\]/gi, '').replace(/units? (?:here )?have \[[^\]]+\]/gi, '').replace(/\[Level \d+\] \[>\][^.]*\./g, '').replace(/\[Empowered\] \[>\][^.]*\./g, '');
   const has = k => new RegExp('\\[' + k + '(?: \\d+)?\\]', 'i').test(own);
   kw.assault = /\[Assault/.test(own) ? (num(/\[Assault (\d+)\]/) || 1) : 0;
   kw.shield = /\[Shield/.test(own) ? (num(/\[Shield (\d+)\]/) || 1) : 0;
@@ -74,6 +74,8 @@ function parseCost(s) {
   }
   const d = s.match(/discard (\d+)/i); if (d) c.discard = +d[1];
   if (/kill this/i.test(s)) c.killThis = true;
+  if (/disempower (?:me|this)/i.test(s)) c.disemp = true;
+  if (/discard an? spell/i.test(s)) { c.discard = 1; c.discardType = 'S'; }
   const x = s.match(/spend (\d+) xp/i); if (x) c.xp = +x[1];
   return c;
 }
@@ -107,6 +109,7 @@ function parseTarget(ph) {
   return f;
 }
 function parseClause(c) {
+  const may = /^(?:then,? )?(?:you may|may) /i.test(c.trim());
   c = c.trim().replace(/^then,? /, '').replace(/^(?:you may|may) /, '').replace(/[.]$/, '').replace(/^\[(stun|buff)\] /i, (x, k) => k.toLowerCase() + ' ');
   if (!c) return [];
   let m;
@@ -125,6 +128,14 @@ function parseClause(c) {
   if ((m = c.match(/^exhaust (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'exhaust', t }] : null; }
   if ((m = c.match(/^return (.+?) to (?:its|their) owners?'?s? hands?$/))) { const t = T(m[1]); return t ? [{ op: 'bounce', t }] : null; }
   if ((m = c.match(/^(?:recall|move) (.+?)(?: to (?:its|their) base)?$/)) && /^recall|to (?:its|their) base$/.test(c)) { const t = T(m[1]); return t ? [{ op: 'recall', t }] : null; }
+  // moving a unit somewhere other than its base: "Move an enemy unit.", "...to that battlefield", "...to a battlefield where you have units"
+  if ((m = c.match(/^move (.+?)(?: to (here|this battlefield|that battlefield|my battlefield|a battlefield where you have units|a location where there's a unit with the same controller))?$/)) && !/ to (?:its|their) base$/.test(c)) {
+    const t = T(m[1]); if (!t || t.self || t.prev || t.all) return null;
+    const dest = !m[2] ? 'any' : /where you have units/.test(m[2]) ? 'youHave' : /same controller/.test(m[2]) ? 'withCtl' : 'here';
+    if (dest === 'here') t.notHere = true;
+    if (may) t.upTo = true;
+    return [{ op: 'moveU', t, dest }];
+  }
   if ((m = c.match(/^heal (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'heal', t }] : null; }
   if ((m = c.match(/^channel (\d+|a|one|two) runes?( exhausted)?$/))) return [{ op: 'channel', n: NUMW[m[1]] || +m[1], exh: !!m[2] }];
   if ((m = c.match(/^play (a|an|one|two|three|four|\d+) (ready )?(gold) gear tokens?( exhausted)?(?: (?:to|in|into) your base)?$/i)))
@@ -135,7 +146,14 @@ function parseClause(c) {
   if ((m = c.match(/^(?:you )?(?:score|gain) (\d+|a) points?$/))) return [{ op: 'score', n: +m[1] || 1 }];
   if (/^counter (?:a|that|an enemy) spell$/.test(c)) return [{ op: 'counter' }];
   if ((m = c.match(/^gain (\d+) xp$/))) return [{ op: 'xp', n: +m[1] }];
-  if (/^\[?predict\]?$/i.test(c)) return [{ op: 'predict', n: 1 }];
+  if (/^empower (?:me|this)$/.test(c)) return [{ op: 'empower', t: { self: true } }];
+  if (/^disempower (?:me|this)$/.test(c)) return [{ op: 'disempower', t: { self: true } }];
+  { const pm = c.match(/^\[?predict(?: (\d+))?\]?$/i); if (pm) return [{ op: 'predict', n: +pm[1] || 1 }]; }
+  { const pm = c.match(/^\[?predict (\d+)\]?, then draw (\d+)$/i); if (pm) return [{ op: 'predict', n: +pm[1] }, { op: 'draw', n: +pm[2] }]; }
+  // equipment moves: "attach a detached/an attached Equipment you control to a unit you control", Angle Shot's attach-or-detach
+  if ((m = c.match(/^attach (?:a|an) (?:(detached|attached) )?equipment you control to a unit you control$/i))) return [{ op: 'moveEq', from: m[1] || 'any' }];
+  if (/^attach or detach an equipment$/i.test(c)) return [{ op: 'moveEq', from: 'any', side: 'any', detach: true }];
+  if (/^you may detach it$/i.test(c)) return null;
   if ((m = c.match(/^reveal the top card of your main deck, drawing it if it's a (spell|unit|gear)$/i))) return [{ op: 'revealDraw', type: { spell: 'S', unit: 'U', gear: 'G' }[m[1]] }];
   if ((m = c.match(/^pay ((?:\{[^}]+\})+) to (.+)$/))) { const sub = parseOps(m[2].charAt(0).toUpperCase() + m[2].slice(1) + '.'); return sub.manual.length || !sub.ops.length ? null : [{ op: 'mayPay', cost: parseCost(m[1]), ops: sub.ops }]; }
   return null;
@@ -170,7 +188,8 @@ const ADDL_WHAT = [
   [/^return a friendly gear to its owner's hand$/, () => ({ k: 'bounce', t: { side: 'friend', kinds: ['G'], where: 'any', n: 1, notSelf: true } })],
   [/^spend a buff$/, () => ({ k: 'unbuff', t: { side: 'friend', kinds: ['U'], where: 'any', n: 1, notSelf: true, buffed: true } })],
   [/^exhaust your legend$/, () => ({ k: 'legend' })],
-  [/^pay ((?:\{[^}]+\})+)$/, m => ({ k: 'pay', cost: parseCost(m[1]) })],
+  // the phrase is lowercased for matching; restore the capital so {calm} parses as Calm power, not nothing
+  [/^pay ((?:\{[^}]+\})+)$/, m => ({ k: 'pay', cost: parseCost(m[1].replace(/\{([a-z])([a-z]*)\}/g, (x, a, b) => '{' + a.toUpperCase() + b + '}')) })],
 ];
 function addlWhat(ph) {
   ph = ph.trim().toLowerCase().replace(/\.$/, '');
@@ -224,10 +243,24 @@ function parseAddl(c, fx, sents) {
 function parseCard(c) {
   const fx = { move: null, play: null, conquer: null, hold: null, death: null, attack: null, defend: null,
     begin: null, youConquer: null, youHold: null, end: null, bfConquer: null, bfHold: null,
-    abilities: [], statics: [], legionCost: 0, manual: [], legion: false };
+    abilities: [], statics: [], legionCost: 0, manual: [], legion: false, empM: 0, empKw: {}, becomeEmp: null };
   const t = c.text;
   if (!t) { fx.auto = true; return fx; }
+  if (/(?:^|[\s(])(?:This enters|I enter) exhausted\./i.test(t)) fx.entersExh = true;
   let body = t.replace(/\([^()]*\)/g, '').replace(/\s+/g, ' ').trim();
+  body = body.replace(/(?:^|\s)This enters exhausted\.\s*/gi, ' ').trim();
+  // [Empower] COST: an ability that empowers this card, usable only while it isn't Empowered
+  body = body.replace(/\[Empower\] (?:— )?((?:\{[^}]+\}|Discard (?:\d+|an? spell)|Kill a friendly unit|, )+?)(?: or ((?:\{[^}]+\})+))?(?:\.? This ability costs \{(\d+)\} less (if you control (\d+) or fewer runes|for each rune you control))?(?:\.|(?=\s)|$)/i, (x, cost, alt, red, how, lim) => {
+    const reduce = red ? { n: +red, each: /each rune/.test(how), max: lim ? +lim : null } : null;
+    for (const cs of [cost, alt].filter(Boolean)) {
+      const pc = parseCost(cs.replace(/,\s*$/, ''));
+      const pre = /Kill a friendly unit/i.test(cs) ? [{ op: 'kill', t: parseTarget('a friendly unit') }] : [];
+      fx.abilities.push({ cost: pc, ops: pre.concat([{ op: 'empower', t: { self: true } }]), manual: [], text: `[Empower] ${cs.replace(/,\s*$/, '').trim()}: Empower ${c.type === 'G' ? 'this' : 'me'}.`, speed: '', emp: true, reduce, restrict: 'Use only if not Empowered.' });
+    }
+    fx.empower = true;
+    return ' ';
+  }).replace(/\s+/g, ' ').trim();
+  body = body.replace(/Choose a unit and an Equipment with the same controller\. Attach that Equipment to that unit or detach that Equipment from that unit\./i, 'Attach or detach an Equipment.');
   body = body.replace(/reveal the top card of your Main Deck\. If it's an? (spell|unit|gear), draw it\./gi, "reveal the top card of your Main Deck, drawing it if it's a $1.");
   body = body.replace(/When you play me, choose up to (one|two) (enemy|friendly)? ?units? at each location\. Deal (\d+) to (?:them|it)\./gi, (x, n, side, d) => `When you play me, deal ${d} to up to ${n} ${side ? side + ' ' : ''}unit at each location.`);
   body = body.replace(/\[Equip\] (?:\{[^}]+\})+\s*/g, '').replace(/\[Repeat\] (?:\{[^}]+\})+\s*/g, '');
@@ -260,7 +293,7 @@ function parseCard(c) {
     [/^\[Level (\d+)\] \[>\] I have \+(\d+) \{M\}(?: and enter ready)?\.?$/i, m => ({ k: 'level', lv: +m[1], n: +m[2], ready: /enter ready/.test(m[0]) })],
     [/^\[Legion\] — I cost \{(\d+)\} less\.?$/i, m => ({ k: 'legionCost', n: +m[1] })],
   ];
-  const ABIL = /^(?:\[(Reaction|Action)\](?:, \[Legion\])? (?:\[>\] )?)?((?:(?:Discard \d+|Kill this|Spend \d+ XP|Exhaust me|\{[^}]+\})(?:, | )?)+): (?:\[(Reaction|Action)\](?:, \[Legion\])? — )?(.+)$/;
+  const ABIL = /^(?:\[(Reaction|Action)\](?:, \[Legion\])? (?:\[>\] )?)?((?:(?:Discard \d+|Kill this|Spend \d+ XP|Exhaust me|Disempower (?:me|this)|\{[^}]+\})(?:, | )?)+): (?:\[(Reaction|Action)\](?:, \[Legion\])? — )?(.+)$/;
   let sents = body.split(/(?<=[.!])\s+(?=[A-Z\[{])/).map(x => x.trim()).filter(Boolean);
   sents = parseAddl(c, fx, sents);
   const spellBody = [];
@@ -275,12 +308,29 @@ function parseCard(c) {
     let bm = s.match(/^As you play me, add the (.+?) battlefield token to the board if it's not there already\.$/i);
     if (bm) { fx.addBf = bm[1]; skipNext = /^If you do, I enter there\.$/i; continue; }
     let done = false;
+    const em = s0.replace(KWL, '').replace(/^[\s,—]+/, '').match(/^\[Empowered\] \[>\] (?:\[>>\] )?(.+)$/);
+    if (em) {
+      const hv = em[1].match(/^I have (.+?)\.?$/);
+      if (hv) {
+        const parts = hv[1].split(/,? and |, /), left = [];
+        for (const pt of parts) {
+          let q;
+          if ((q = pt.match(/^\+(\d+) \{M\}$/))) fx.empM += +q[1];
+          else if ((q = pt.match(/^\[(Assault|Shield|Deflect|Tank|Ganking|Backline)(?: (\d+))?\]$/))) fx.empKw[q[1].toLowerCase()] = +(q[2] || 1);
+          else left.push(pt);
+        }
+        if (left.length) fx.manual.push('While Empowered: ' + left.map(x => /^can/.test(x) ? 'I ' + x : 'I have ' + x).join(' and ') + '.');
+      } else fx.manual.push('While Empowered: ' + em[1]);
+      continue;
+    }
+    const be = s.match(/^When I become \[?Empowered\]?, (.+)$/i);
+    if (be) { const r = parseOps(be[1]); fx.becomeEmp = r.ops; if (r.manual.length) fx.manual.push('When Empowered: ' + r.manual.join(' ')); continue; }
     for (const [re, f] of STAT) { const m = s.match(re); if (m) { const st = f(m); if (st.k === 'legionCost') fx.legionCost = st.n; else fx.statics.push(st); done = true; break; } }
     if (done) continue;
     const am = s.match(ABIL);
     if (am) {
       const cost = parseCost(am[2]);
-      if (cost.tap || cost.e || cost.any || Object.keys(cost.p).length || cost.killThis) {
+      if (cost.tap || cost.e || cost.any || Object.keys(cost.p).length || cost.killThis || cost.disemp) {
         const r = parseOps(am[4].replace(KWL, '').trim());
         lastAbility = { cost, ops: r.ops, manual: r.manual, text: s, speed: (am[1] || am[3] || speed0).toLowerCase() };
         fx.abilities.push(lastAbility); if (r.manual.length) fx.manual.push('Ability: ' + r.manual.join(' '));
@@ -311,7 +361,7 @@ function parseCard(c) {
   fx.auto = fx.manual.length === 0;
   return fx;
 }
-function labelTrig(k) { return ({ sdBegin: 'Showdown begins: ', play: 'On play: ', conquer: 'On conquer: ', hold: 'On hold: ', death: 'Deathknell: ', attack: 'On attack: ', move: 'On move: ', defend: 'On defend: ', begin: 'Beginning: ', end: 'End of turn: ', bfConquer: 'Conquer here: ', bfHold: 'Hold here: ', youConquer: 'When you conquer: ', youHold: 'When you hold: ' })[k] || ''; }
+function labelTrig(k) { return ({ sdBegin: 'Showdown begins: ', play: 'On play: ', conquer: 'On conquer: ', hold: 'On hold: ', death: 'Deathknell: ', attack: 'On attack: ', move: 'On move: ', defend: 'On defend: ', begin: 'Beginning: ', end: 'End of turn: ', becomeEmp: 'When Empowered: ', bfConquer: 'Conquer here: ', bfHold: 'Hold here: ', youConquer: 'When you conquer: ', youHold: 'When you hold: ' })[k] || ''; }
 
 /* ------------------------------------------------------------ deck codes
    Implements the Piltover Archive RiftboundDeckCodes format (v1–v6) from its spec. */

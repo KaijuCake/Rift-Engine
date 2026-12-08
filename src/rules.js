@@ -43,7 +43,7 @@ function mkObj(G, c, own, zone) {
   G.O[uid] = { uid, c, own, ctl: own, zone, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, tok: false, fd: false, att: null, moved: false, eq: 0 };
   return G.O[uid];
 }
-function resetObj(o) { Object.assign(o, { by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined }); }
+function resetObj(o) { Object.assign(o, { emp: false, eq: 0, eqB: undefined, by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined }); }
 
 function newGame(decks, opts) {
   const n = decks.length;
@@ -143,17 +143,23 @@ function setFirst(G, pi) {
 }
 
 /* --------------------------------------------------------- might & keywords */
+const GEAR_KW = ['tank', 'ganking', 'assault', 'shield', 'deflect', 'backline'];
 function kwOf(G, o, k) {
   const c = C(o);
   if (o.grant && o.grant[k]) return o.grant[k];
   if (k === 'backline' && c.fx.statics.some(s => s.k === 'backline')) return 1;
-  return c.kw[k] || 0;
+  let v = c.kw[k] || 0;
+  if (o.emp && c.fx.empKw && c.fx.empKw[k]) v = Math.max(c.fx.empKw[k], v);
+  // equipment's own keywords ([Tank], [Ganking], [Assault] ...) belong to the unit it is attached to
+  if (c.type === 'U' && GEAR_KW.includes(k) && G && G.O) for (const g in G.O) { const x = G.O[g]; if (x.att === o.uid) { const gk = C(x).kw[k] || 0; v = typeof gk === 'number' && typeof v === 'number' ? v + gk : (v || gk); } }
+  return v;
 }
 function might(G, o, role) {
   if (!isUnit(o)) return 0;
   const c = C(o), p = G.P[o.ctl];
   let m = (o.mb !== undefined ? o.mb : c.m) + (o.buff ? 1 : 0) + o.eq;
   for (const s of c.fx.statics) if (s.k === 'level' && p.xp >= s.lv) m += s.n;
+  if (o.emp && c.fx.empM) m += c.fx.empM;
   const srcs = all(G, x => inPlay(x) && x.ctl === o.ctl && !x.fd).concat(p.legend ? [G.O[p.legend]] : []);
   for (const x of srcs) for (const s of C(x).fx.statics) {
     if (s.k === 'allM') m += s.n;
@@ -233,14 +239,36 @@ function planPay(G, pi, cost) {
     }
   }
   let eNeed = Math.max(0, cost.e - pool.e); plan.pool.e = Math.min(cost.e, pool.e);
-  // Power: recycle a matching rune, preferring ones already exhausted. A ready rune can be exhausted for energy and
-  // then recycled for power in the same payment, so recycling a ready rune doesn't cost an energy.
-  for (const r of reqs) {
-    while (r.n > 0) {
-      const pick = runes.find(x => !x.used && x.exh && r.doms.includes(x.d)) || runes.find(x => !x.used && !x.exh && r.doms.includes(x.d));
-      if (!pick) return null;
-      pick.used = true; plan.recycle.push(pick.i); r.n--;
-    }
+  // Power: choose which runes to recycle. Every power slot needs a rune of an allowed domain. Among the ways to do it,
+  // keep as many ready runes as possible (a recycled ready rune can still be exhausted for energy in the same payment),
+  // then keep the domains your other cards in hand still need, then thin out domains you have plenty of.
+  const slots = []; for (const r of reqs) for (let k = 0; k < r.n; k++) slots.push(r.doms);
+  if (slots.length) {
+    const groups = []; // {d, exh, idx:[rune indexes]}
+    for (const x of runes) { let g = groups.find(y => y.d === x.d && y.exh === x.exh); if (!g) groups.push(g = { d: x.d, exh: x.exh, idx: [] }); g.idx.push(x.i); }
+    const demand = {}; for (const u of p.hand) { const c = CARDS[G.O[u].c]; if (!c || !c.p) continue; const ds = c.dom.length ? c.dom : DOMAINS; for (const d of ds) demand[d] = (demand[d] || 0) + c.p / ds.length; }
+    const have = {}; for (const x of runes) have[x.d] = (have[x.d] || 0) + 1;
+    const ready0 = runes.filter(x => !x.exh).length;
+    const take = groups.map(() => 0); let best = null, bestScore = null, tries = 0;
+    const score = () => {
+      let rr = 0, pen = 0; const left = Object.assign({}, have);
+      groups.forEach((g, k) => { if (!take[k]) return; if (!g.exh) rr += take[k]; left[g.d] -= take[k]; });
+      for (const d in left) if (have[d] !== left[d]) pen += (demand[d] || 0) * (have[d] - left[d]) / (left[d] + 1) + (have[d] - left[d]) / have[d];
+      return [Math.max(eNeed, rr) > ready0 ? 1 : 0, Math.max(eNeed, rr), pen, rr];
+    };
+    const rec = (si, minG) => {
+      if (++tries > 20000) return;
+      if (si === slots.length) { const sc = score(); if (!bestScore || sc[0] < bestScore[0] || (sc[0] === bestScore[0] && (sc[1] < bestScore[1] || (sc[1] === bestScore[1] && (sc[2] < bestScore[2] - 1e-9 || (Math.abs(sc[2] - bestScore[2]) < 1e-9 && sc[3] < bestScore[3])))))) { bestScore = sc; best = take.slice(); } return; }
+      // identical slots in a row may take groups in non-decreasing order only (avoids trying the same set twice)
+      const same = si > 0 && slots[si] === slots[si - 1];
+      for (let k = same ? minG : 0; k < groups.length; k++) {
+        const g = groups[k]; if (take[k] >= g.idx.length || !slots[si].includes(g.d)) continue;
+        take[k]++; rec(si + 1, k); take[k]--;
+      }
+    };
+    rec(0, 0);
+    if (!best) return null;
+    groups.forEach((g, k) => { for (let j = 0; j < best[k]; j++) { const i = g.idx[j]; runes.find(x => x.i === i).used = true; plan.recycle.push(i); } });
   }
   // Energy: exhaust ready runes, the ones being recycled anyway first
   const ready = runes.filter(x => !x.exh).sort((a, b) => (b.used - a.used));
@@ -301,10 +329,16 @@ function addlText(c) {
   return ({ pay: () => 'pay ' + cost(w.cost), discard: () => `discard ${w.n}`, xp: () => `spend ${w.n} XP`, legend: () => 'exhaust your legend', exhaust: () => 'exhaust a friendly unit',
     kill: () => `kill a friendly ${w.t.kinds.join('/').replace('U', 'unit').replace('G', 'gear')}`, bounce: () => `return a friendly ${w.t.kinds[0] === 'G' ? 'gear' : 'unit'} to hand`, unbuff: () => 'spend a buff' })[w.k]();
 }
-function abilCost(a) {
+function abilCost(a, G, pi) {
   const reqs = Object.keys(a.cost.p).map(d => ({ doms: [d], n: a.cost.p[d] }));
   if (a.cost.any) reqs.push({ doms: DOMAINS, n: a.cost.any });
-  return { e: a.cost.e, reqs };
+  let e = a.cost.e;
+  if (a.reduce && G) {
+    const runes = G.P[pi].runes.length;
+    if (a.reduce.each) e -= a.reduce.n * runes;
+    else if (a.reduce.max === null || runes <= a.reduce.max) e -= a.reduce.n;
+  }
+  return { e: Math.max(0, e), reqs };
 }
 
 /* ------------------------------------------------------------ timing */
@@ -371,6 +405,9 @@ function abilityOptions(G, pi, uid) {
   const p = G.P[pi], res = [];
   C(o).fx.abilities.forEach((a, i) => {
     if (a.cost.tap && o.exh) return;
+    if (a.emp && o.emp) return;
+    if (a.cost.disemp && !o.emp) return;
+    if (a.cost.discardType && !p.hand.some(u => C(G.O[u]).type === a.cost.discardType)) return;
     const fast = a.speed || a.ops.some(x => x.op === 'add');
     if (win !== 'main' && !fast) return;
     if (win === 'reaction' && a.speed === 'action') return;
@@ -378,7 +415,7 @@ function abilityOptions(G, pi, uid) {
     if (a.cost.xp && p.xp < a.cost.xp) return;
     if (a.restrict && /Legion|played (?:a|another) card/i.test(a.restrict + a.text) && !p.played) return;
     if (a.restrict && /only during showdowns/i.test(a.restrict) && !G.sd) return;
-    if (!planPay(G, pi, abilCost(a))) return;
+    if (!planPay(G, pi, abilCost(a, G, pi))) return;
     res.push(i);
   });
   if (C(o).kw.equipCost && inPlay(o) && win === 'main' && baseUnits(G, pi).concat(all(G, x => x.zone === 'bf' && x.ctl === pi && isUnit(x))).length) {
@@ -463,8 +500,9 @@ function answer(G, pi, a) {
     return;
   }
   if (P.kind === 'discard') {
-    let pick = (a.uids || []).filter(u => p.hand.includes(u));
-    if (pick.length !== Math.min(P.n, p.hand.length)) return { err: `Choose ${P.n} card${P.n > 1 ? 's' : ''} to discard.` };
+    const ok = u => p.hand.includes(u) && (!P.only || C(G.O[u]).type === P.only);
+    let pick = a.auto ? botDiscard(G, pi, P.n, P.only) : (a.uids || []).filter(ok);
+    if (pick.length !== Math.min(P.n, p.hand.filter(ok).length)) return { err: `Choose ${P.n} ${P.only === 'S' ? 'spell' : 'card'}${P.n > 1 ? 's' : ''} to discard.` };
     for (const u of pick) discardCard(G, pi, u);
     G.pend = null; return;
   }
@@ -488,6 +526,26 @@ function answer(G, pi, a) {
     const i = +a.choice; if (!(i >= 0 && i < P.options.length)) return { err: 'Choose an option.' };
     G.pend = null; resolveChoice(G, pi, P, i); return;
   }
+  if (P.kind === 'predict') {
+    const ans = a.auto ? botPredict(G, pi, P) : { recycle: Array.isArray(a.recycle) ? a.recycle : [], order: Array.isArray(a.order) ? a.order : [] };
+    G.pend = null; resolvePredict(G, pi, P, ans); return;
+  }
+  if (P.kind === 'dmg') {
+    let res;
+    if (a.auto || !a.order) res = Object.fromEntries(assign(G, P.total, P.cands.map(u => G.O[u]).filter(Boolean), P.role, P.exec));
+    else { const r = dmgCheck(P, a.order); if (r.err) return r; res = r.res; }
+    const T = Object.entries(res).filter(([u, n]) => n > 0).map(([u, n]) => `${n} to ${nm(G.O[u])}`);
+    log(G, `${G.names[pi]} assigns ${T.join(', ')}.`, pi);
+    G.cmb[P.key] = res; G.pend = null; combatStep(G); return;
+  }
+  if (P.kind === 'dest') {
+    const d = P.dests.find(x => String(x) === String(a.auto ? botDest(G, pi, G.O[P.uid], P.dests) : a.dest));
+    if (d === undefined) return { err: 'Choose one of the highlighted places.' };
+    const o = G.O[P.uid]; G.pend = null;
+    if (o && inPlay(o)) moveUnitBy(G, pi, o, d, P.src && G.O[P.src] ? nm(G.O[P.src]) : 'Effect');
+    return;
+  }
+  if (P.kind === 'moveEq') return resolveMoveEq(G, pi, P, a.auto ? botMoveEq(G, pi, P) : a);
   if (P.kind === 'equip') {
     const u = (a.uids || [])[0]; if (!P.cands.includes(u)) return { err: 'Choose a unit.' };
     attach(G, P.gear, u); G.pend = null; return;
@@ -521,6 +579,8 @@ function play(G, pi, a) {
     return;
   }
   const wasFd = o.fd; if (wasFd) { o.fd = false; }
+  // every card played face up is shown to the table; the list lets players re-read recent plays
+  G.plays = G.plays || []; G.plays.push({ id: (G.playN = (G.playN || 0) + 1), c: o.c, pi, tn: G.tn }); if (G.plays.length > 24) G.plays.shift();
   const tail = paid ? ` (${paid})` : wasFd ? ' from face down, free' : '';
   if (c.type === 'U') {
     o.zone = opt.dest === 'base' ? 'base' : 'bf'; o.bf = opt.dest === 'base' ? -1 : +opt.dest; o.ctl = pi;
@@ -532,18 +592,20 @@ function play(G, pi, a) {
         log(G, `${CARDS[ti].name} is added to the board.`, pi);
       }
     }
-    const ready = opt.accel || selfEntersReady(G, pi, o) || (opt.addl && c.fx.addl.ready);
+    const ready = !c.fx.entersExh && (opt.accel || selfEntersReady(G, pi, o) || (opt.addl && c.fx.addl.ready));
     o.exh = !ready;
     log(G, `${G.names[pi]} plays ${c.name}${opt.accel ? ' (accelerated)' : ''} to ${o.zone === 'base' ? 'base' : CARDS[G.bfs[o.bf].c].name}${tail}.`, pi);
     if (c.fx.statics.some(s => s.k === 'anyDmgKills')) vfx(G, { k: 'elder', uid: o.uid, by: pi });
     if (c.fx.play && (!c.fx.legion || legionOn)) queueOps(G, c.fx.play, o, pi);
     if (c.fx.addl) queueOps(G, opt.addl ? c.fx.addl.paid : c.fx.addl.unpaid, o, pi);
+    // [Weaponmaster]: you may Equip one of your Equipment to me for {A} less, even if it's already attached
+    if ((c.kwl || []).includes('Weaponmaster')) queueOps(G, [{ op: 'moveEq', from: 'any', to: 'self', may: true, wm: true }], o, pi);
     manualNote(G, o, 'play');
     // a unit played into an ongoing showdown joins it; a unit played to a contested battlefield outside one starts one
     if (o.zone === 'bf' && !G.sd && G.phase === 'main' && enemyUnitsAt(G, o.bf, pi).length) startShowdown(G, o.bf, pi);
   } else if (c.type === 'G') {
-    o.zone = opt.dest === 'base' ? 'base' : 'bf'; o.bf = opt.dest === 'base' ? -1 : +opt.dest; o.ctl = pi; o.exh = false;
-    log(G, `${G.names[pi]} plays ${c.name}${tail}.`, pi);
+    o.zone = opt.dest === 'base' ? 'base' : 'bf'; o.bf = opt.dest === 'base' ? -1 : +opt.dest; o.ctl = pi; o.exh = !!c.fx.entersExh;
+    log(G, `${G.names[pi]} plays ${c.name}${c.fx.entersExh ? ' (it enters exhausted)' : ''}${tail}.`, pi);
     if (c.fx.play) queueOps(G, c.fx.play, o, pi);
     if (c.fx.addl) queueOps(G, opt.addl ? c.fx.addl.paid : c.fx.addl.unpaid, o, pi);
     if (c.kw.quickdraw) beginEquip(G, pi, o);
@@ -571,12 +633,20 @@ function payAddl(G, pi, o) {
   else if (w.t) G.q.push({ op: w.k === 'unbuff' ? 'unbuff' : w.k, t: Object.assign({}, w.t), src: o.uid, ctl: pi, here: -1, cost: true, label: 'Additional cost: ' + addlText(C(o)) });
 }
 function manualNote(G, o, k) {
-  const c = C(o), m = c.fx.manual.filter(x => k === 'play' ? !/^(On conquer|On hold|Deathknell|On attack|On defend|Beginning|End of turn|When you conquer|When you hold|Conquer here|Hold here|On move|Ability|Showdown begins)/.test(x) : x.startsWith(labelTrig(k)));
+  const c = C(o), m = c.fx.manual.filter(x => k === 'play' ? !/^(On conquer|On hold|Deathknell|On attack|On defend|Beginning|End of turn|When you conquer|When you hold|Conquer here|Hold here|On move|Ability|Showdown begins|While Empowered|When Empowered)/.test(x) : x.startsWith(labelTrig(k)));
   if (m.length && (k !== 'play' || c.type !== 'L')) {
     log(G, `✋ Resolve by hand — ${c.name}: ${m.join(' ')}`, o.ctl); G.manualFlag = (G.manualFlag || 0) + 1;
     // a by-hand effect that reaches other players' cards lets its controller use hand tools on them until their next action
     if (/enem|opponent|any |each |all |a unit|units|gear|player/i.test(m.join(' '))) { G.handAllow = G.handAllow || {}; G.handAllow[o.ctl] = c.name; }
   }
+}
+function empower(G, o, pi) {
+  if (!o || !inPlay(o) && o.zone !== 'legend' || o.emp) return;
+  o.emp = true; const c = C(o);
+  log(G, `${nm(o)} is Empowered.`, o.ctl);
+  if (c.fx.becomeEmp && c.fx.becomeEmp.length) queueOps(G, c.fx.becomeEmp, o, o.ctl);
+  const m = c.fx.manual.filter(x => /^(While|When) Empowered: /.test(x));
+  if (m.length) { log(G, `✋ Resolve by hand — ${c.name}: ${m.join(' ')}`, o.ctl); G.manualFlag = (G.manualFlag || 0) + 1; }
 }
 function useAbility(G, pi, uid, i) {
   const o = G.O[uid];
@@ -586,20 +656,27 @@ function useAbility(G, pi, uid, i) {
     beginEquip(G, pi, o); return;
   }
   const a = C(o).fx.abilities[i], p = G.P[pi];
-  const plan = planPay(G, pi, abilCost(a)); const paid = doPay(G, pi, plan);
+  const plan = planPay(G, pi, abilCost(a, G, pi)); const paid = doPay(G, pi, plan);
   if (a.cost.tap) o.exh = true;
   if (a.cost.xp) p.xp -= a.cost.xp;
-  if (a.cost.discard) { const ds = botDiscard(G, pi, a.cost.discard); for (const u of ds) discardCard(G, pi, u); }
+  if (a.cost.disemp) { o.emp = false; log(G, `${nm(o)} is disempowered.`, pi); }
+  let discardAsk = null;
+  if (a.cost.discard) {
+    const only = a.cost.discardType || null, pool = p.hand.filter(u => !only || C(G.O[u]).type === only);
+    if (G.bots[pi] || pool.length <= a.cost.discard) { const ds = botDiscard(G, pi, a.cost.discard, only); for (const u of ds) discardCard(G, pi, u); }
+    else discardAsk = { pi, kind: 'discard', n: a.cost.discard, only, label: `Discard ${only === 'S' ? 'a spell' : a.cost.discard} to pay for ${C(o).name.split(',')[0]}` };
+  }
   log(G, `${G.names[pi]} uses ${C(o).name.split(',')[0]}: ${a.text.replace(/\{[^}]+\}[, ]*/g, '').replace(/^[:\s]+/, '')}${paid ? ' (' + paid + ')' : ''}`, pi);
   const here = o.zone === 'bf' ? o.bf : -1;
   if (a.cost.killThis) die(G, o);
   if (a.manual.length) { log(G, `✋ Resolve by hand — ${a.manual.join(' ')}`, pi); G.manualFlag = (G.manualFlag || 0) + 1; }
   // Abilities go on the chain like spells, so other players get a chance to react.
   // Abilities that only add resources can't be reacted to and resolve at once.
-  if (!a.ops.length || a.ops.every(x => x.op === 'add')) { queueOps(G, a.ops, o, pi, here); return; }
+  if (!a.ops.length || a.ops.every(x => x.op === 'add')) { queueOps(G, a.ops, o, pi, here); if (discardAsk) G.pend = discardAsk; return; }
   G.chain.push({ uid: o.uid, ctl: pi, here, abil: i, ops: a.ops });
   if (!G.chainStart && G.chainStart !== 0) G.chainStart = pi;
   G.prio = { pi: nextSeat(G, pi), top: pi, passes: 0 };
+  if (discardAsk) G.pend = discardAsk;
 }
 function beginEquip(G, pi, gear) {
   const cands = all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi).map(x => x.uid);
@@ -608,11 +685,95 @@ function beginEquip(G, pi, gear) {
   G.pend = { pi, kind: 'equip', gear: gear.uid, cands, label: `Attach ${C(gear).name} to a unit` };
 }
 function attach(G, gid, uid) {
-  const g = G.O[gid], u = G.O[uid];
-  if (g.att && G.O[g.att]) G.O[g.att].eq -= (g.eqB || 0);
+  const g = G.O[gid], u = G.O[uid], from = g.att && G.O[g.att];
+  if (from) from.eq -= (g.eqB || 0);
   g.att = uid; g.zone = u.zone; g.bf = u.bf;
-  g.eqB = g.eqB || 0; u.eq += g.eqB;
-  log(G, `${C(g).name} is attached to ${nm(u)}.`, g.ctl);
+  if (g.eqB === undefined) g.eqB = C(g).m || 0;
+  u.eq += g.eqB;
+  log(G, from ? `${C(g).name} moves from ${nm(from)} to ${nm(u)}.` : `${C(g).name} is attached to ${nm(u)}.`, g.ctl);
+}
+// detached Equipment goes back to its controller's base, as when its unit leaves play
+function detach(G, gid) {
+  const g = G.O[gid], from = g.att && G.O[g.att];
+  if (!from) return;
+  from.eq -= (g.eqB || 0);
+  g.att = null; g.zone = 'base'; g.bf = -1;
+  log(G, `${C(g).name} is detached from ${nm(from)}.`, g.ctl);
+}
+/* moving units by card effects (Charm, Irresistible Faefolk, Shadow Dash...): any location but where it is, unless the
+   card names one. A battlefield that ends up with units from opposing sides gets a showdown once the chain settles. */
+function relocate(G, o, dest) {
+  if (dest === 'base') { o.zone = 'base'; o.bf = -1; } else { o.zone = 'bf'; o.bf = +dest; }
+  for (const g of all(G, x => x.att === o.uid)) { g.zone = o.zone; g.bf = o.bf; }
+}
+function moveDests(G, op, o) {
+  const pi = op.ctl, here = o.zone === 'bf' ? o.bf : -1, bfs = G.bfs.map((b, i) => i).filter(i => i !== here);
+  const others = (q, i) => all(G, x => inPlay(x) && isUnit(x) && x.uid !== o.uid && x.ctl === q && (i === 'base' ? x.zone === 'base' : x.zone === 'bf' && x.bf === i)).length > 0;
+  if (op.dest === 'here') return op.here >= 0 && op.here !== here ? [op.here] : [];
+  if (op.dest === 'youHave') return bfs.filter(i => unitsAt(G, i, pi).some(x => x.uid !== o.uid));
+  if (op.dest === 'withCtl') return (here >= 0 && others(o.ctl, 'base') ? ['base'] : []).concat(bfs.filter(i => others(o.ctl, i)));
+  return (here >= 0 ? ['base'] : []).concat(bfs);
+}
+function destName(G, d, o) { return d === 'base' ? `${G.names[o.ctl] === 'You' ? 'your' : G.names[o.ctl] + "'s"} base` : CARDS[G.bfs[d].c].name; }
+function moveUnitBy(G, pi, o, d, sn) {
+  relocate(G, o, d); o.moved = true;
+  log(G, `${sn} moves ${nm(o)} to ${destName(G, d, o)}.`, pi);
+  if (C(o).fx.move) queueOps(G, C(o).fx.move, o, o.ctl);
+  manualNote(G, o, 'move');
+  if (d !== 'base') {
+    const i = +d;
+    if (G.sd && G.sd.bf === i) { if (!G.sd.inv.includes(o.ctl)) G.sd.inv.push(o.ctl); }
+    else if (G.phase === 'main' && enemyUnitsAt(G, i, o.ctl).length) {
+      const c = G.bfs[i].ctrl, att = c !== null && !isEnemy(G, pi, c) && o.ctl !== pi ? o.ctl : unitsAt(G, i, pi).length ? pi : o.ctl;
+      G.sdQ = { bf: i, att };
+    }
+  }
+}
+function botDest(G, pi, o, ds) {
+  if (isEnemy(G, o.ctl, pi)) return ds.includes('base') ? 'base' : ds.slice().sort((a, b) => unitsAt(G, b, pi).length - unitsAt(G, a, pi).length)[0];
+  return ds.find(d => d !== 'base' && !unitsAt(G, d, pi).length) || ds[0];
+}
+function isEquip(o) { const c = C(o); return c.type === 'G' && !!(c.kw.equip || (c.tags || []).includes('Equipment')); }
+// [Weaponmaster] equips for {A} less: one power off the Equip cost
+function wmCost(g) {
+  const c = JSON.parse(JSON.stringify(C(g).kw.equipCost || { e: 0, p: {}, any: 0 }));
+  if (c.any > 0) c.any--; else { const d = Object.keys(c.p || {}).find(k => c.p[k] > 0); if (d) c.p[d]--; }
+  return c;
+}
+// legal equipment moves for a moveEq op: { gear uid: [unit uids it can go to] }
+function eqMoves(G, op) {
+  const pi = op.ctl, res = {};
+  const gears = all(G, g => inPlay(g) && !g.fd && isEquip(g) && (op.side === 'any' || g.ctl === pi)
+    && (op.from === 'attached' ? !!g.att : op.from === 'detached' ? !g.att : true));
+  for (const g of gears) {
+    if (op.wm && !planPay(G, pi, abilCost({ cost: wmCost(g) }))) continue;
+    let us = op.to === 'self' ? [op.src] : all(G, u => inPlay(u) && isUnit(u) && !u.fd && u.ctl === g.ctl).map(u => u.uid);
+    us = us.filter(u => u !== g.att && G.O[u] && inPlay(G.O[u]) && isUnit(G.O[u]));
+    if (us.length || (op.detach && g.att)) res[g.uid] = us;
+  }
+  return res;
+}
+function botMoveEq(G, pi, P) {
+  let best = null;
+  for (const [gid, us] of Object.entries(P.opts)) {
+    const g = G.O[gid], host = g.att && G.O[g.att];
+    if (g.ctl !== pi) continue;
+    for (const u of us) {
+      const gain = unitValue(G, G.O[u]) - (host ? unitValue(G, host) : -5) + (g.eqB || C(g).m || 0);
+      if (!best || gain > best.gain) best = { gain, gear: gid, unit: u };
+    }
+  }
+  if (!best || (P.may && best.gain <= 0)) return P.may ? { skip: true } : (best ? { gear: best.gear, unit: best.unit } : { skip: true });
+  return { gear: best.gear, unit: best.unit };
+}
+function resolveMoveEq(G, pi, P, a) {
+  if (a.skip) { if (!P.may && Object.keys(P.opts).length) return { err: 'Choose an Equipment to move.' }; G.pend = null; log(G, `${G.names[pi]} doesn't move any Equipment.`, pi); return; }
+  const gid = a.gear, us = P.opts[gid]; if (!us) return { err: 'Choose one of the highlighted Equipment.' };
+  const g = G.O[gid]; if (!g || !inPlay(g)) return { err: 'That Equipment is gone.' };
+  if (a.detach) { if (!P.detach || !g.att) return { err: 'That can’t be detached.' }; G.pend = null; detach(G, gid); return; }
+  const u = a.unit; if (!us.includes(u)) return { err: 'Choose one of the highlighted units.' };
+  if (P.wm) { const plan = planPay(G, pi, abilCost({ cost: wmCost(g) })); if (!plan) return { err: 'You can’t pay to equip that.' }; doPay(G, pi, plan); }
+  G.pend = null; attach(G, gid, u);
 }
 
 function move(G, pi, uids, dest) {
@@ -647,6 +808,14 @@ function startShowdown(G, bf, att) {
     for (const o of D) { if (C(o).fx.defend) queueOps(G, C(o).fx.defend, o, o.ctl); manualNote(G, o, 'defend'); }
     for (const o of unitsAt(G, bf, att)) { if (C(o).fx.attack) queueOps(G, C(o).fx.attack, o, o.ctl); manualNote(G, o, 'attack'); }
   }
+}
+/* is this unit fighting right now, and on which side? 'att' / 'def' while its battlefield has a combat or showdown on,
+   so Assault and Shield show on the unit for everyone */
+function combatRole(G, o) {
+  if (!o || o.zone !== 'bf') return undefined;
+  const x = G.sd || G.cmb; if (!x || x.bf !== o.bf) return undefined;
+  if (G.sd && !G.sd.combat && !enemyUnitsAt(G, o.bf, G.sd.att).length) return undefined;
+  return isFriend(G, x.att, o.ctl) ? 'att' : 'def';
 }
 /* next seat after pi among the showdown's involved seats */
 function nextInv(G, pi) {
@@ -734,16 +903,68 @@ function assign(G, total, targets, role, exec) {
   return res;
 }
 /* Combat with several defending seats (only possible in FFA/2v2 edge cases): the attacker's side fights the combined
-   defenders as one side; attacker damage is assigned across all defending units, defender might is pooled. */
+   defenders as one side; attacker damage is assigned across all defending units, defender might is pooled.
+   Damage assignment (core rules 467.2.c): starting with the attacker, each side assigns its total might among the other
+   side's units. A unit must be assigned lethal damage in full before another unit gets any, no unit gets more than
+   lethal unless every unit already has lethal, [Tank] units first and [Backline] units last. A player picks the order;
+   bots and forced cases assign automatically. */
 function combat(G, bf, att, A, D) {
   const aTot = A.filter(o => !o.stun).reduce((s, o) => s + might(G, o, 'att'), 0);
   const dTot = D.filter(o => !o.stun).reduce((s, o) => s + might(G, o, 'def'), 0);
-  const toD = assign(G, aTot, D, 'def', A.some(o => hasExecute(G, o.ctl))), toA = assign(G, dTot, A, 'att', D.some(o => hasExecute(G, o.ctl)));
-  const aSeats = [...new Set(A.map(o => o.ctl))], dSeats0 = [...new Set(D.map(o => o.ctl))];
-  for (const [u, n] of toD) { G.O[u].dmg += n; if (n > 0) for (const q of aSeats) hitBy(G.O[u], q); }
-  for (const [u, n] of toA) { G.O[u].dmg += n; if (n > 0) for (const q of dSeats0) hitBy(G.O[u], q); }
   const dSeats = [...new Set(D.map(o => o.ctl))];
+  const dSeat = G.bfs[bf].ctrl !== null && dSeats.includes(G.bfs[bf].ctrl) ? G.bfs[bf].ctrl : seatsAfter(G, att).find(q => dSeats.includes(q));
   log(G, `${G.names[att]} attacks with ${aTot} might into ${dTot}${dSeats.length > 1 ? ' (' + dSeats.map(q => G.names[q]).join(' and ') + ')' : ''}.`);
+  G.cmb = { bf, att, dSeat, A: A.map(o => o.uid), D: D.map(o => o.uid), aTot, dTot, aExec: A.some(o => hasExecute(G, o.ctl)), dExec: D.some(o => hasExecute(G, o.ctl)), toD: null, toA: null };
+  combatStep(G);
+}
+function dmgNeed(G, o, role, exec) { return exec ? 1 : Math.max(1, might(G, o, role) - o.dmg); }
+function dmgTier(G, o) { return kwOf(G, o, 'tank') ? 0 : kwOf(G, o, 'backline') ? 2 : 1; }
+/* split a side's damage by the order the player picked: lethal to each unit in turn, any surplus on the last one */
+function dmgSplit(P, order) {
+  const res = {}; let left = P.total;
+  for (const u of order) { if (left <= 0) break; const g = Math.min(left, P.need[u]); res[u] = g; left -= g; }
+  if (left > 0 && order.length) res[order[order.length - 1]] = (res[order[order.length - 1]] || 0) + left;
+  return { res, left };
+}
+function dmgCheck(P, order) {
+  order = [...new Set(order)].filter(u => P.cands.includes(u));
+  const { res, left } = dmgSplit(P, order);
+  if (left > 0 && order.length < P.cands.length) return { err: 'Assign all the damage: pick more units.' };
+  const used = order.filter(u => res[u] > 0);
+  if (used.reduce((s, u) => s + res[u], 0) !== P.total) return { err: 'Assign all the damage: pick more units.' };
+  for (const u of used) {
+    const before = order.slice(0, order.indexOf(u));
+    const skip = P.cands.find(c => P.tier[c] < P.tier[u] && !before.includes(c));
+    if (skip !== undefined) return { err: P.tier[skip] === 0 ? 'Units with Tank must be assigned lethal damage first.' : 'Units with Backline must be assigned damage last.' };
+  }
+  return { res };
+}
+function combatStep(G) {
+  const c = G.cmb; if (!c) return;
+  if (!c.toD && askDmg(G, c.att, c.aTot, c.D, 'def', c.aExec, 'toD')) return;
+  if (!c.toA && askDmg(G, c.dSeat, c.dTot, c.A, 'att', c.dExec, 'toA')) return;
+  combatFinish(G);
+}
+function askDmg(G, pi, total, uids, role, exec, key) {
+  const T = uids.map(u => G.O[u]).filter(o => o && inPlay(o));
+  const need = {}, tier = {};
+  for (const o of T) { need[o.uid] = dmgNeed(G, o, role, exec); tier[o.uid] = dmgTier(G, o); }
+  const sum = Object.values(need).reduce((s, n) => s + n, 0);
+  // no real choice: nothing to deal, one unit, or enough to kill everything
+  if (total <= 0 || T.length < 2 || total >= sum || G.bots[pi] || pi === undefined) {
+    G.cmb[key] = Object.fromEntries(assign(G, total, T, role, exec)); return false;
+  }
+  G.pend = { pi, kind: 'dmg', key, role, exec, total, cands: T.map(o => o.uid), need, tier, bf: G.cmb.bf,
+    label: `Assign ${total} damage at ${CARDS[G.bfs[G.cmb.bf].c].name}` };
+  return true;
+}
+function combatFinish(G) {
+  const c = G.cmb; G.cmb = null;
+  const { bf, att } = c;
+  const A = c.A.map(u => G.O[u]).filter(o => o && inPlay(o)), D = c.D.map(u => G.O[u]).filter(o => o && inPlay(o));
+  const aSeats = [...new Set(A.map(o => o.ctl))], dSeats0 = [...new Set(D.map(o => o.ctl))];
+  for (const [u, n] of Object.entries(c.toD || {})) { const o = G.O[u]; if (!o || !inPlay(o)) continue; o.dmg += n; if (n > 0) for (const q of aSeats) hitBy(o, q); }
+  for (const [u, n] of Object.entries(c.toA || {})) { const o = G.O[u]; if (!o || !inPlay(o)) continue; o.dmg += n; if (n > 0) for (const q of dSeats0) hitBy(o, q); }
   const dead = [...A.filter(o => o.dmg > 0 && (o.dmg >= might(G, o, 'att') || executed(G, o))), ...D.filter(o => o.dmg > 0 && (o.dmg >= might(G, o, 'def') || executed(G, o)))];
   for (const o of dead) { if (o.dmg < might(G, o, A.includes(o) ? 'att' : 'def')) burnLog(G, o); die(G, o); }
   for (const o of all(G, x => x.zone === 'bf' && x.bf === bf)) { o.dmg = 0; o.by = undefined; }
@@ -841,6 +1062,7 @@ function cands(G, op) {
     if (t.maxM !== undefined && might(G, o) > t.maxM) return false;
     if (t.minM !== undefined && might(G, o) < t.minM) return false;
     if (t.exhausted && !o.exh) return false;
+    if (t.notHere && (op.here < 0 || (o.zone === 'bf' && o.bf === op.here))) return false;
     if (t.buffed && !o.buff) return false;
     if (isEnemy(G, o.ctl, op.ctl) && !t.all && C(o).fx.statics.some(s => s.k === 'untargetable')) return false;
     if (isEnemy(G, o.ctl, op.ctl) && kwOf(G, o, 'deflect') && !t.all) {
@@ -915,6 +1137,16 @@ function runOp(G, op) {
     case 'ready': for (const o of T) { o.exh = false; log(G, `${nm(o)} readies.`, pi); } break;
     case 'exhaust': for (const o of T) { o.exh = true; log(G, `${nm(o)} is exhausted.`, pi); } break;
     case 'heal': for (const o of T) { o.dmg = 0; o.by = undefined; } break;
+    case 'moveEq': {
+      const opts = eqMoves(G, op);
+      if (!Object.keys(opts).length) { log(G, `${sn}: no Equipment to ${op.to === 'self' ? 'equip' : 'move'}.`, pi); break; }
+      const costs = op.wm ? Object.fromEntries(Object.keys(opts).map(g => [g, costText(wmCost(G.O[g]))])) : null;
+      const what = op.wm ? `${sn}: Weaponmaster, equip one of your Equipment to it for one power less` : op.detach ? `${sn}: attach an Equipment to a unit with the same controller, or detach it`
+        : op.from === 'detached' ? `${sn}: attach a detached Equipment to one of your units` : op.from === 'attached' ? `${sn}: move an attached Equipment to another of your units` : `${sn}: attach an Equipment to one of your units`;
+      G.pend = { pi, kind: 'moveEq', opts, may: !!op.may, detach: !!op.detach, wm: !!op.wm, costs, src: op.src, label: what };
+      if (G.bots[pi]) { const P = G.pend; resolveMoveEq(G, pi, P, botMoveEq(G, pi, P)); G.pend = null; }
+      break;
+    }
     case 'mayPay': {
       const plan = planPay(G, pi, abilCost({ cost: op.cost }));
       if (!plan) { log(G, `${G.names[pi]} can't pay for ${sn}'s effect.`, pi); break; }
@@ -924,6 +1156,13 @@ function runOp(G, op) {
     }
     case 'predict': {
       if (!p.deck.length) break;
+      const n = Math.min(op.n || 1, p.deck.length);
+      if (n > 1) {
+        // Predict N: look at the top N, recycle any of them, put the rest back in any order
+        G.pend = { pi, kind: 'predict', n, cards: p.deck.slice(0, n), label: `Predict ${n}: recycle any, put the rest back in any order` };
+        if (G.bots[pi]) { const P = G.pend; G.pend = null; resolvePredict(G, pi, P, botPredict(G, pi, P)); }
+        break;
+      }
       const top = G.O[p.deck[0]];
       G.pend = { pi, kind: 'choice', label: 'Predict: keep the top card of your deck, or recycle it?', options: [`Keep ${C(top).name} on top`, `Recycle ${C(top).name}`], what: 'predict', op };
       if (G.bots[pi]) { const P = G.pend; G.pend = null; resolveChoice(G, pi, P, botChoice(G, pi, P)); }
@@ -938,7 +1177,17 @@ function runOp(G, op) {
     }
     case 'unbuff': for (const o of T) { o.buff = 0; log(G, `${G.names[pi]} spends ${nm(o)}'s buff.`, pi); } break;
     case 'bounce': for (const o of T) { log(G, `${nm(o)} returns to hand.`, pi); const own = o.own; const tok = o.tok; trashObj(G, o); if (!tok) { const pp = G.P[own]; pp.trash.splice(pp.trash.indexOf(o.uid), 1); o.zone = 'hand'; pp.hand.push(o.uid); } } break;
-    case 'recall': for (const o of T) { o.zone = 'base'; o.bf = -1; log(G, `${nm(o)} is recalled.`, pi); } break;
+    case 'recall': for (const o of T) { relocate(G, o, 'base'); log(G, `${nm(o)} is recalled.`, pi); } break;
+    case 'moveU': {
+      for (const o of T) {
+        const ds = moveDests(G, op, o);
+        if (!ds.length) { log(G, `${sn}: ${nm(o)} has nowhere to move.`, pi); continue; }
+        if (ds.length === 1 || G.bots[pi]) { moveUnitBy(G, pi, o, G.bots[pi] ? botDest(G, pi, o, ds) : ds[0], sn); continue; }
+        G.pend = { pi, kind: 'dest', uid: o.uid, dests: ds, src: op.src, label: `${sn}: move ${nm(o)} where?` };
+        break;
+      }
+      break;
+    }
     case 'channel': { const n = channel(G, pi, op.n, op.exh); log(G, `${G.names[pi]} channels ${n} rune${n === 1 ? '' : 's'}.`, pi); break; }
     case 'readyRunes': { let k = 0; for (const r of p.runes) if (r.exh && k < op.n) { r.exh = false; k++; } log(G, `${G.names[pi]} readies ${k} rune${k === 1 ? '' : 's'}.`, pi); break; }
     case 'token': {
@@ -961,6 +1210,8 @@ function runOp(G, op) {
     case 'add': poolAdd(G, pi, op.cost); log(G, `${G.names[pi]} adds resources to the pool.`, pi); break;
     case 'score': addPoints(G, pi, op.n, 'card effect'); break;
     case 'xp': p.xp += op.n; break;
+    case 'empower': for (const o of T) empower(G, o, pi); break;
+    case 'disempower': for (const o of T) if (o.emp) { o.emp = false; log(G, `${nm(o)} is disempowered.`, pi); } break;
     case 'counter': {
       // counter the topmost spell (abilities on the chain aren't spells)
       let k = G.chain.length - 1; while (k >= 0 && G.chain[k].abil !== undefined) k--;
@@ -984,6 +1235,21 @@ function resolveChoice(G, pi, P, i) {
     if (i === 1 && p.deck.length) { const u = p.deck.shift(); p.deck.push(u); log(G, `${G.names[pi]} predicts and recycles the top card.`, pi); }
     else log(G, `${G.names[pi]} predicts and keeps the top card.`, pi);
   }
+}
+function resolvePredict(G, pi, P, a) {
+  const p = G.P[pi], cards = P.cards.filter(u => p.deck.slice(0, P.cards.length).includes(u));
+  const rec = (a.recycle || []).filter(u => cards.includes(u));
+  let keep = (a.order || []).filter(u => cards.includes(u) && !rec.includes(u));
+  keep = keep.concat(cards.filter(u => !rec.includes(u) && !keep.includes(u)));
+  p.deck.splice(0, cards.length);
+  p.deck.unshift(...keep); p.deck.push(...rec);
+  log(G, `${G.names[pi]} predicts ${cards.length}: recycles ${rec.length}, puts ${keep.length} back on top.`, pi);
+}
+function botPredict(G, pi, P) {
+  const ready = countReady(G, pi) + 2;
+  const rec = P.cards.filter(u => C(G.O[u]).e > ready);
+  const keep = P.cards.filter(u => !rec.includes(u)).sort((x, y) => C(G.O[x]).e - C(G.O[y]).e);
+  return { recycle: rec, order: keep };
 }
 function botChoice(G, pi, P) {
   if (P.what === 'mayPay') return 0;
@@ -1070,6 +1336,10 @@ function settle(G) {
     processQ(G); cleanup(G);
     if (G.pend) return;
     if (G.endAfter && !G.q.length) { finishTurn(G, G.turn); continue; }
+    if (G.sdQ && !G.sd && !G.prio && !G.chain.length && !G.q.length && G.phase === 'main') {
+      const s = G.sdQ; G.sdQ = null;
+      if (enemyUnitsAt(G, s.bf, s.att).length && unitsAt(G, s.bf, s.att).length) { startShowdown(G, s.bf, s.att); continue; }
+    }
     const a = actor(G);
     if ((G.prio || G.sd) && G.auto[a] && !G.bots[a] && !hasResponse(G, a)) { pass(G, a); continue; }
     if ((G.prio || G.sd) && G.bots[a] && !hasResponse(G, a)) { pass(G, a); continue; }
@@ -1093,6 +1363,15 @@ function manual(G, pi, a) {
     case 'perm': if (!o) break; o.mb = (o.mb !== undefined ? o.mb : C(o).m) + (a.n || 1); log(G, `✎ ${who}: ${nm(o)} base might ${o.mb}.`, pi); break;
     case 'eqb': if (!o) break; { const d = (a.n || 1); o.eqB = (o.eqB || 0) + d; if (o.att && G.O[o.att]) G.O[o.att].eq += d; log(G, `✎ ${who}: ${nm(o)} equipment bonus ${o.eqB}.`, pi); } break;
     case 'kill': if (o && inPlay(o)) { log(G, `✎ ${who} kills ${nm(o)}.`, pi); die(G, o); } break;
+    case 'attach': {
+      // hand tool: move one of your Equipment to another of your units (for effects resolved by hand)
+      const u = G.O[a.to];
+      if (!o || !inPlay(o) || !isEquip(o)) return { err: 'Pick an Equipment.' };
+      if (!u || !inPlay(u) || !isUnit(u) || u.ctl !== o.ctl || u.uid === o.att) return { err: 'Pick a unit with the same controller.' };
+      if (!handToolsAllowed(G, pi, u)) return { err: 'Hand tools only work on your own cards.' };
+      attach(G, o.uid, u.uid); break;
+    }
+    case 'detach': if (o && o.att) detach(G, o.uid); break;
     case 'ready': if (o) { o.exh = !o.exh; log(G, `✎ ${who}: ${nm(o)} ${o.exh ? 'exhausted' : 'readied'}.`, pi); } break;
     case 'buff': if (o) { o.buff = o.buff ? 0 : 1; log(G, `✎ ${who}: ${nm(o)} ${o.buff ? 'buffed' : 'unbuffed'}.`, pi); } break;
     case 'stun': if (o) { o.stun = !o.stun; log(G, `✎ ${who}: ${nm(o)} ${o.stun ? 'stunned' : 'unstunned'}.`, pi); } break;
@@ -1104,6 +1383,14 @@ function manual(G, pi, a) {
     case 'channel': channel(G, pi, a.n || 1, false); log(G, `✎ ${who} channels ${a.n || 1}.`, pi); break;
     case 'xp': p.xp = Math.max(0, p.xp + (a.n || 1)); log(G, `✎ ${who} XP ${p.xp}.`, pi); break;
     case 'energy': p.pool.e = Math.max(0, p.pool.e + (a.n || 1)); log(G, `✎ ${who} pool energy ${p.pool.e}.`, pi); break;
+    case 'power': {
+      // adjust pooled power of one domain (a.dom) or of any-domain power (a.dom 'any')
+      const n = a.n || 1;
+      if (a.dom === 'any') { p.pool.any = Math.max(0, p.pool.any + n); log(G, `✎ ${who} pool any-power ${p.pool.any}.`, pi); }
+      else if (DOMAINS.includes(a.dom)) { p.pool.p[a.dom] = Math.max(0, (p.pool.p[a.dom] || 0) + n); log(G, `✎ ${who} pool ${a.dom} power ${p.pool.p[a.dom]}.`, pi); }
+      else return { err: 'Unknown power type.' };
+      break;
+    }
     case 'readyRunes': {
       // a.n > 0 readies that many exhausted runes; 0 or missing readies all of them
       let k = 0; for (const r of p.runes) if (r.exh && (!a.n || k < a.n)) { r.exh = false; k++; }
@@ -1149,10 +1436,10 @@ function botTargets(G, pi, P) {
   if (P.upTo) pick = pick.filter(x => x[1] > -40);
   return pick.map(x => x[0]);
 }
-function botDiscard(G, pi, n) {
+function botDiscard(G, pi, n, only) {
   const p = G.P[pi];
   const runesN = p.runes.length;
-  return p.hand.slice().sort((a, b) => {
+  return p.hand.filter(u => !only || C(G.O[u]).type === only).sort((a, b) => {
     const ca = C(G.O[a]), cb = C(G.O[b]);
     const va = (ca.e > runesN + 2 ? -5 : 0) + (ca.type === 'U' ? ca.m : 2) + (ca.fx.auto ? 1 : 0);
     const vb = (cb.e > runesN + 2 ? -5 : 0) + (cb.type === 'U' ? cb.m : 2) + (cb.fx.auto ? 1 : 0);
@@ -1197,10 +1484,14 @@ function botAction(G, pi) {
     const P = G.pend, p = G.P[pi];
     if (P.kind === 'first') return { t: 'answer', first: true };
     if (P.kind === 'mull') return { t: 'answer', uids: p.hand.filter(u => C(G.O[u]).e >= 5).slice(0, 2) };
-    if (P.kind === 'discard') return { t: 'answer', uids: botDiscard(G, pi, P.n) };
+    if (P.kind === 'discard') return { t: 'answer', uids: botDiscard(G, pi, P.n, P.only) };
+    if (P.kind === 'predict') return { t: 'answer', auto: true };
+    if (P.kind === 'dmg') return { t: 'answer', auto: true };
     if (P.kind === 'target') return { t: 'answer', auto: true };
     if (P.kind === 'bfpick') return { t: 'answer', choice: P.options[0] };
     if (P.kind === 'choice') return { t: 'answer', choice: botChoice(G, pi, P) };
+    if (P.kind === 'moveEq') return Object.assign({ t: 'answer' }, botMoveEq(G, pi, P));
+    if (P.kind === 'dest') return { t: 'answer', auto: true };
     if (P.kind === 'equip') return { t: 'answer', uids: [P.cands.slice().sort((a, b) => unitValue(G, G.O[b]) - unitValue(G, G.O[a]))[0]] };
   }
   const win = window_(G, pi);
@@ -1312,6 +1603,7 @@ function redact(G, seat, logN) {
     const o = V.O[u];
     if (o.zone === 'deck' || (o.zone === 'hand' && o.own !== seat) || (o.fd && o.own !== seat)) o.c = HIDDEN;
   }
+  if (G.pend && G.pend.kind === 'predict' && G.pend.pi === seat) for (const u of G.pend.cards) if (V.O[u]) V.O[u].c = G.O[u].c;
   for (const p of V.P) p.runeDeck = p.runeDeck.map(() => 0);
   if (V.pend && V.pend.pi !== seat) V.pend = { pi: V.pend.pi, kind: V.pend.kind, n: V.pend.n, cands: [], label: V.pend.label };
   if (logN) V.log = V.log.slice(-logN);

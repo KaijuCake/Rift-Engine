@@ -9,6 +9,7 @@ const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); r
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
   mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
+  turnSec: store.get('turnsec', 90), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   preview: null, previewName: '', importText: '', tempDeck: null, commFilter: { q: '', dom: '' }, net: null, netKind: null, joinCode: '', chat: [] };
 
 function toast(t, ms) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms || 2600); }
@@ -87,7 +88,9 @@ function formatPicker() {
   return `<div class="lab" style="margin-bottom:6px">Format</div><div class="chips" role="group" aria-label="Format" style="margin:0 0 6px">${Object.entries(FMT).map(([k, F]) => `<button class="chip" data-fmt="${k}" aria-pressed="${S.format === k}">${F.label}</button>`).join('')}</div><p class="muted" style="font-size:13px;margin:0 0 12px">${esc(fmt().note)}</p>`;
 }
 function gameOpts() {
-  return `<label class="chk"><input type="checkbox" id="pickbfs" ${S.pickBfs ? 'checked' : ''}> Each player picks their battlefield at the start</label>
+  return `<label class="chk">Turn timer <select id="turntimer" aria-label="Turn timer" style="margin-left:6px">${[0, 60, 90, 120, 180].map(v => `<option value="${v}" ${(S.turnSec || 0) === v ? 'selected' : ''}>${v ? v + ' seconds a turn' : 'Off'}</option>`).join('')}</select></label>
+    <p class="muted" style="font-size:13px;margin:-2px 0 8px">Players also get up to 30 seconds to answer when asked to respond. When time runs out, the game passes or ends the turn for them.</p>
+    <label class="chk"><input type="checkbox" id="pickbfs" ${S.pickBfs ? 'checked' : ''}> Each player picks their battlefield at the start</label>
     ${fmt().n === 2 ? `<label class="chk"><input type="checkbox" id="bo3" ${S.bo === 3 ? 'checked' : ''}> Best of 3 (the loser of each game chooses who goes first)</label>` : ''}`;
 }
 
@@ -420,7 +423,9 @@ function hostOnMsg(m, from) {
     const a = m.a && typeof m.a === 'object' ? m.a : {}, aid = +m.aid || 0;
     if (aid && aid <= (g.lastAid || 0)) { sendState(from, g.seat); return; } // a retry of a move that already arrived
     if (aid) g.lastAid = aid;
-    const r = RB.act(S.G, g.seat, a);
+    if (a.t === 'cancel') { const r = doCancel(g.seat); if (r.err) n.ep.send({ t: 'err', msg: r.err }, from); else sendState(from, g.seat); return; }
+    if (a.t === 'undo' || a.t === 'undovote') { const r = undoAct(g.seat, a); if (r && r.err) n.ep.send({ t: 'err', msg: r.err }, from); else sendState(from, g.seat); return; }
+    const r = applyAct(g.seat, a);
     if (r.err) n.ep.send({ t: 'err', msg: r.err }, from);
     afterChange(); return;
   }
@@ -453,8 +458,8 @@ function hostStart(rematch) {
   const ls = legends();
   while (decks.length < F.n) { const k = decks.length; decks.push(RB.buildStarter(ls[(k * 7 + n.seq) % ls.length].i, Date.now() % 9973 + k)); names.push('Bot ' + k); bots.push(true); auto.push(true); }
   const G = RB.newGame(decks, { names, bots, format: F.f, pickBfs: S.pickBfs });
-  G.auto = auto;
-  S.G = G; S.match = null; S.snaps = []; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.chat = [];
+  G.auto = auto; G.tsec = S.turnSec || 0;
+  S.G = G; S.match = null; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.chat = [];
   n.ep.send({ t: 'lobby', ...lobbyInfo() });
   nav('game'); afterChange();
   if (rematch) toast('New game started');
@@ -503,7 +508,7 @@ function guestOnMsg(m, from) {
     n.lastSeq = m.seq; n.ep.send({ t: 'ack', seq: m.seq }, from);
     if (n.pend && (+m.aa || 0) >= n.pend.aid) n.pend = null;
     if (n.role === 'guest' && Number.isInteger(m.seat) && m.seat >= 0 && m.seat < 4) n.seat = m.seat;
-    S.G = m.G; S.picks = S.picks.filter(u => S.G.O[u]);
+    S.G = m.G; S.clkRecv = Date.now(); S.picks = S.picks.filter(u => S.G.O[u]);
     if (S.view !== 'game') nav('game'); else renderGame();
     if ((S.G.manualFlag || 0) > S.lastManual) { S.lastManual = S.G.manualFlag; toast('A card needs part of its text resolved by hand — see the log.', 3500); }
     return;
@@ -532,8 +537,8 @@ function leaveRoom() {
 /* ------------------------------------------------------------ local game loop */
 function startGame(decks, names, bots, format, extra) {
   const G = RB.newGame(decks, Object.assign({ names, bots, format: format || (decks.length === 2 ? 'duel' : 'ffa'), pickBfs: S.pickBfs }, extra || {}));
-  G.auto = decks.map(() => S.autoPass);
-  S.G = G; S.snaps = []; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.me = 0; S.cover = false; S.coverFor = -1; S.chat = [];
+  G.auto = decks.map(() => S.autoPass); G.tsec = S.turnSec || 0;
+  S.G = G; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.me = 0; S.cover = false; S.coverFor = -1; S.chat = [];
   nav('game'); loop();
 }
 function humanSeat() {
@@ -556,17 +561,188 @@ function loop() {
 function afterChange() {
   const G = S.G; if (!G) return;
   if ((G.manualFlag || 0) > S.lastManual) { S.lastManual = G.manualFlag; toast('A card needs part of its text resolved by hand — see the log.', 3500); }
+  clockReset(G);
+  G.ucan = G.P.map((p, q) => canUndo(q)); G.uk = G.P.map((p, q) => undoCount(q)); G.ccan = G.P.map((p, q) => canCancel(q));
   broadcastState(); loop();
 }
 function doAct(a) {
   const G = S.G; if (!G) return false;
   if (S.net && S.net.role === 'spec') return false;
   if (isGuest()) { const n = S.net, aid = ++n.aid; n.pend = { a, aid, t: Date.now(), tries: 0 }; n.ep.send({ t: 'act', a, aid }, n.hostPeer); S.picks = []; closeSheet(); return true; }
-  const pi = humanSeat(), snap = S.net ? null : JSON.stringify(G);
-  const r = RB.act(G, pi, a);
-  if (r.err) { toast(r.err); return false; }
-  if (snap) { S.snaps.push(snap); if (S.snaps.length > 60) S.snaps.shift(); }
+  const pi = humanSeat();
+  if (a.t === 'undo' || a.t === 'undovote') { const r = undoAct(pi, a); if (r && r.err) { toast(r.err); return false; } return true; }
+  if (a.t === 'cancel') { const r = doCancel(pi); if (r.err) { toast(r.err); return false; } return true; }
+  if (a.t === 'play' && a.uid) S.empAsk = a.uid;
+  const r = applyAct(pi, a);
+  if (r.err) { toast(r.err); S.empAsk = null; return false; }
   S.picks = []; closeSheet(); afterChange(); return true;
+}
+/* the host, or a local game, applies a human's move: it keeps a snapshot first so the player can undo it */
+function applyAct(pi, a) {
+  const G = S.G, snap = JSON.stringify(G);
+  const r = RB.act(G, pi, a) || {};
+  if (r.err) return r;
+  if (!G.bots[pi]) { S.undo.push({ s: snap, by: pi, t: a.t, dl: JSON.parse(snap).P.map(p => p.deck.length) }); if (S.undo.length > 60) S.undo.shift(); S.ustreak = { pi: -1, n: 0 }; }
+  return r;
+}
+
+/* ------------------------------------------------------------ undo: 2 in a row freely, then the other players must agree */
+const UNDO_FREE = 2, VOTE_MS = 30000;
+function canUndo(pi) { const G = S.G, u = S.undo[S.undo.length - 1]; return !!(G && G.win === null && u && u.by === pi); }
+function undoCount(pi) { return S.ustreak.pi === pi ? S.ustreak.n : 0; }
+function glog(G, t, pi) { G.log.push({ t, pi: pi === undefined ? -1 : pi, n: G.tn }); }
+function undoAct(pi, a) {
+  const G = S.G; if (!G) return { err: 'No game is running.' };
+  if (a.t === 'undovote') {
+    const v = G.uv; if (!v || v.id !== a.id || !v.need.includes(pi) || v.yes.includes(pi)) return {};
+    if (!a.ok) { endVote(`${G.names[pi]} said no, so the undo was cancelled.`); afterChange(); return {}; }
+    v.yes.push(pi);
+    if (v.need.every(q => v.yes.includes(q))) { const by = v.by; G.uv = null; glog(G, `${G.names.filter((x, q) => v.need.includes(q)).join(' and ')} agreed to the undo.`, -1); doUndo(by); } else afterChange();
+    return {};
+  }
+  if (G.uv) return { err: 'An undo is already waiting for the other players.' };
+  if (!canUndo(pi)) return { err: 'Nothing of yours to undo right now.' };
+  const need = undoCount(pi) >= UNDO_FREE ? G.P.map((p, q) => q).filter(q => q !== pi && !G.bots[q]) : []; // bots always agree
+  if (!need.length) { doUndo(pi); return {}; }
+  G.uv = { id: (Date.now() % 1e9) + Math.floor(Math.random() * 1000), by: pi, need, yes: [], until: Date.now() + VOTE_MS, n: undoCount(pi) + 1 };
+  glog(G, `${G.names[pi]} asks to undo again (${G.uv.n} in a row). Waiting for the other players to agree.`, pi);
+  afterChange(); return {};
+}
+function endVote(msg) { const G = S.G; if (!G || !G.uv) return; G.unote = { id: G.uv.id, by: G.uv.by, t: msg }; G.uv = null; glog(G, '↶ ' + msg, -1); }
+function doUndo(pi) {
+  const cur = S.G, u = S.undo[S.undo.length - 1]; if (!u || u.by !== pi) return;
+  S.undo.pop();
+  const G = JSON.parse(u.s);
+  // settings and clocks stay as they are now: autopilot choices, the timer, and play numbering (so reveals don't repeat)
+  G.bots = cur.bots.slice(); if (cur.auto) G.auto = cur.auto.slice(); G.tsec = cur.tsec;
+  G.playN = Math.max(G.playN || 0, cur.playN || 0);
+  if (G.tn === cur.tn) { G.tleft = cur.tleft; G.ttn = cur.ttn; }
+  G.uv = null; G.unote = null;
+  S.ustreak = { pi, n: undoCount(pi) + 1 };
+  glog(G, `↶ ${G.names[pi]} used Undo${S.ustreak.n > 1 ? ` (${S.ustreak.n} in a row)` : ''}.`, pi);
+  S.G = G; S.picks = []; S.sel = []; S.selMode = false; S.empAsk = null;
+  if (pi === humanSeat() || !S.net) closeSheet();
+  afterChange();
+}
+
+/* ------------------------------------------------------------ cancel: back out of a choice your own action started (choosing a
+   unit to equip, targets, a discard to pay with, moving equipment) with nothing paid. It rewinds to just before that action,
+   skipping over only other players' passes, and never when cards were drawn or looked at since, so it can't dig for cards. */
+const CANCEL_KINDS = ['target', 'equip', 'moveEq', 'discard', 'choice', 'dest'];
+function cancelIdx(pi) {
+  const G = S.G; if (!G || G.win !== null || G.uv) return -1;
+  const P = G.pend; if (!P || P.pi !== pi || !CANCEL_KINDS.includes(P.kind) || (P.kind === 'choice' && P.what === 'predict')) return -1;
+  for (let k = S.undo.length - 1; k >= 0; k--) {
+    const u = S.undo[k];
+    if (u.by !== pi) { if (u.t === 'pass') continue; return -1; }
+    if (u.t === 'manual' || u.t === 'rune' || !u.dl || u.dl.some((n, q) => n !== G.P[q].deck.length)) return -1;
+    return k;
+  }
+  return -1;
+}
+function canCancel(pi) { return cancelIdx(pi) >= 0; }
+function myCanCancel() { const G = S.G, me = humanSeat(); return isGuest() ? !!(G.ccan && G.ccan[me]) : canCancel(me); }
+// Esc, the Cancel button, or a tap on empty table: back out of whatever is in progress
+function cancelLocal() {
+  const G = S.G, me = humanSeat();
+  if (G && G.pend && G.pend.pi === me && myCanCancel()) { S.eqm = null; doAct({ t: 'cancel' }); return true; }
+  if (S.eqm && S.eqm.hand) { S.eqm = null; renderGame(); return true; }
+  if (S.selMode) { S.selMode = false; S.sel = []; renderGame(); return true; }
+  if (S.eqm && S.eqm.gear) { S.eqm.gear = null; renderGame(); return true; }
+  if (S.picks.length) { S.picks = []; renderGame(); return true; }
+  return false;
+}
+function doCancel(pi) {
+  const k = cancelIdx(pi); if (k < 0) return { err: 'That can’t be cancelled now.' };
+  const cur = S.G, u = S.undo[k]; S.undo.length = k;
+  const G = JSON.parse(u.s);
+  G.bots = cur.bots.slice(); if (cur.auto) G.auto = cur.auto.slice(); G.tsec = cur.tsec;
+  G.playN = Math.max(G.playN || 0, cur.playN || 0);
+  if (G.tn === cur.tn) { G.tleft = cur.tleft; G.ttn = cur.ttn; }
+  glog(G, `↩ ${G.names[pi]} cancelled.`, pi);
+  S.G = G; S.picks = []; S.sel = []; S.selMode = false; S.empAsk = null; S.eqm = null;
+  if (pi === humanSeat() || !S.net) closeSheet();
+  afterChange(); return {};
+}
+
+/* ------------------------------------------------------------ turn timer: per-turn clock plus a short clock for responses */
+const RESP_SEC = 30;
+function clockState(G) {
+  if (!G || !G.tsec || G.win !== null || G.phase !== 'main') return null;
+  const a = RB.actor(G); if (a < 0 || G.bots[a]) return null;
+  return { k: a === G.turn ? 'turn' : 'resp', a };
+}
+function respKey(G, a) { return [G.tn, a, G.chain.length, G.pend ? G.pend.kind + (G.pend.key || '') : '', G.sd ? G.sd.bf : '', G.prio ? 'p' : ''].join(':'); }
+function clockReset(G) {
+  if (!G || !G.tsec) return;
+  if (G.ttn !== G.tn) { G.ttn = G.tn; G.tleft = G.tsec * 1000; }
+  const cs = clockState(G);
+  if (cs && cs.k === 'resp') { const rk = respKey(G, cs.a); if (G.rkey !== rk) { G.rkey = rk; G.rleft = Math.min(RESP_SEC, G.tsec) * 1000; } }
+}
+function clockLeft(G) {
+  const cs = clockState(G); if (!cs) return null;
+  const tot = (cs.k === 'turn' ? G.tsec : Math.min(RESP_SEC, G.tsec)) * 1000;
+  let v = cs.k === 'turn' ? (G.ttn === G.tn ? G.tleft : tot) : (G.rkey === respKey(G, cs.a) ? G.rleft : tot);
+  if (v == null) v = tot;
+  if (isGuest()) v -= Date.now() - (S.clkRecv || Date.now());
+  return { cs, ms: Math.max(0, v), tot };
+}
+function clockTick() {
+  const now = Date.now(), dt = Math.min(1000, now - (S.clkLast || now)); S.clkLast = now;
+  const G = S.G; if (!G || S.view !== 'game') return;
+  if (!isGuest()) {
+    if (G.uv && now > G.uv.until) { endVote('No answer within 30 seconds, so the undo was cancelled.'); afterChange(); return; }
+    if (G.tsec) {
+      clockReset(G);
+      const cs = clockState(G), paused = !cs || S.cover || (S.fxHold || 0) > now || (S.rollUntil || 0) > now;
+      if (!paused) {
+        if (cs.k === 'turn') G.tleft -= dt; else G.rleft -= dt;
+        if ((cs.k === 'turn' ? G.tleft : G.rleft) <= 0 && now - (S.tupAt || 0) > 900) { S.tupAt = now; timeUp(G, cs.a, cs.k); return; }
+      }
+    }
+  }
+  clockUI();
+}
+setInterval(clockTick, 250);
+function timeUp(G, pi, k) {
+  glog(G, `⏱ ${G.names[pi]} ran out of time${k === 'resp' ? ' to respond' : ''}.`, pi);
+  for (let i = 0; i < 40 && G.win === null && RB.actor(G) === pi; i++) {
+    let r;
+    if (G.pend) { const x = RB.botAction(G, pi); r = x ? RB.act(G, pi, x) : { err: 1 }; if (r && r.err) r = RB.act(G, pi, { t: 'answer', auto: true }); }
+    else if (G.prio || G.sd) r = RB.act(G, pi, { t: 'pass' });
+    else r = RB.act(G, pi, { t: 'end' });
+    if (r && r.err) break;
+  }
+  if (pi === humanSeat()) { S.picks = []; S.sel = []; S.selMode = false; closeSheet(); }
+  afterChange();
+}
+function clockUI() {
+  const G = S.G, el = document.getElementById('tclk'); if (!G) return;
+  const L = clockLeft(G), me = humanSeat();
+  if (el) {
+    if (!L) { el.classList.add('off'); }
+    else {
+      el.classList.remove('off');
+      const sec = Math.ceil(L.ms / 1000), f = L.ms / L.tot;
+      const num = el.querySelector('b'), ring = el.querySelector('.tr1');
+      const txt = sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : String(sec);
+      if (num && num.textContent !== txt) num.textContent = txt;
+      if (ring) ring.style.strokeDashoffset = String((97.4 * (1 - f)).toFixed(2));
+      el.classList.toggle('low', sec <= 10); el.classList.toggle('resp', L.cs.k === 'resp');
+      el.title = L.cs.k === 'resp' ? `${G.names[L.cs.a]} has ${sec} seconds to respond` : `${sec} seconds left in the turn`;
+      // a soft tick in the last 10 seconds, only on the device of the player whose clock it is
+      if (sec <= 10 && sec > 0 && L.cs.a === me && !G.bots[me] && !(S.net && S.net.role === 'spec') && S.clkBeep !== sec) { S.clkBeep = sec; tickSound(sec <= 3); }
+    }
+  }
+  const vt = document.getElementById('uvt');
+  if (vt && G.uv) { if (S.uvSeen !== G.uv.id) { S.uvSeen = G.uv.id; S.uvAt = Date.now(); } const left = isGuest() ? VOTE_MS - (Date.now() - S.uvAt) : G.uv.until - Date.now(); vt.textContent = `${Math.max(0, Math.ceil(left / 1000))}s`; }
+}
+function tickSound(hi) {
+  const ctx = audio(); if (!ctx) return;
+  const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sine'; o.frequency.value = hi ? 990 : 760;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.1);
 }
 
 /* ------------------------------------------------------------ board rendering */
@@ -582,23 +758,39 @@ function cardHtml(o, extra, xs) {
   if (c.dom.length > 1) cls.push('dual');
   if (o.exh && o.zone !== 'hand') cls.push('exh'); if (o.tok) cls.push('tok'); if (o.fd) cls.push('fd');
   if (extra) cls.push(extra);
-  let mt = '';
+  let mt = '', gear = [], role;
+  const live = o.zone === 'base' || o.zone === 'bf';
   if (c.type === 'U' && !o.fd) {
-    const live = o.zone === 'base' || o.zone === 'bf';
-    const m = live ? RB.might(G, o) : c.m, base = o.mb !== undefined ? o.mb : c.m;
-    mt = `<span class="mt ${m > base ? 'up' : m < base ? 'dn' : ''}" title="Might ${m}">${m}</span>`;
+    role = live ? RB.combatRole(G, o) : undefined;
+    const m = live ? RB.might(G, o, role) : c.m, base = o.mb !== undefined ? o.mb : c.m;
+    const asl = role === 'att' ? RB.kwOf(G, o, 'assault') : 0;
+    mt = `<span class="mt ${m > base ? 'up' : m < base ? 'dn' : ''}" title="Might ${m}${asl ? ` (Assault +${asl} while attacking)` : ''}">${m}</span>`;
+    if (live) gear = Object.values(G.O).filter(g => g.att === o.uid);
   }
+  if (gear.length) cls.push('hasEq');
   const cost = (c.type === 'U' || c.type === 'S' || c.type === 'G') ? `<span class="co">${c.e}${c.p ? `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(Math.min(c.p, 3)) : ''}</span>` : '';
-  const bd = [o.buff ? '<span class="buff">+1</span>' : '', o.stun ? '<span class="stun">Stun</span>' : '', c.type === 'G' && !art ? '<span>Gear</span>' : '', o.fd ? '<span>Hidden</span>' : ''].join('');
+  const asl = role === 'att' ? RB.kwOf(G, o, 'assault') : 0;
+  const bd = [o.buff ? '<span class="buff">+1</span>' : '', o.stun ? '<span class="stun">Stun</span>' : '', o.emp ? '<span class="emp">Empowered</span>' : '', asl ? `<span class="asl">Assault +${asl}</span>` : '',
+    gear.length ? `<span class="eqc" title="Equipped: ${esc(gear.map(g => card(g.c).name).join(', '))}">⚔ ${o.eq ? (o.eq > 0 ? '+' : '') + o.eq : 'Gear'}</span>` : '',
+    c.type === 'G' && !art ? '<span>Gear</span>' : '', o.fd ? '<span>Hidden</span>' : ''].join('');
+  const asg = S.dmgPrev && S.dmgPrev[o.uid] !== undefined ? `<span class="asg" title="Damage assigned">${S.dmgPrev[o.uid]}</span>` : '';
   const w = o.zone === 'hand' || (extra || '').includes('big') ? 260 : 200;
-  return `<button class="${cls.join(' ')}" style="${domStyle(c)}${xs ? ';' + xs : ''}" data-u="${o.uid}" data-dmg="${o.dmg || 0}" aria-label="${esc(c.name)}${c.type === 'U' && !o.fd ? ', might ' + (o.zone === 'base' || o.zone === 'bf' ? RB.might(G, o) : c.m) : ''}${o.exh ? ', exhausted' : ''}">${art ? img(c, w) : ''}${cost}<span class="nm">${esc(c.name)}</span>${mt}${o.dmg ? `<span class="dm">${o.dmg}</span>` : ''}${bd ? `<span class="bd">${bd}</span>` : ''}</button>`;
+  return `<button class="${cls.join(' ')}" style="${domStyle(c)}${xs ? ';' + xs : ''}" data-u="${o.uid}" data-dmg="${o.dmg || 0}" aria-label="${esc(c.name)}${c.type === 'U' && !o.fd ? ', might ' + (live ? RB.might(G, o, role) : c.m) : ''}${gear.length ? ', equipped with ' + esc(gear.map(g => card(g.c).name).join(', ')) : ''}${o.emp ? ', Empowered' : ''}${o.exh ? ', exhausted' : ''}">${art ? img(c, w) : ''}${cost}<span class="nm">${esc(c.name)}</span>${mt}${o.dmg ? `<span class="dm">${o.dmg}</span>` : ''}${bd ? `<span class="bd">${bd}</span>` : ''}${asg}</button>`;
 }
 function myTurnUI(G, me) { return RB.actor(G) === me && !G.bots[me] && !(S.net && S.net.role === 'spec'); }
 function cardState(o) {
   const G = S.G, me = humanSeat(), P = G.pend;
+  const E = eqmState();
+  if (E) {
+    const sel = S.eqm.gear;
+    if (sel) { if (o.uid === sel) return 'pick'; if ((E.opts[sel] || []).includes(o.uid)) return 'tgt'; }
+    else { if (E.opts[o.uid]) return 'tgt'; if (Object.keys(E.opts).some(g => G.O[g] && G.O[g].att === o.uid)) return 'eqsrc'; }
+    return '';
+  }
   if (P && P.pi === me && myTurnUI(G, me)) {
-    if ((P.kind === 'target' || P.kind === 'equip') && (P.cands || []).includes(o.uid)) return S.picks.includes(o.uid) ? 'pick' : 'tgt';
-    if (P.kind === 'discard' && o.zone === 'hand' && o.own === me) return S.picks.includes(o.uid) ? 'pick' : 'tgt';
+    if ((P.kind === 'target' || P.kind === 'equip' || P.kind === 'dmg') && (P.cands || []).includes(o.uid)) return S.picks.includes(o.uid) ? 'pick' : 'tgt';
+    if (P.kind === 'discard' && o.zone === 'hand' && o.own === me && discardOk(P, o)) return S.picks.includes(o.uid) ? 'pick' : 'tgt';
+    if (P.kind === 'dest' && o.uid === P.uid) return 'pick';
     return '';
   }
   if (S.selMode && S.sel.includes(o.uid)) return 'sel';
@@ -606,9 +798,66 @@ function cardState(o) {
   if (myTurnUI(G, me) && o.own === me && o.c !== HID()) {
     if ((o.zone === 'hand' || o.zone === 'champ' || o.fd) && RB.playOptions(G, me, o.uid).length) return 'can';
     if (o.zone === 'base' && S.selMode && RB.moveOptions(G, me, o.uid).length) return 'can';
+    // Empower is ready to pay for
+    if ((o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend') && !o.emp && card(o.c).fx.abilities.some(a => a.emp) && RB.abilityOptions(G, me, o.uid).some(i => i !== 'equip' && card(o.c).fx.abilities[i].emp)) return 'can';
   }
   return '';
 }
+function destLabel(G, d, uid) { const o = G.O[uid], me = humanSeat(); return d === 'base' ? (o.ctl === me ? 'Your base' : poss(G.names[o.ctl]) + ' base') : card(G.bfs[d].c).name; }
+function discardOk(P, o) { return !P.only || card(o.c).type === P.only; }
+/* moving Equipment: a moveEq choice from a card (Jax, Weaponmaster, Angle Shot...) or the hand tool. Step 1 picks the
+   Equipment (glowing, and the units carrying it are outlined), step 2 picks the unit it goes to. */
+function eqmState() {
+  const G = S.G; if (!G) return null;
+  const me = humanSeat(), P = G.pend;
+  if (P && P.kind === 'moveEq' && P.pi === me && myTurnUI(G, me)) {
+    const key = P.src + '|' + P.label;
+    if (!S.eqm || S.eqm.key !== key) S.eqm = { key, gear: null };
+    if (S.eqm.gear && !P.opts[S.eqm.gear]) S.eqm.gear = null;
+    return { opts: P.opts, P };
+  }
+  if (S.eqm && S.eqm.hand) return { opts: S.eqm.opts, hand: true };
+  if (S.eqm) S.eqm = null;
+  return null;
+}
+function eqmTap(u) {
+  const E = eqmState(), G = S.G, sel = S.eqm.gear;
+  if (sel && (E.opts[sel] || []).includes(u)) return eqmDo(sel, u);
+  if (E.opts[u]) { S.eqm.gear = sel === u ? null : u; renderGame(); return; }
+  const on = Object.keys(E.opts).filter(g => G.O[g] && G.O[g].att === u);
+  if (on.length) { S.eqm.gear = on[(on.indexOf(sel) + 1) % on.length]; renderGame(); return; }
+  toast(sel ? 'Tap one of the highlighted units.' : 'Tap a glowing Equipment, or a unit carrying one.');
+}
+function eqmDo(g, u) {
+  const E = eqmState(); S.eqm = null;
+  if (E.hand) doAct({ t: 'manual', op: 'attach', uid: g, to: u }); else doAct({ t: 'answer', gear: g, unit: u });
+}
+function eqmBar() {
+  const E = eqmState(), G = S.G, P = E.P, sel = S.eqm.gear, btns = [];
+  const nm = u => esc(card(G.O[u].c).name.split(',')[0]);
+  const cost = g => { if (!P || !P.costs) return ''; const k = P.costs[g]; return k === '{0}' ? ' · free' : ' · ' + rt(k); };
+  let msg;
+  if (!sel) {
+    msg = `${esc(P ? P.label : 'Move equipment')} <small>Tap a glowing Equipment, or a unit carrying one</small>`;
+    for (const g of Object.keys(E.opts).slice(0, 6)) { const h = G.O[g].att; btns.push(['eqg', `${nm(g)} <span style="font-weight:400">${h ? '· on ' + nm(h) : '· unattached'}${cost(g)}</span>`, '', false, g]); }
+  } else {
+    const dn = (E.opts[sel] || []).length;
+    msg = `${P && P.wm ? 'Equip' : 'Move'} ${nm(sel)}${cost(sel)} <small>${dn ? 'Tap a highlighted unit to ' + (G.O[sel].att ? 'move it to' : 'attach it to') : 'No unit can take it'}</small>`;
+    btns.push(['eqback', 'Back']);
+    if (G.O[sel].att && (E.hand || P.detach)) btns.push(['eqdetach', 'Detach']);
+  }
+  if (P && P.may) btns.push(['eqskip', P.wm ? 'Don’t equip' : 'Skip']);
+  if (P && !P.may) btns.push(['eqauto', 'Choose for me']);
+  if (E.hand) btns.push(['eqcancel', 'Cancel']);
+  return { msg, btns };
+}
+function eqmStartHand(gear) {
+  const G = S.G, me = humanSeat(), all = RB.eqMoves(G, { ctl: me, from: 'any' });
+  const opts = gear ? { [gear]: (RB.eqMoves(G, { ctl: G.O[gear].ctl, from: 'any', side: 'any' })[gear] || []) } : all;
+  if (!Object.keys(opts).length) { toast('You have no Equipment that can move.'); return; }
+  S.eqm = { hand: true, gear: gear || null, opts }; closeSheet(); renderGame();
+}
+const TYPE_NAME = { S: 'spell', U: 'unit', G: 'gear' };
 /* seats: everyone but me, in turn order after me; me is always teal, a 2v2 teammate blue, opponents red / gold / purple */
 function others(G, me) { const n = G.P.length, r = []; for (let k = 1; k < n; k++) r.push((me + k) % n); return r; }
 function isAlly(G, a, b) { return a !== b && G.teams && G.teams[a] === G.teams[b]; }
@@ -622,10 +871,13 @@ function scoreOf(G, pi) { return RB.teamScore ? RB.teamScore(G, pi) : G.P[pi].pt
 function hudHtml(pi, side) {
   const G = S.G, p = G.P[pi], name = G.names[pi], me = S.me, tgt = G.target || RB.WIN, sc = scoreOf(G, pi);
   const pts = Array.from({ length: tgt }, (_, i) => `<i class="${i < sc ? 'on' : ''}"></i>`).join('');
-  const pool = p.pool.e || p.pool.any || Object.values(p.pool.p).some(Boolean) ? `<span class="pool" title="Resources in the pool, spent first">Pool ${p.pool.e ? `<span class="en">${p.pool.e}</span>` : ''}${Object.entries(p.pool.p).filter(([d, n]) => n > 0).map(([d, n]) => `<span class="rn" style="--d:var(--${d})"></span>`.repeat(n)).join('')}${'<span class="rn any"></span>'.repeat(p.pool.any)}</span>` : '';
+  const hasPool = p.pool.e || p.pool.any || Object.values(p.pool.p).some(Boolean);
+  const poolIn = `Pool ${p.pool.e ? `<span class="en">${p.pool.e}</span>` : ''}${Object.entries(p.pool.p).filter(([d, n]) => n > 0).map(([d, n]) => `<span class="rn" style="--d:var(--${d})"></span>`.repeat(n)).join('')}${'<span class="rn any"></span>'.repeat(p.pool.any)}`;
+  const canAdj = side === 'me' && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net);
+  const pool = canAdj ? `<button class="pool padj" data-act="pooladj" title="Resources in the pool, spent first. Tap to adjust.">${hasPool ? poolIn : 'Pool <small>empty</small>'} <span class="pe">±</span></button>` : hasPool ? `<span class="pool" title="Resources in the pool, spent first">${poolIn}</span>` : '';
   const hand = side === 'op' && !(S.mode === 'watch' && !S.net) ? `<span class="backs" data-pile="hand${pi}" title="${p.hand.length} cards in hand">${'<i></i>'.repeat(Math.min(p.hand.length, 10))}</span><span class="stat">Hand <b>${p.hand.length}</b></span>` : '';
   const team = G.format === '2v2' ? `<span class="stat">${isAlly(G, pi, me) || pi === me ? 'Your team' : 'Opponents'}</span>` : '';
-  return `<div class="hud" style="--sc:${seatColor(G, pi, me)}"><span class="who"><span class="av" style="--c:${seatColor(G, pi, me)}">${esc(String(name)[0] || '?')}</span>${esc(name)}${G.turn === pi && G.phase === 'main' && G.win === null ? '<span class="turnmark">Turn</span>' : ''}</span>
+  return `<div class="hud" style="--sc:${seatColor(G, pi, me)}"><span class="who"><span class="av" style="--c:${seatColor(G, pi, me)}">${esc(String(name)[0] || '?')}</span>${esc(name)}${G.turn === pi && G.phase === 'main' && G.win === null ? `<span class="turnmark">${pi === me && !(S.mode === 'watch' && !S.net) && !(S.net && S.net.role === 'spec') ? 'Your turn' : 'Their turn'}</span>` : ''}${RB.actor(G) === pi && G.turn !== pi && G.win === null && G.phase === 'main' ? '<span class="turnmark resp">Responding</span>' : ''}</span>
     <span class="score" aria-label="${sc} of ${tgt} points"><span class="big" data-score="${pi}">${sc}<small>/${tgt}</small></span><span class="pts">${pts}</span></span>
     ${team}${hand}${p.xp ? `<span class="stat">XP <b>${p.xp}</b></span>` : ''}${pool}</div>`;
 }
@@ -659,9 +911,13 @@ function renderGame() {
   const before = animate ? snapAnim() : null;
   const scrolls = saveScrolls();
   const objs = Object.values(G.O);
+  const P0 = G.pend;
+  S.dmgPrev = P0 && P0.kind === 'dmg' && P0.pi === me && myTurnUI(G, me) && P0.need ? RB.dmgSplit(P0, S.picks.filter(u => P0.cands.includes(u))).res : null;
   const withGear = o => cardHtml(o, cardState(o)) + objs.filter(g => g.att === o.uid).map(g => cardHtml(g, 'attached ' + cardState(g))).join('');
   const atBf = (pi, i) => objs.filter(o => o.zone === 'bf' && o.ctl === pi && o.bf === i && !o.att);
-  const tot = (pi, i) => atBf(pi, i).filter(o => C_(o).type === 'U' && !o.fd).reduce((s, o) => s + RB.might(G, o), 0);
+  const tot = (pi, i) => atBf(pi, i).filter(o => C_(o).type === 'U' && !o.fd).reduce((s, o) => s + RB.might(G, o, RB.combatRole(G, o)), 0);
+  const DP = G.pend && G.pend.kind === 'dest' && G.pend.pi === me && myTurnUI(G, me) ? G.pend : null;
+  const destHere = i => DP && DP.dests.some(d => String(d) === String(i)) ? `<button class="btn pri go" data-act="destc" data-v="${i}">Move ${esc(card(G.O[DP.uid].c).name.split(',')[0])} here</button>` : '';
   const bfs = G.bfs.map((b, i) => {
     const bc = card(b.c);
     const cls = b.ctrl === null ? '' : b.ctrl === me ? 'me' : isAlly(G, b.ctrl, me) ? 'ally' : 'op';
@@ -676,24 +932,26 @@ function renderGame() {
       <div class="half op-side">${top}${t1 ? `<span class="tot t1">${t1} might</span>` : ''}</div>
       <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
       <div class="half my-side">${atBf(me, i).map(withGear).join('')}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
-      ${canGo ? `<button class="btn pri go" data-act="mvsel" data-dest="${i}">Move ${S.sel.length} here</button>` : ''}</section>`;
+      ${canGo ? `<button class="btn pri go" data-act="mvsel" data-dest="${i}">Move ${S.sel.length} here</button>` : ''}${destHere(i)}</section>`;
   }).join('');
   const showOpHand = S.mode === 'watch' && !S.net;
   const spec = (S.net && S.net.role === 'spec') || showOpHand;
   const canGoBase = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).includes('base'));
   const hand = G.P[me].hand, n = hand.length;
   const handHtml = hand.map((u, k) => cardHtml(G.O[u], cardState(G.O[u]), `--r:${n > 1 ? ((k - (n - 1) / 2) * Math.min(3.5, 20 / n)).toFixed(2) : 0}deg;--lift:${n > 1 ? (Math.pow((k - (n - 1) / 2) / ((n - 1) / 2 || 1), 2) * 0.05).toFixed(3) : 0}`)).join('');
-  const oppSide = q => `<section class="side op" style="--sc:${seatColor(G, q, me)}">${hudHtml(q, 'op')}${runeRowHtml(q)}${matHtml(q, objs, withGear)}
+  const live = G.win === null && G.phase === 'main', act = RB.actor(G);
+  const sideCls = q => live ? (G.turn === q ? ' act' : act === q ? ' acting' : G.P.length > 2 ? ' idle' : '') : '';
+  const oppSide = q => `<section class="side op${sideCls(q)}" style="--sc:${seatColor(G, q, me)}">${hudHtml(q, 'op')}${runeRowHtml(q)}${matHtml(q, objs, withGear)}
       ${showOpHand ? `<div class="ophand">${G.P[q].hand.map(u => cardHtml(G.O[u], '')).join('')}</div>` : ''}</section>`;
   const match = S.match ? `<div class="matchbar">Game ${S.match.game} of 3 · ${esc(G.names[0])} ${S.match.wins[0]} – ${S.match.wins[1]} ${esc(G.names[1])}</div>` : '';
   const nb = G.bfs.length, cols = nb <= 3 ? nb : 2;
   $('#app').innerHTML = `<div class="game"><div class="table ${duel ? 'duel' : 'multi'}">
-    ${match}${duel ? oppSide(op) : `<div class="opps" style="--k:${opps.length}">${opps.map(oppSide).join('')}</div>`}
+    ${turnbarHtml()}${match}${duel ? oppSide(op) : `<div class="opps" style="--k:${opps.length}">${opps.map(oppSide).join('')}</div>`}
     <section class="arena n${cols}" style="--nb:${cols}">${bfs}</section>
-    <section class="side me" style="--sc:var(--acc)">${matHtml(me, objs, withGear)}${canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : ''}${runeRowHtml(me)}${hudHtml(me, 'me')}</section>
+    <section class="side me${sideCls(me)}" style="--sc:var(--acc)">${matHtml(me, objs, withGear)}${canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : ''}${runeRowHtml(me)}${hudHtml(me, 'me')}</section>
     <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
   </div><aside class="side-log log" aria-label="Game log">${logHtml(160)}</aside></div>
-  ${barHtml()}${steadyOverlay(overlayHtml())}`;
+  ${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   const ph = performance.now(); document.documentElement.style.setProperty('--ph12', `-${(ph % 1200).toFixed(0)}ms`); document.documentElement.style.setProperty('--ph14', `-${(ph % 1400).toFixed(0)}ms`);
   restoreScrolls(scrolls);
   fixBfArt();
@@ -706,6 +964,100 @@ function renderGame() {
   hideLanding();
   playVfx(fresh, before && before.gid === G.gid ? before : null);
   boardEvents();
+  playReveals();
+  clockUI();
+  if (S.sheet && S.sheetKind === 'pool') $('#sheetPn').innerHTML = poolSheetHtml();
+  empowerPrompt();
+  undoNote();
+  notifyAct();
+}
+/* a soft chime when this device's player has to act: their turn starts, or they must pass or react */
+function notifyAct() {
+  const G = S.G, me = humanSeat();
+  if (G.win !== null || G.phase !== 'main' || (S.net && S.net.role === 'spec') || (S.mode === 'watch' && !S.net)) { S.actKey = null; return; }
+  const a = RB.actor(G); let k = null, kind = '';
+  if (a === me && !G.bots[me] && !G.pend) {
+    if (G.prio || G.sd) { k = 'r' + respKey(G, me); kind = 'resp'; }
+    else if (G.turn === me) { k = 't' + G.gid + ':' + G.tn; kind = 'turn'; }
+  }
+  if (k && k !== S.actKey && S.actKey !== undefined) chime(kind);
+  S.actKey = k;
+}
+function chime(kind) {
+  const ctx = audio(); if (!ctx) return;
+  const t0 = ctx.currentTime + 0.02, notes = kind === 'turn' ? [660, 880, 1320] : [990, 1240];
+  notes.forEach((f, i) => {
+    const t = t0 + i * 0.09, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(kind === 'turn' ? 0.12 : 0.1, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.35);
+  });
+}
+/* the strip at the top of the table: whose turn, the clock, who must answer, and the last few cards played */
+function turnbarHtml() {
+  const G = S.G, me = humanSeat(), a = RB.actor(G);
+  if (G.win !== null || G.phase !== 'main') return '';
+  const viewer = (S.net && S.net.role === 'spec') || (S.mode === 'watch' && !S.net);
+  const t = G.turn, mine = t === me && !viewer;
+  const who = mine ? 'Your turn' : `${esc(poss(G.names[t]))} turn`;
+  const wait = a >= 0 && a !== t ? `<span class="tbw">${a === me && !viewer ? 'You’re responding' : `Waiting on ${esc(G.names[a])}`}</span>` : '';
+  const clock = G.tsec ? `<span class="tclk" id="tclk"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5" class="tr0"/><circle cx="18" cy="18" r="15.5" class="tr1"/></svg><b></b></span>` : '';
+  const recent = (G.plays || []).slice(-3).reverse().map(p => { const c = card(p.c); return `<button class="tbp" data-act="plays" style="${domStyle(c)};--sc:${seatColor(G, p.pi, me)}" title="${esc(c.name)}, played by ${esc(G.names[p.pi])}" aria-label="Recent play: ${esc(c.name)} by ${esc(G.names[p.pi])}">${S.art && c.img ? img(c, 120) : `<span>${esc(c.name)}</span>`}</button>`; }).join('');
+  return `<div class="turnbar${mine ? ' mine' : ''}" style="--sc:${seatColor(G, t, me)}"><span class="tbdot" aria-hidden="true"></span><span class="tbt">${who}</span>${wait}${clock}<span class="tbr">${recent ? `<button class="tbl" data-act="plays">Plays</button>${recent}` : ''}<button class="tbl" data-act="trash" data-p="${others(G, me)[0]}">Trash</button></span></div>`;
+}
+/* a card someone else plays is shown large for a moment */
+function playReveals() {
+  const G = S.G, me = humanSeat(), plays = G.plays || [];
+  const lastId = plays.length ? plays[plays.length - 1].id : 0;
+  if (!S.playSeen || S.playSeen.gid !== G.gid) { S.playSeen = { gid: G.gid, id: lastId }; return; }
+  const viewer = (S.net && S.net.role === 'spec') || (S.mode === 'watch' && !S.net);
+  const fresh = plays.filter(p => p.id > S.playSeen.id && (viewer || p.pi !== me));
+  S.playSeen.id = Math.max(S.playSeen.id, lastId);
+  if (!fresh.length || S.cover) return;
+  showPlay(fresh[fresh.length - 1], fresh.length);
+}
+function bigCardHtml(c) {
+  const cost = ['U', 'S', 'G'].includes(c.type) ? `<span class="en">${c.e}</span>${c.p ? `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(c.p) : ''}` : '';
+  return S.art && c.img ? `<img src="${esc(RB.imgUrl(c, 480))}" data-raw="${esc(RB.imgUrl(c))}" alt="${esc(c.name)}">`
+    : `<div class="zt" style="${domStyle(c)}"><div class="zh"><b class="cn">${esc(c.name)}</b>${cost ? `<span class="zc">${cost}</span>` : ''}</div><div class="zl">${esc([({ U: 'Unit', S: 'Spell', G: 'Gear', L: 'Legend', B: 'Battlefield', R: 'Rune' })[c.type], c.sup, c.dom.join(' / ')].filter(Boolean).join(' · '))}</div><div class="rt">${rt(c.text) || '<span class="muted">No text.</span>'}</div>${c.type === 'U' ? `<span class="zm">${c.m}</span>` : ''}</div>`;
+}
+function showPlay(p, n) {
+  const G = S.G, c = card(p.c); if (!c) return;
+  document.querySelectorAll('.playrev').forEach(x => x.remove());
+  const el = document.createElement('div'); el.className = 'playrev'; el.setAttribute('role', 'status');
+  el.style.setProperty('--sc', seatColor(G, p.pi, humanSeat()));
+  el.innerHTML = `<div class="prh">${esc(G.names[p.pi])} ${G.names[p.pi] === 'You' ? 'play' : 'plays'}${n > 1 ? ` <small>+${n - 1} more in Plays</small>` : ''}</div>${bigCardHtml(c)}`;
+  el.addEventListener('click', () => { el.remove(); openPlays(); });
+  document.body.appendChild(el);
+  const ms = RM() ? 2600 : 2400;
+  if (!RM()) el.animate([{ opacity: 0, transform: 'translate(-50%,-46%) scale(.86)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.12 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.85 }, { opacity: 0, transform: 'translate(-50%,-52%) scale(.97)' }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
+  setTimeout(() => el.remove(), ms + 50);
+}
+/* after you play a card with Empower, offer to pay for it right away */
+function empowerPrompt() {
+  const G = S.G, me = humanSeat(), uid = S.empAsk; if (!uid || S.sheet) return;
+  const o = G.O[uid]; if (!o) { S.empAsk = null; return; }
+  if (isGuest() && S.net.pend) return; // wait for the host to confirm the play
+  if (!(o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend') || o.emp || G.pend || RB.actor(G) !== me) { if (!G.chain.length && !G.pend) S.empAsk = null; return; }
+  S.empAsk = null;
+  const c = card(o.c), ids = RB.abilityOptions(G, me, uid).filter(i => i !== 'equip' && c.fx.abilities[i].emp);
+  if (!ids.length) return;
+  S.sheetOpts = ids.map(i => ({ t: 'ability', uid, i }));
+  openSheet(`<h2 class="cn">Empower ${esc(c.name.split(',')[0])}?</h2><p class="muted">${esc(c.name)} has Empower. Pay now to turn on its Empowered text, or skip and pay later from the card.</p>
+    <div class="rt" style="margin:8px 0">${c.fx.manual.filter(m => /Empowered/.test(m)).map(rt).join('<br>')}</div>
+    <div class="opts">${ids.map((i, k) => `<button class="btn ${k ? '' : 'pri'}" data-act="sopt" data-i="${k}">Pay: <span style="font-weight:400">${rt(c.fx.abilities[i].text)}</span></button>`).join('')}<button class="btn" data-act="close">Skip</button></div>`);
+}
+/* tell the player who asked when their undo request was declined or timed out */
+function undoNote() {
+  const G = S.G, me = humanSeat(), u = G.unote; if (!u || S.unoteSeen === u.id) return;
+  S.unoteSeen = u.id; if (u.by === me || !S.net) toast(u.t, 4000);
+}
+function voteHtml() {
+  const G = S.G, v = G.uv, me = humanSeat(); if (!v || G.win !== null) return '';
+  if (S.net && (S.net.role === 'spec' || !v.need.includes(me) || v.yes.includes(me))) return '';
+  if (!S.net && !v.need.length) return '';
+  const who = S.net ? 'Do you allow it?' : `${esc(v.need.map(q => G.names[q]).join(' and '))}, do you allow it?`;
+  return `<div class="vote" role="dialog" aria-label="Undo request"><h3 class="cn">${esc(G.names[v.by])} wants to undo again</h3><p class="muted">That would be ${v.n} undos in a row. ${who} <b id="uvt"></b></p><div class="row" style="justify-content:center"><button class="btn pri" data-act="uvote" data-ok="1">Allow</button><button class="btn" data-act="uvote" data-ok="0">Decline</button></div><p class="muted" style="font-size:12px;margin:8px 0 0">No answer in 30 seconds cancels the undo.</p></div>`;
 }
 const C_ = o => card(o.c);
 function saveScrolls() { const m = {}; document.querySelectorAll('#app [data-lane]').forEach(el => { m[el.dataset.lane] = el.scrollLeft; }); return m; }
@@ -792,7 +1144,7 @@ function runAnim(before, skip) {
     else if (o.zone === 'hand') ghost(b, piles['hand' + o.own]);
   }
   // opponent casts appear as a reveal in the middle of the table
-  for (const u of newChain) { const o = G.O[u]; if (o && o.own !== me && !before.m.has(u)) reveal(o); }
+  // (cards other players play are shown by playReveals, for every card type)
 }
 function reveal(o) {
   const c = card(o.c); if (!c) return;
@@ -1392,25 +1744,38 @@ function barHtml() {
   const netp = S.net ? `<span class="netpill ${S.net.status === 'open' ? 'ok' : ''}">Room ${esc(S.net.code)}${S.net.status !== 'open' ? ' · ' + esc(S.net.status) : ''}</span>` : '';
   if (G.win !== null) { msg = winText(G); if (!isGuest()) { if (matchOn()) btns.push(['nextgame', 'Next game', 'pri']); else btns.push(['rematch', S.match ? 'New match' : 'Rematch', 'pri']); } btns.push(['leave', 'Lobby']); }
   else if (spec) msg = `Watching · ${esc(G.names[a] || '')} to act`;
+  else if (G.uv && G.uv.by === me) msg = `Waiting for the others to allow your undo…`;
+  else if (eqmState()) { const r = eqmBar(); msg = r.msg; btns.push(...r.btns); }
   else if (!isMine) { msg = a >= 0 ? `${esc(G.names[a])} ${G.names[a] === 'You' ? 'are' : 'is'} ${P ? 'choosing' : G.prio ? 'responding' : G.sd ? 'in the showdown' : 'playing'}…` : ''; }
   else if (P && P.kind === 'mull') msg = 'Choose up to 2 cards to send back';
   else if (P && P.kind === 'target') { msg = `${esc(P.label || 'Choose a target')} <small>${S.picks.length}/${P.n}</small>`; btns.push(['confirm', 'Confirm', 'pri'], ['botpick', 'Let the bot pick'], ['skip', 'Skip effect']); }
-  else if (P && P.kind === 'discard') { msg = `Discard ${P.n} <small>${S.picks.length}/${P.n} chosen</small>`; btns.push(['confirm', 'Discard', 'pri']); }
+  else if (P && P.kind === 'discard') { msg = `${P.label ? esc(P.label) : `Discard ${P.n}${P.only ? ' ' + TYPE_NAME[P.only] + (P.n > 1 ? 's' : '') : ''}`} <small>${S.picks.length}/${P.n} chosen</small>`; btns.push(['confirm', 'Discard', 'pri']); if (P.only) btns.push(['botpick', 'Pick for me']); }
+  else if (P && P.kind === 'dmg') {
+    const picked = S.picks.filter(u => P.cands.includes(u)), r = RB.dmgSplit(P, picked);
+    msg = `${esc(P.label)} <small>Tap ${P.role === 'att' ? 'attackers' : 'defenders'} in the order to deal damage. Each one takes lethal before the next${picked.length ? ` · ${r.left > 0 ? r.left + ' left to assign' : 'all assigned'}` : ''}${Object.values(P.tier).includes(0) ? ' · Tank units first' : ''}${Object.values(P.tier).includes(2) ? ' · Backline units last' : ''}</small>`;
+    btns.push(['dmgok', 'Confirm', 'pri', !picked.length], ['dmgauto', 'Auto-assign'], ['dmgreset', 'Reset', '', !picked.length]);
+  }
+  else if (P && P.kind === 'predict') { msg = esc(P.label); }
+  else if (P && P.kind === 'dest') { msg = `${esc(P.label)} <small>Tap a place below or a glowing battlefield</small>`; for (const d of P.dests) btns.push(['destc', esc(destLabel(G, d, P.uid)), '', false, d]); btns.push(['destauto', 'Choose for me']); }
   else if (P && P.kind === 'equip') { msg = esc(P.label); btns.push(['confirm', 'Attach', 'pri']); }
   else if (P && P.kind === 'choice') { msg = esc(P.label); (P.options || []).forEach((o, i) => btns.push(['choice', esc(o), i ? '' : 'pri', false, i])); }
   else if (P && P.kind === 'bfpick') msg = 'Choose your battlefield';
   else if (G.prio) { msg = `Respond to ${esc(top)}? <small>Reactions only</small>`; btns.push(['pass', 'Pass', 'pri']); }
   else if (G.sd) { msg = `${G.sd.combat ? 'Combat' : 'Showdown'} at ${esc(card(G.bfs[G.sd.bf].c).name)} <small>play an Action or Reaction, or pass</small>`; btns.push(['pass', 'Pass', 'pri']); }
   else { msg = S.selMode ? `Select units to move together <small>${S.sel.length} selected</small>` : 'Your turn'; btns.push(['end', 'End turn', 'pri'], ['selmode', S.selMode ? 'Done selecting' : 'Move units']); }
+  if (G.win === null && !spec && P && P.pi === me && myCanCancel()) btns.unshift(['cancelc', 'Cancel', '', false, undefined, 'Back out of this choice. Nothing is paid.']);
+  else if (G.win === null && !spec && S.selMode) btns.push(['cancelc', 'Cancel']);
   if (G.win === null && !spec) {
     if (isMine && !P) btns.push(['hint', 'Hint']);
     if (S.mode !== 'watch' || S.net) btns.push(['auto', G.bots[me] ? 'Stop autopilot' : 'Autopilot', G.bots[me] ? 'pri' : '']);
-    if (!S.net) btns.push(['rewind', 'Rewind', '', !S.snaps.length]);
+    if (!(S.mode === 'watch' && !S.net)) { const can = isGuest() ? !!(G.ucan && G.ucan[me]) : canUndo(me), k = isGuest() ? (G.uk ? G.uk[me] || 0 : 0) : undoCount(me);
+      btns.push(['undo', k >= UNDO_FREE && G.P.some((x, q) => q !== me && !G.bots[q]) ? 'Undo (ask)' : 'Undo', '', !can || !!G.uv]); }
+    btns.push(['trash', 'Trash']);
     btns.push(['tools', 'Tools']);
   }
   if (S.net) btns.push(['chat', 'Chat']);
   if (G.win === null) btns.push(['logsheet', 'Log'], ['leave', 'Leave']);
-  return `<div class="bar"><div class="msgl">${netp}${msg}</div><div class="row">${btns.map(([k, t, c, dis, v]) => `<button class="btn sm ${c || ''}" data-act="${k}" ${v !== undefined ? `data-v="${v}"` : ''} ${dis ? 'disabled' : ''}>${t}</button>`).join('')}</div></div>`;
+  return `<div class="bar"><div class="msgl">${netp}${msg}</div><div class="row">${btns.map(([k, t, c, dis, v, tip]) => `<button class="btn sm ${c || ''}" data-act="${k}" ${v !== undefined ? `data-v="${v}"` : ''} ${tip ? `title="${esc(tip)}"` : ''} ${dis ? 'disabled' : ''}>${t}</button>`).join('')}</div></div>`;
 }
 const DIE = (n, cls, id) => `<svg viewBox="0 0 100 100" aria-hidden="true"><path class="face" d="M50 3 93 27.5v45L50 97 7 72.5v-45z" fill="#163f42" stroke="#5fe0d3" stroke-width="3"/><path d="M50 3 27 40h46zM27 40 7 72.5M73 40l20 32.5M27 40 50 97l23-57" fill="none" stroke="#5fe0d3" stroke-opacity=".35" stroke-width="2"/><text class="num" ${id ? `id="${id}"` : ''} x="50" y="66" text-anchor="middle" fill="#fff">${n}</text></svg>`;
 function rollKey() { const G = S.G; return G && G.roll ? G.roll.r.join('-') + '|' + G.names.join('|') + '|' + (G.log[0] ? G.log[0].t : '') : ''; }
@@ -1460,8 +1825,18 @@ function steadyOverlay(html) {
   const still = key && key === S.ovKey; S.ovKey = key;
   return still ? html.replace('class="cover', 'class="cover still') : html;
 }
+function predInit(P) { const key = P.cards.join(','); if (!S.pred || S.pred.key !== key) S.pred = { key, keep: P.cards.slice(), rec: [] }; }
+function predictOverlay() {
+  const G = S.G, P = G.pend; predInit(P);
+  const tile = (u, k, kept) => { const o = G.O[u], c = card(o.c), n = S.pred.keep.length;
+    return `<div class="ptile ${kept ? '' : 'rec'}">${cardHtml(o, 'big').replace('data-u=', 'data-pu=')}<div class="row" style="justify-content:center;gap:4px;margin-top:6px">${kept ? `<button class="btn sm" data-act="predmv" data-u="${u}" data-d="-1" ${k ? '' : 'disabled'} aria-label="Move ${esc(c.name)} up">◀</button>` : ''}<button class="btn sm ${kept ? '' : 'pri'}" data-act="predtg" data-u="${u}">${kept ? 'Recycle' : 'Keep'}</button>${kept ? `<button class="btn sm" data-act="predmv" data-u="${u}" data-d="1" ${k < n - 1 ? '' : 'disabled'} aria-label="Move ${esc(c.name)} down">▶</button>` : ''}</div>${kept ? `<small class="muted">${k === 0 ? 'Top of deck' : 'Card ' + (k + 1)}</small>` : '<small class="muted">To the bottom</small>'}</div>`; };
+  return `<div class="cover pred"><div style="max-width:1000px"><h2 class="cn">Predict ${P.n}</h2><p class="muted" style="margin:0 0 10px">Recycle any of these cards to the bottom of your deck. Put the rest back in the order shown, left is the top.</p>
+    <div class="ptiles" style="--cw:clamp(84px,17vw,140px);--ch:calc(var(--cw) * 1.396)">${S.pred.keep.map((u, k) => tile(u, k, true)).join('')}${S.pred.rec.map((u, k) => tile(u, k, false)).join('')}</div>
+    <div class="row" style="justify-content:center;margin-top:12px"><button class="btn pri" data-act="predok">Done${S.pred.rec.length ? ` · recycle ${S.pred.rec.length}` : ''}</button><button class="btn" data-act="predauto">Choose for me</button></div></div></div>`;
+}
 function overlayHtml() {
   const G = S.G, me = humanSeat(), P = G.pend;
+  if (P && P.kind === 'predict' && P.pi === me && myTurnUI(G, me) && P.cards && !S.cover) return predictOverlay();
   if (G.phase === 'bfpick' && P && P.kind === 'bfpick' && !S.cover) return bfPickOverlay();
   if (G.roll && G.phase === 'roll' && !S.cover) return rollOverlay();
   if (S.cover) return `<div class="cover"><div><h2 class="cn">${esc(poss(G.names[me]))} turn to act</h2><p class="muted">Pass the device, then reveal.</p><button class="btn pri" data-act="uncover">Reveal my hand</button></div></div>`;
@@ -1481,8 +1856,8 @@ function overlayHtml() {
 }
 
 /* ------------------------------------------------------------ sheets */
-function openSheet(html) { hideZoom(); S.sheet = true; $('#sheetPn').innerHTML = html; $('#sheet').classList.add('on'); }
-function closeSheet() { S.sheet = null; $('#sheet').classList.remove('on'); }
+function openSheet(html) { hideZoom(); S.sheet = true; S.sheetKind = null; $('#sheetPn').innerHTML = html; $('#sheet').classList.add('on'); }
+function closeSheet() { S.sheet = null; S.sheetKind = null; $('#sheet').classList.remove('on'); }
 function cardInfo(c) {
   const tl = [({ U: 'Unit', S: 'Spell', G: 'Gear', L: 'Legend', B: 'Battlefield', R: 'Rune' })[c.type], c.sup, c.dom.join(' / '), c.tags.filter(t => !c.name.startsWith(t)).join(', ')].filter(Boolean).join(' · ');
   const cost = ['U', 'S', 'G'].includes(c.type) ? `Cost <span class="en">${c.e}</span>${c.p ? ' + ' + `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(c.p) : ''}` : '';
@@ -1495,7 +1870,15 @@ function openCard(uid) {
   const me = humanSeat(), c = card(o.c);
   const hidden = o.c === HID() || (o.fd && o.own !== me && S.mode !== 'watch');
   let h = hidden ? '<h2 class="cn">Face-down card</h2><p class="muted">Hidden from you.</p>' : cardInfo(c);
-  if (!hidden && c.type === 'U') h += `<p class="tl">Now: might ${RB.might(G, o)}${o.dmg ? ', damage ' + o.dmg : ''}${o.exh ? ', exhausted' : ', ready'}${o.buff ? ', buffed' : ''}${o.stun ? ', stunned' : ''}${Object.keys(o.grant).length ? ', has ' + Object.keys(o.grant).join(', ') : ''}</p>`;
+  const back = S.cardBack; S.cardBack = null;
+  if (back) h = `<button class="btn sm" data-act="${back.act}" ${back.p !== undefined ? `data-p="${back.p}"` : ''} style="margin-bottom:10px">‹ Back to ${esc(back.label)}</button>` + h;
+  if (!hidden && c.type === 'U' && (o.zone === 'base' || o.zone === 'bf')) {
+    const role = RB.combatRole(G, o), asl = role === 'att' ? RB.kwOf(G, o, 'assault') : 0;
+    h += `<p class="tl">Now: might ${RB.might(G, o, role)}${asl ? ` (Assault +${asl} while attacking)` : ''}${o.dmg ? ', damage ' + o.dmg : ''}${o.exh ? ', exhausted' : ', ready'}${o.emp ? ', Empowered' : ''}${o.buff ? ', buffed' : ''}${o.stun ? ', stunned' : ''}${Object.keys(o.grant).length ? ', has ' + Object.keys(o.grant).join(', ') : ''}</p>`;
+    const gear = Object.values(G.O).filter(g => g.att === uid);
+    if (gear.length) h += `<p class="tl">Equipped: ${gear.map(g => `<button class="linkb" data-act="gearcard" data-u="${g.uid}" data-of="${uid}">${esc(card(g.c).name)} (${(g.eqB || 0) >= 0 ? '+' : ''}${g.eqB || 0} might)</button>`).join(', ')}</p>`;
+  } else if (!hidden && o.emp) h += '<p class="tl">Now: Empowered</p>';
+  if (!hidden && o.att && G.O[o.att]) h += `<p class="tl">Attached to <button class="linkb" data-act="gearcard" data-u="${o.att}">${esc(card(G.O[o.att].c).name)}</button>, giving ${(o.eqB || 0) >= 0 ? '+' : ''}${o.eqB || 0} might</p>`;
   const opts = []; S.sheetOpts = [];
   const canAct = !(S.net && S.net.role === 'spec');
   if (canAct && (o.own === me || o.ctl === me) && !hidden) {
@@ -1506,15 +1889,15 @@ function openCard(uid) {
       const label = (op.reveal ? `Reveal and play${where ? ' at ' + where : ''} (free)` : op.hide ? `Hide face down at ${where}` : c.type === 'S' ? 'Cast' : `Play to ${where}${op.accel ? ' · Accelerate (enters ready)' : ''}`) + extra;
       const cost = op.reveal ? '' : RB.planPay(G, me, RB.playCost(G, me, o, op.accel, op.hide, op.addl, op.repeat));
       S.sheetOpts.push({ t: 'play', uid, ...op });
-      opts.push(`<button class="btn ${opts.length ? '' : 'pri'}" data-act="sopt" data-i="${S.sheetOpts.length - 1}">${esc(label)}${cost ? ` <span class="muted" style="font-weight:400">— ${cost.exhaust.length} exhaust${cost.recycle.length ? ', ' + cost.recycle.length + ' recycle' : ''}</span>` : ''}</button>`);
+      opts.push(`<button class="btn ${opts.length ? '' : 'pri'}" data-act="sopt" data-i="${S.sheetOpts.length - 1}">${esc(label)}${cost ? ` <span class="muted" style="font-weight:400">— ${cost.exhaust.length} exhaust${cost.recycle.length ? ', recycle ' + recycleNames(G, me, cost.recycle) : ''}</span>` : ''}</button>`);
     }
     const mv = RB.moveOptions(G, me, uid);
     for (const d of mv) { S.sheetOpts.push({ t: 'move', uids: [uid], dest: d }); opts.push(`<button class="btn" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Move to ${esc(d === 'base' ? 'base' : card(G.bfs[d].c).name)}</button>`); }
     if (mv.length) opts.push(`<button class="btn" data-act="selstart" data-u="${uid}">Move with other units…</button>`);
     for (const i of RB.abilityOptions(G, me, uid)) {
       S.sheetOpts.push({ t: 'ability', uid, i });
-      const txt = i === 'equip' ? 'Equip to a unit' : c.fx.abilities[i].text;
-      opts.push(`<button class="btn" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Use: <span style="font-weight:400">${rt(txt)}</span></button>`);
+      const ab = i === 'equip' ? null : c.fx.abilities[i], txt = ab ? ab.text : 'Equip to a unit';
+      opts.push(ab && ab.emp ? `<button class="btn pri" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Empower: <span style="font-weight:400">${rt(txt)}</span></button>` : `<button class="btn" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Use: <span style="font-weight:400">${rt(txt)}</span></button>`);
     }
   }
   if (opts.length) h += `<div class="opts">${opts.join('')}</div>`;
@@ -1527,6 +1910,7 @@ function openCard(uid) {
     let tools = '';
     if (inPlay && c.type === 'U') tools += T('dmg', 1, 'Damage +1') + T('dmg', -1, 'Damage −1') + T('might', 1, 'Might +1 this turn') + T('might', -1, 'Might −1 this turn') + T('perm', 1, 'Base might +1') + T('perm', -1, 'Base might −1') + T('buff', 0, o.buff ? 'Remove buff' : 'Buff') + T('stun', 0, o.stun ? 'Unstun' : 'Stun');
     if (inPlay && c.type === 'G' && c.kw.equip) tools += T('eqb', 1, 'Equip bonus +1') + T('eqb', -1, 'Equip bonus −1');
+    if (inPlay && RB.isEquip(o) && (RB.eqMoves(G, { ctl: o.ctl, from: 'any', side: 'any', detach: true })[uid] || []).length + (o.att ? 1 : 0)) tools += `<button class="btn" data-act="eqmove" data-u="${uid}">${o.att ? 'Move to another unit' : 'Attach to a unit'}</button>`;
     if (inPlay) tools += T('ready', 0, o.exh ? 'Ready' : 'Exhaust') + T('kill', 0, 'Kill') + T('base', 0, 'To base') + T('hand', 0, 'To hand');
     if (o.zone === 'hand' && o.own === me) tools += T('discard', 0, 'Discard');
     if (o.zone === 'trash') tools += T('hand', 0, 'Return to hand');
@@ -1538,7 +1922,7 @@ function openCard(uid) {
 function openTools() {
   const T = (op, n, t) => `<button class="btn" data-act="man" data-op="${op}" data-n="${n}">${t}</button>`;
   openSheet(`<h2 class="cn">Hand tools</h2><p class="muted">For card text the engine leaves to you. Changes apply to ${esc(S.G.names[humanSeat()])} and are logged. To pool energy or power, tap one of your runes.</p>
-  <div class="tools">${T('draw', 1, 'Draw 1')}${T('point', 1, 'Score +1')}${T('point', -1, 'Score −1')}${T('channel', 1, 'Channel 1 rune')}${T('recycleRune', 1, 'Recycle 1 rune')}${T('readyRunes', 1, 'Ready 1 rune')}${T('readyRunes', 2, 'Ready 2 runes')}${T('readyRunes', 0, 'Ready all runes')}${T('energy', 1, 'Pool energy +1')}${T('energy', -1, 'Pool energy −1')}${T('token', 1, '1-might token')}${T('token', 2, '2-might token')}${T('xp', 1, 'XP +1')}${T('xp', -1, 'XP −1')}</div>
+  <div class="tools">${T('draw', 1, 'Draw 1')}${T('point', 1, 'Score +1')}${T('point', -1, 'Score −1')}${T('channel', 1, 'Channel 1 rune')}${T('recycleRune', 1, 'Recycle 1 rune')}${T('readyRunes', 1, 'Ready 1 rune')}${T('readyRunes', 2, 'Ready 2 runes')}${T('readyRunes', 0, 'Ready all runes')}${T('energy', 1, 'Pool energy +1')}${T('energy', -1, 'Pool energy −1')}${T('token', 1, '1-might token')}${T('token', 2, '2-might token')}${T('xp', 1, 'XP +1')}${T('xp', -1, 'XP −1')}<button class="btn" data-act="eqmove">Move equipment</button></div>
   <h3 class="cn" style="font-size:20px;margin-top:16px">Display</h3>
   <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
   <label class="chk"><input type="checkbox" id="soundpref" ${S.sound ? 'checked' : ''}> Sound effects</label>
@@ -1553,7 +1937,37 @@ function openRune(i) {
     <div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`);
 }
 function openLog() { openSheet(`<h2 class="cn">Game log</h2><div class="log" style="margin-top:10px;font-size:14px">${logHtml(220)}</div><div class="row" style="margin-top:14px"><button class="btn" data-act="copylog">Copy log</button><button class="btn" data-act="close">Close</button></div>`); const pn = $('#sheetPn'); pn.scrollTop = pn.scrollHeight; }
-function openTrash(pi) { const G = S.G; const t = G.P[pi].trash.map(u => cardHtml(G.O[u], '')).join(''); openSheet(`<h2 class="cn">${esc(poss(G.names[pi]))} trash</h2><div class="lane hand" style="margin-top:10px;flex-wrap:wrap">${t || '<span class="muted">Empty</span>'}</div><div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`); }
+function recycleNames(G, pi, idx) { const n = {}; for (const i of idx) { const r = G.P[pi].runes[i]; const d = r ? card(r.c).dom[0] : '?'; n[d] = (n[d] || 0) + 1; } return Object.entries(n).map(([d, k]) => `${k > 1 ? k + ' ' : ''}${d}`).join(', '); }
+/* trash is public: every player's, newest first, with full cards */
+function openTrash(pi) {
+  const G = S.G, me = humanSeat(); if (!(pi >= 0 && pi < G.P.length)) pi = others(G, me)[0];
+  const order = [me].concat(others(G, me));
+  const tabs = order.map(q => `<button class="chip" data-act="trash" data-p="${q}" aria-pressed="${q === pi}" style="--sc:${seatColor(G, q, me)}">${esc(q === me && !(S.net && S.net.role === 'spec') ? 'Yours' : G.names[q])} <b>${G.P[q].trash.length}</b></button>`).join('');
+  const list = G.P[pi].trash.slice().reverse();
+  const cards = list.map((u, k) => { const o = G.O[u], c = card(o.c); return `<button class="tcard" data-act="tcard" data-u="${u}" data-p="${pi}" title="${esc(c.name)}">${S.art && c.img ? img(c, 300) : `<span class="tct" style="${domStyle(c)}"><b>${esc(c.name)}</b><small>${rt(c.text).slice(0, 400)}</small></span>`}${k === 0 ? '<span class="tnew">Newest</span>' : ''}</button>`; }).join('');
+  openSheet(`<h2 class="cn">${esc(poss(G.names[pi]))} trash <small class="muted" style="font-size:16px">${list.length} card${list.length === 1 ? '' : 's'}, newest first</small></h2>
+    <div class="chips" role="group" aria-label="Whose trash" style="margin:8px 0 10px">${tabs}</div>
+    <div class="tgrid">${cards || '<p class="muted">Empty</p>'}</div>
+    <div class="row" style="margin-top:14px"><button class="btn" data-act="plays">Recent plays</button><button class="btn" data-act="close">Close</button></div>`);
+  S.sheetKind = 'trash';
+}
+/* every card played face up, newest first; tap one to read it */
+function openPlays() {
+  const G = S.G, me = humanSeat(), list = (G.plays || []).slice().reverse();
+  const rows = list.map(p => { const c = card(p.c); return `<button class="prow" data-act="pcard" data-ci="${p.c}" style="--sc:${seatColor(G, p.pi, me)}"><span class="pth" style="${domStyle(c)}">${S.art && c.img ? img(c, 120) : ''}</span><span><b>${esc(c.name)}</b><small>${esc(G.names[p.pi])} · turn ${p.tn}</small></span></button>`; }).join('');
+  openSheet(`<h2 class="cn">Recent plays</h2><p class="muted" style="margin:0 0 8px">Cards played face up this game, newest first. Tap one to read it.</p><div class="plist">${rows || '<p class="muted">Nothing played yet.</p>'}</div>
+    <div class="row" style="margin-top:14px"><button class="btn" data-act="trash">Trash</button><button class="btn" data-act="close">Close</button></div>`);
+  S.sheetKind = 'plays';
+}
+/* adjust what's in your pool by hand, for card text the engine doesn't pay for you */
+function poolSheetHtml() {
+  const G = S.G, me = humanSeat(), p = G.P[me].pool;
+  const row = (label, op, dom, v, icon) => `<div class="prow2"><span class="pl">${icon}${label}</span><button class="btn sm" data-act="padj" data-op="${op}" ${dom ? `data-dom="${dom}"` : ''} data-n="-1" ${v ? '' : 'disabled'} aria-label="${label} minus one">−</button><b class="pv">${v}</b><button class="btn sm" data-act="padj" data-op="${op}" ${dom ? `data-dom="${dom}"` : ''} data-n="1" aria-label="${label} plus one">+</button></div>`;
+  return `<h2 class="cn">Your pool</h2><p class="muted">Costs are paid from the pool first, and it empties at the end of the turn. Changes are written to the log${S.net ? ' and seen by everyone' : ''}.</p>
+    <div class="padjs">${row('Energy', 'energy', '', p.e, '<span class="en">1</span> ')}${RB.DOMAINS.map(d => row(d + ' power', 'power', d, p.p[d] || 0, `<span class="rn" style="--d:var(--${d})"></span> `)).join('')}${row('Any power', 'power', 'any', p.any || 0, '<span class="rn any"></span> ')}</div>
+    <div class="row" style="margin-top:14px"><button class="btn" data-act="close">Done</button></div>`;
+}
+function openPool() { openSheet(poolSheetHtml()); S.sheetKind = 'pool'; }
 function openChat() {
   const quick = ['Good luck, have fun!', 'Nice play', 'One sec…', 'Your turn', 'Good game'];
   openSheet(`<h2 class="cn">Chat</h2><div class="log" style="margin:10px 0;font-size:14px">${S.chat.slice(-20).map(c => `<p>${esc(c.who)}: ${esc(c.text)}</p>`).join('') || '<p class="muted">No messages yet.</p>'}</div>
@@ -1572,7 +1986,7 @@ function zoomTarget(el) {
   const G = S.G;
   if (el.dataset.ci !== undefined) return { c: card(+el.dataset.ci) };
   if (el.dataset.bf !== undefined && G) return { c: card(G.bfs[+el.dataset.bf].c), bf: G.bfs[+el.dataset.bf] };
-  const uid = el.dataset.u || el.dataset.mu, o = G && uid && G.O[uid];
+  const uid = el.dataset.u || el.dataset.mu || el.dataset.pu, o = G && uid && G.O[uid];
   if (!o || o.c === HID() || (o.fd && o.own !== S.me && !(S.mode === 'watch' && !S.net))) return null;
   return { c: card(o.c), o };
 }
@@ -1580,14 +1994,18 @@ function zoomStatus(t) {
   const o = t.o, c = t.c, bits = [];
   if (t.bf) bits.push(t.bf.ctrl === null ? 'Uncontrolled' : 'Controlled by ' + S.G.names[t.bf.ctrl]);
   if (o && c.type === 'U' && (o.zone === 'base' || o.zone === 'bf')) {
-    const m = RB.might(S.G, o), base = o.mb !== undefined ? o.mb : c.m;
+    const role = RB.combatRole(S.G, o), m = RB.might(S.G, o, role), base = o.mb !== undefined ? o.mb : c.m, asl = role === 'att' ? RB.kwOf(S.G, o, 'assault') : 0;
     bits.push(`Might ${m}${m !== base ? ` (printed ${base})` : ''}`);
+    if (asl) bits.push(`Assault +${asl} while attacking`);
+    for (const g of Object.values(S.G.O)) if (g.att === o.uid) bits.push(`Equipped: ${card(g.c).name} (${(g.eqB || 0) >= 0 ? '+' : ''}${g.eqB || 0})`);
     if (o.dmg) bits.push(`${o.dmg} damage`);
     if (o.buff) bits.push('Buffed'); if (o.stun) bits.push('Stunned');
     for (const k of Object.keys(o.grant || {})) bits.push(k[0].toUpperCase() + k.slice(1) + ' this turn');
   }
   if (o && (o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend')) bits.push(o.exh ? 'Exhausted' : 'Ready');
   if (o && o.fd) bits.push('Face down');
+  if (o && o.emp) bits.push('Empowered');
+  if (o && o.att && S.G.O[o.att]) bits.push(`Attached to ${card(S.G.O[o.att].c).name}: ${(o.eqB || 0) >= 0 ? '+' : ''}${o.eqB || 0} might`);
   if (!c.fx.auto && c.text) bits.push('Part resolved by hand');
   return bits;
 }
@@ -1614,7 +2032,7 @@ function showZoom(el) {
 function hideZoom() { clearTimeout(zoomTimer); zoomFor = null; zoomEl.classList.remove('on'); }
 document.addEventListener('pointerover', e => {
   if (!canHover.matches || e.pointerType === 'touch') return;
-  const el = e.target.closest('.cd[data-u],.cd[data-mu],.cd[data-ci],.bf .band button[data-bf]');
+  const el = e.target.closest('.cd[data-u],.cd[data-mu],.cd[data-pu],.cd[data-ci],.bf .band button[data-bf]');
   if (!el) { if (zoomFor) hideZoom(); return; }
   if (el === zoomFor) return;
   zoomFor = el; clearTimeout(zoomTimer);
@@ -1678,7 +2096,7 @@ document.addEventListener('dragstart', e => { if (e.target.closest && e.target.c
 /* ------------------------------------------------------------ events */
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-nav],[data-act],[data-u],[data-mu],[data-mode],[data-bf],[data-dom],[data-fmt],[data-ri]');
-  if (!t) return;
+  if (!t) { if (S.view === 'game' && S.G && e.target.closest('.table') && !e.target.closest('.bar,.turnbar,button')) { if ((S.eqm && S.eqm.hand) || S.selMode || (S.eqm && S.eqm.gear)) cancelLocal(); } return; }
   if (S.dragEnd && Date.now() - S.dragEnd < 350) { e.preventDefault(); return; }
   if (t.dataset.nav) { e.preventDefault(); if (S.view === 'game') return; nav(t.dataset.nav); return; }
   if (t.dataset.mode) { if (S.net) { toast('Leave the room first.'); return; } S.mode = t.dataset.mode; store.set('mode', S.mode); render(); return; }
@@ -1691,6 +2109,11 @@ document.addEventListener('click', async e => {
   if (t.dataset.u && !t.dataset.act) {
     const u = t.dataset.u, o = G && G.O[u]; if (!o) return;
     const P = G.pend;
+    if (eqmState()) { eqmTap(u); return; }
+    if (P && P.pi === me && myTurnUI(G, me) && P.kind === 'dmg' && (P.cands || []).includes(u)) {
+      S.picks = S.picks.includes(u) ? S.picks.filter(x => x !== u) : S.picks.concat(u); renderGame(); return;
+    }
+    if (P && P.pi === me && myTurnUI(G, me) && P.kind === 'discard' && o.zone === 'hand' && o.own === me && !discardOk(P, o)) { toast(`Choose a ${TYPE_NAME[P.only] || 'card'} to discard.`); return; }
     if (P && P.pi === me && myTurnUI(G, me) && (((P.kind === 'target' || P.kind === 'equip') && (P.cands || []).includes(u)) || (P.kind === 'discard' && o.zone === 'hand' && o.own === me))) {
       const n = P.kind === 'equip' ? 1 : P.n;
       if (S.picks.includes(u)) S.picks = S.picks.filter(x => x !== u); else { S.picks.push(u); if (S.picks.length > n) S.picks.shift(); }
@@ -1716,7 +2139,7 @@ document.addEventListener('click', async e => {
       const L = S.lastDecks; if (!L || !S.match || !G || G.win === null) return;
       S.match.game++; startGame(L.decks, L.names, L.bots, L.format, { chooser: (G.win + 1) % 2 }); return;
     }
-    case 'resume': { const s = store.get('game', null); if (!s) return; S.G = s.G; S.mode = s.mode || 'bot'; S.snaps = []; S.coverFor = -1; S.chat = []; nav('game'); loop(); return; }
+    case 'resume': { const s = store.get('game', null); if (!s) return; S.G = s.G; S.mode = s.mode || 'bot'; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.coverFor = -1; S.chat = []; nav('game'); loop(); return; }
     case 'rematch': if (S.net && S.net.role === 'host') { hostStart(true); return; } if (S.lastDecks) { const L = S.lastDecks; if (S.match) S.match = { bo: 3, wins: [0, 0], game: 1 }; startGame(L.decks, L.names, L.bots, L.format); } else nav('play'); return;
     case 'leave': {
       if (S.net && G && G.win === null && t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to leave'; return; }
@@ -1740,6 +2163,41 @@ document.addEventListener('click', async e => {
     case 'mvsel': { const dest = t.dataset.dest === 'base' ? 'base' : +t.dataset.dest; const uids = S.sel.slice(); S.selMode = false; S.sel = []; doAct({ t: 'move', uids, dest }); return; }
     case 'sopt': { const a = S.sheetOpts[+t.dataset.i]; if (a) doAct(a); return; }
     case 'man': { const a = { t: 'manual', op: t.dataset.op, n: +t.dataset.n || 0, uid: t.dataset.u }; doAct(a); return; }
+    case 'pooladj': openPool(); return;
+    case 'padj': { const a = { t: 'manual', op: t.dataset.op, n: +t.dataset.n || 0 }; if (t.dataset.dom) a.dom = t.dataset.dom; if (doAct(a)) openPool(); return; }
+    case 'undo': doAct({ t: 'undo' }); return;
+    case 'uvote': {
+      const v = G && G.uv; if (!v) return; const ok = t.dataset.ok === '1';
+      if (!S.net) { for (const q of v.need.slice()) { if (!S.G.uv) break; undoAct(q, { t: 'undovote', id: v.id, ok }); if (!ok) break; } return; }
+      if (S.net.role === 'host') { undoAct(0, { t: 'undovote', id: v.id, ok }); return; }
+      doAct({ t: 'undovote', id: v.id, ok }); return;
+    }
+    case 'dmgok': {
+      const P = G.pend; if (!P || P.kind !== 'dmg') return; const order = S.picks.filter(u => P.cands.includes(u));
+      const chk = RB.dmgCheck(P, order); if (chk.err) { toast(chk.err); return; }
+      doAct({ t: 'answer', order }); return;
+    }
+    case 'dmgauto': doAct({ t: 'answer', auto: true }); return;
+    case 'eqg': if (eqmState()) { S.eqm.gear = t.dataset.v; renderGame(); } return;
+    case 'eqback': if (S.eqm) { S.eqm.gear = null; if (S.eqm.hand && Object.keys(S.eqm.opts).length === 1) S.eqm = null; renderGame(); } return;
+    case 'eqcancel': S.eqm = null; renderGame(); return;
+    case 'cancelc': cancelLocal(); return;
+    case 'destc': doAct({ t: 'answer', dest: t.dataset.v === 'base' ? 'base' : +t.dataset.v }); return;
+    case 'destauto': doAct({ t: 'answer', auto: true }); return;
+    case 'eqskip': S.eqm = null; doAct({ t: 'answer', skip: true }); return;
+    case 'eqauto': S.eqm = null; doAct({ t: 'answer', auto: true }); return;
+    case 'eqdetach': { const E = eqmState(), g = S.eqm && S.eqm.gear; if (!E || !g) return; S.eqm = null; if (E.hand) doAct({ t: 'manual', op: 'detach', uid: g }); else doAct({ t: 'answer', gear: g, detach: true }); return; }
+    case 'eqmove': eqmStartHand(t.dataset.u || null); return;
+    case 'dmgreset': S.picks = []; renderGame(); return;
+    case 'plays': openPlays(); return;
+    case 'tcard': S.cardBack = { act: 'trash', p: +t.dataset.p, label: 'trash' }; openCard(t.dataset.u); return;
+    case 'pcard': { const c = card(+t.dataset.ci); if (!c) return; openSheet(`<button class="btn sm" data-act="plays" style="margin-bottom:10px">‹ Back to plays</button>` + cardInfo(c) + `<div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`); return; }
+    case 'gearcard': { const of = t.dataset.of; if (of) S.cardBack = { act: 'gearback', p: undefined, label: card(G.O[of].c).name.split(',')[0] }; S.gearBackTo = of; openCard(t.dataset.u); return; }
+    case 'gearback': if (S.gearBackTo) openCard(S.gearBackTo); return;
+    case 'predmv': { const P = G.pend; if (!P || P.kind !== 'predict') return; predInit(P); const u = t.dataset.u, k = S.pred.keep.indexOf(u), d = +t.dataset.d; if (k < 0) return; const j = k + d; if (j < 0 || j >= S.pred.keep.length) return; S.pred.keep.splice(k, 1); S.pred.keep.splice(j, 0, u); renderGame(); return; }
+    case 'predtg': { const P = G.pend; if (!P || P.kind !== 'predict') return; predInit(P); const u = t.dataset.u; if (S.pred.rec.includes(u)) { S.pred.rec = S.pred.rec.filter(x => x !== u); S.pred.keep.push(u); } else { S.pred.keep = S.pred.keep.filter(x => x !== u); S.pred.rec.push(u); } renderGame(); return; }
+    case 'predok': { const P = G.pend; if (!P || P.kind !== 'predict') return; predInit(P); doAct({ t: 'answer', recycle: S.pred.rec.slice(), order: S.pred.keep.slice() }); S.pred = null; return; }
+    case 'predauto': doAct({ t: 'answer', auto: true }); S.pred = null; return;
     case 'auto': {
       if (isGuest()) { const on = !G.bots[me]; S.net.ep.send({ t: 'pref', autopilot: on }, S.net.hostPeer); toast(on ? 'Autopilot on' : 'Autopilot off'); return; }
       G.bots[me] = !G.bots[me]; if (!G.bots[me]) S.coverFor = me; toast(G.bots[me] ? 'Autopilot on — the bot plays for you' : 'Autopilot off'); afterChange(); return;
@@ -1747,11 +2205,11 @@ document.addEventListener('click', async e => {
     case 'hint': { const s = RB.suggest(G, me); if (!s) return; S.hint = s.uid ? [s.uid] : s.uids || [];
       const what = s.t === 'play' ? `Play ${card(G.O[s.uid].c).name}` : s.t === 'move' ? `Move ${s.uids.map(u => card(G.O[u].c).name.split(',')[0]).join(', ')} to ${s.dest === 'base' ? 'base' : card(G.bfs[s.dest].c).name}` : s.t === 'ability' ? `Use ${card(G.O[s.uid].c).name.split(',')[0]}` : s.t === 'pass' ? 'Pass' : 'End your turn';
       toast('Hint: ' + what, 3500); renderGame(); setTimeout(() => { S.hint = null; }, 3000); return; }
-    case 'rewind': { const s = S.snaps.pop(); if (!s) return; const bots = S.G.bots.slice(); S.G = JSON.parse(s); S.G.bots = S.lastDecks ? S.lastDecks.bots.slice() : bots; S.picks = []; toast('Rewound'); loop(); return; }
+    case 'rewind': doAct({ t: 'undo' }); return;
     case 'tools': openTools(); return;
     case 'logsheet': openLog(); return;
     case 'copylog': copy(G.log.map(l => youFix(l.t)).join('\n')); return;
-    case 'trash': openTrash(+t.dataset.p); return;
+    case 'trash': openTrash(t.dataset.p !== undefined ? +t.dataset.p : undefined); return;
     case 'chat': openChat(); return;
     case 'chatq': sendChat(t.dataset.text); closeSheet(); return;
     case 'chatsend': { const el = $('#chatin'); sendChat(el && el.value); closeSheet(); return; }
@@ -1788,6 +2246,7 @@ document.addEventListener('change', e => {
   if (t.id === 'autopass') { S.autoPass = t.checked; store.set('autopass', S.autoPass); if (S.G && S.net) { if (S.net.role === 'host') S.G.auto[0] = S.autoPass; else S.net.ep.send({ t: 'pref', autoPass: S.autoPass }, S.net.hostPeer); } }
   if (t.id === 'botfill' && S.net && S.net.role === 'host') { S.net.botFill = t.checked; S.net.ep.send({ t: 'lobby', ...lobbyInfo() }); render(); }
   if (t.id === 'pickbfs') { S.pickBfs = t.checked; store.set('pickbfs2', S.pickBfs); }
+  if (t.id === 'turntimer') { S.turnSec = +t.value || 0; store.set('turnsec', S.turnSec); }
   if (t.id === 'bo3') { S.bo = t.checked ? 3 : 1; store.set('bo', S.bo); }
   if (t.id === 'soundpref') { S.sound = t.checked; store.set('sound', S.sound); if (S.sound) audio(); return; }
   if (t.id === 'artpref') { S.artPref = t.checked; store.set('art', S.artPref); S.art = S.artPref && S.artOk; render(); }
@@ -1800,7 +2259,7 @@ document.addEventListener('input', e => {
   if (t.id === 'cq') { S.commFilter.q = t.value; const pos = t.selectionStart; render(); const el = $('#cq'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && S.sheet) closeSheet();
+  if (e.key === 'Escape') { if (S.sheet) closeSheet(); else if (S.G && S.view === 'game') cancelLocal(); }
   if (e.key === 'Enter' && e.target.id === 'chatin') { sendChat(e.target.value); closeSheet(); }
   if (e.key === 'Enter' && e.target.id === 'jcode') { S.joinCode = e.target.value; joinRoom(); }
 });
@@ -1814,7 +2273,7 @@ window.addEventListener('hashchange', () => { const h = location.hash.slice(1); 
 window.addEventListener('beforeunload', e => { if (S.net && S.net.role === 'host' && S.G && S.G.win === null) { e.preventDefault(); e.returnValue = ''; } });
 
 // test hook: ?debug exposes the UI state for automated checks
-if (/[?&]debug\b/.test(location.search)) window.__rift = { S, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools };
+if (/[?&]debug\b/.test(location.search)) window.__rift = { S, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
 // ?debug&demo=baron: once your first turn starts, put Baron Nashor in your hand with runes to pay for it (for checking its entrance)
 if (/[?&]debug\b/.test(location.search) && /[?&]demo=baron\b/.test(location.search)) {
   const iv = setInterval(() => {

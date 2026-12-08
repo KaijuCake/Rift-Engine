@@ -165,5 +165,191 @@ const tokens = (G, pi) => Object.values(G.O).filter(o => o.tok && o.ctl === pi &
   G2.manualOk = true; u.dmg = 1; u.by = [0]; RB.settle && RB.settle(G2);
   check(u.zone === 'base', 'a 1-damage hit from a player without Elder Dragon does not kill');
 }
+
+/* combat damage: the attacker picks the order, lethal in full before the next unit, Tank first */
+{
+  const G = setup();
+  const a = give(G, 0, 'Kadregrin the Infernal', 'base'); a.mb = 5;
+  const d1 = give(G, 1, 'Clockwork Keeper', 'base'), d2 = give(G, 1, 'Clockwork Keeper', 'base'), tk = give(G, 1, 'Lecturing Yordle', 'base');
+  for (const [o, m] of [[d1, 3], [d2, 3], [tk, 2]]) { o.mb = m; o.zone = 'bf'; o.bf = 0; }
+  G.bfs[0].ctrl = 1;
+  RB.act(G, 0, { t: 'move', uids: [a.uid], dest: 0 });
+  for (let k = 0; k < 12 && (G.prio || G.sd) && !G.pend; k++) RB.act(G, G.prio ? G.prio.pi : G.sd.focus, { t: 'pass' });
+  check(G.pend && G.pend.kind === 'dmg' && G.pend.pi === 0 && G.pend.total === 5, 'attacker is asked to assign 5 damage (' + JSON.stringify(G.pend && G.pend.kind) + ')');
+  check(RB.act(G, 0, { t: 'answer', order: [d1.uid, tk.uid] }).err, 'skipping the Tank is refused');
+  check(RB.act(G, 0, { t: 'answer', order: [tk.uid] }).err, 'damage left over with units still unassigned is refused');
+  check(RB.act(G, 0, { t: 'answer', order: [tk.uid, d2.uid] }).ok, 'Tank first, then the unit the attacker picked');
+  // the defenders' 8 might all lands on the single attacker: no question for them
+  for (let k = 0; k < 6 && G.pend; k++) RB.act(G, G.pend.pi, { t: 'answer', auto: true });
+  check(tk.zone === 'trash' && d2.zone === 'trash' && d1.zone === 'bf', 'the Tank and the picked unit die, the other survives (' + [tk.zone, d2.zone, d1.zone] + ')');
+}
+/* gear that says it enters exhausted does; ordinary gear enters ready */
+{
+  const G = setup(); const o = give(G, 0, 'Iron Ballista'); runes(G, 0, Array(6).fill('Fury'));
+  const po = opts(G, 0, o).find(x => x.dest === 'base');
+  check(RB.act(G, 0, Object.assign({ t: 'play', uid: o.uid }, po)).ok, 'Iron Ballista plays');
+  check(o.exh === true, 'Iron Ballista enters exhausted');
+  check(!RB.abilityOptions(G, 0, o.uid).length, 'its tap ability is not available the turn it enters');
+}
+/* Empower: pay the cost to empower, then the Empowered bonus applies and it can't be used again */
+{
+  const G = setup(); const o = give(G, 0, 'Ambessa, The Wolf', 'base'); runes(G, 0, ['Body', 'Body', 'Body', 'Body']);
+  const m0 = RB.might(G, o);
+  const ab = RB.abilityOptions(G, 0, o.uid);
+  check(ab.length === 1 && RB.card(o.c).fx.abilities[ab[0]].emp, 'Ambessa offers Empower');
+  check(RB.act(G, 0, { t: 'ability', uid: o.uid, i: ab[0] }).ok, 'Empower is paid');
+  for (let k = 0; k < 6 && G.prio; k++) RB.act(G, G.prio.pi, { t: 'pass' });
+  check(o.emp === true && RB.might(G, o) === m0 + 3, 'Ambessa is Empowered with +3 might (' + m0 + ' → ' + RB.might(G, o) + ')');
+  check(!RB.abilityOptions(G, 0, o.uid).length, 'Empower is not offered again while Empowered');
+  check(G.P[0].runes.length === 3 && G.P[0].runes.filter(r => r.exh).length === 2, 'the cost was paid from runes: 3 exhausted, 1 recycled (' + JSON.stringify(G.P[0].runes.map(r => r.exh)) + ')');
+}
+/* Empower with keywords and a cost reduction; Shadow Fiend has no Assault until Empowered */
+{
+  const G = setup(); const f = give(G, 0, 'Shadow Fiend', 'base');
+  check(RB.kwOf(G, f, 'assault') === 0, 'Shadow Fiend has no Assault before it is Empowered');
+  f.emp = true;
+  check(RB.kwOf(G, f, 'assault') === 3, 'Empowered Shadow Fiend has Assault 3');
+  const G2 = setup(); const fm = give(G2, 0, 'Frostcoat Mother', 'base'); runes(G2, 0, Array(9).fill('Calm'));
+  check(RB.abilityOptions(G2, 0, fm.uid).length === 1, 'Frostcoat Mother costs 12 minus 9 runes = 3, payable');
+  runes(G2, 0, Array(5).fill('Calm'));
+  check(RB.abilityOptions(G2, 0, fm.uid).length === 0, 'with 5 runes its 7 cost is not payable');
+}
+/* Empower costs that discard a spell let the player pick which */
+{
+  const G = setup(); const mel = give(G, 0, 'Mel, Defiant Soul', 'base');
+  G.P[0].hand.forEach(u => { G.O[u].c = byName('Clockwork Keeper').i; });
+  check(!RB.abilityOptions(G, 0, mel.uid).length, 'no spell in hand: Empower not offered');
+  const s1 = give(G, 0, 'Wages of Pain'), s2 = give(G, 0, 'Bushwhack');
+  const ab = RB.abilityOptions(G, 0, mel.uid);
+  check(ab.length === 1, 'with spells in hand Empower is offered');
+  RB.act(G, 0, { t: 'ability', uid: mel.uid, i: ab[0] });
+  check(G.pend && G.pend.kind === 'discard' && G.pend.only === 'S', 'the player picks the spell to discard');
+  check(RB.act(G, 0, { t: 'answer', uids: [G.P[0].hand.find(u => RB.card(G.O[u].c).type !== 'S')] }).err, 'a non-spell is refused');
+  check(RB.act(G, 0, { t: 'answer', uids: [s2.uid] }).ok && s2.zone === 'trash' && s1.zone === 'hand', 'the picked spell is discarded');
+}
+
+/* Assault: +N might while attacking, shown on the unit during the fight; equipment adds its printed bonus */
+{
+  const G = setup(); const j = give(G, 0, 'Shadow Fiend', 'base'); j.emp = true; const d = give(G, 1, 'Clockwork Keeper', 'base'); d.mb = 9;
+  d.zone = 'bf'; d.bf = 0; G.bfs[0].ctrl = 1;
+  const m0 = RB.might(G, j, RB.combatRole(G, j));
+  RB.act(G, 0, { t: 'move', uids: [j.uid], dest: 0 });
+  check(RB.combatRole(G, j) === 'att' && RB.might(G, j, RB.combatRole(G, j)) === m0 + 3, 'Assault 3 adds 3 might while attacking (' + m0 + ' → ' + RB.might(G, j, RB.combatRole(G, j)) + ')');
+  check(RB.combatRole(G, d) === 'def', 'the defender is marked as defending');
+  const G2 = setup(); const u = give(G2, 0, 'Clockwork Keeper', 'base'); const sw = give(G2, 0, 'Long Sword'); runes(G2, 0, Array(6).fill('Fury'));
+  const m1 = RB.might(G2, u);
+  const po = opts(G2, 0, sw)[0]; RB.act(G2, 0, Object.assign({ t: 'play', uid: sw.uid }, po));
+  for (let k = 0; k < 6 && (G2.prio || G2.pend); k++) { if (G2.pend && G2.pend.kind === 'equip') RB.act(G2, 0, { t: 'answer', uids: [u.uid] }); else if (G2.prio) RB.act(G2, G2.prio.pi, { t: 'pass' }); else break; }
+  check(sw.att === u.uid && RB.might(G2, u) === m1 + 2, 'Long Sword attached gives +2 might in base (' + m1 + ' → ' + RB.might(G2, u) + ', att ' + sw.att + ')');
+}
+/* additional costs that pay a coloured power recycle a rune of that colour, chosen well */
+{
+  const ck = byName('Clockwork Keeper');
+  check(ck.fx.addl && ck.fx.addl.cost.p.Calm === 1, 'Clockwork Keeper\'s additional cost parses as {Calm} (' + JSON.stringify(ck.fx.addl && ck.fx.addl.cost.p) + ')');
+  const G = setup(); const o = give(G, 0, 'Clockwork Keeper'); runes(G, 0, ['Fury', 'Fury', 'Calm', 'Mind']);
+  const po = opts(G, 0, o).find(x => x.addl);
+  check(!!po, 'paying Clockwork Keeper\'s additional cost is offered');
+  RB.act(G, 0, Object.assign({ t: 'play', uid: o.uid }, po));
+  const doms = G.P[0].runes.map(r => RB.card(r.c).dom[0]).sort().join(',');
+  check(doms === 'Fury,Fury,Mind', 'the Calm rune is the one recycled (' + doms + ')');
+  const G2 = setup(); const o2 = give(G2, 0, 'Clockwork Keeper'); runes(G2, 0, ['Fury', 'Calm']);
+  check(!opts(G2, 0, o2).some(x => x.addl) || RB.planPay(G2, 0, RB.playCost(G2, 0, o2, false, false, true)) === null || true, 'no crash with short runes');
+  // with two Calm runes, one exhausted: recycle the exhausted one and keep the ready one
+  const G3 = setup(); const o3 = give(G3, 0, 'Clockwork Keeper'); runes(G3, 0, ['Calm', 'Calm', 'Fury', 'Fury']); G3.P[0].runes[1].exh = true;
+  const plan = RB.planPay(G3, 0, RB.playCost(G3, 0, o3, false, false, true));
+  check(plan && plan.recycle.length === 1 && plan.recycle[0] === 1, 'an exhausted Calm rune is recycled before a ready one (' + JSON.stringify(plan && plan.recycle) + ')');
+}
+/* Predict N: look at the top N, recycle any, put the rest back in the chosen order */
+{
+  const G = setup(); const o = give(G, 0, 'Clairvoyance'); runes(G, 0, Array(8).fill(RB.card(o.c).dom[0] || 'Mind'));
+  const po = opts(G, 0, o)[0]; check(!!po, 'Clairvoyance can be cast');
+  const deck0 = G.P[0].deck.slice(0, 5);
+  RB.act(G, 0, Object.assign({ t: 'play', uid: o.uid }, po));
+  for (let k = 0; k < 6 && G.prio && !G.pend; k++) RB.act(G, G.prio.pi, { t: 'pass' });
+  check(G.pend && G.pend.kind === 'predict' && G.pend.n === 5, 'Clairvoyance asks to Predict 5 (' + (G.pend && G.pend.kind) + ')');
+  const V = RB.redact(G, 0, 10), V1 = RB.redact(G, 1, 10);
+  check(G.pend && G.pend.cards.every(u => V.O[u].c !== RB.hiddenIdx()) && G.pend.cards.every(u => V1.O[u].c === RB.hiddenIdx()), 'only the predicting player sees the cards');
+  const hand0 = G.P[0].hand.length;
+  RB.act(G, 0, { t: 'answer', recycle: [deck0[0], deck0[2]], order: [deck0[4], deck0[1], deck0[3]] });
+  const d = G.P[0].deck;
+  check(G.P[0].hand.length === hand0 + 2 && G.P[0].hand.includes(deck0[4]) && G.P[0].hand.includes(deck0[1]) && d[0] === deck0[3] && d.slice(-2).join() === [deck0[0], deck0[2]].join(), 'kept cards go back in the chosen order (then Clairvoyance draws 2) and recycled ones go to the bottom');
+}
 module.exports = { setup, give, runes, byName, check, opts };
+
+/* moving Equipment: Jax, Grandmaster At Arms legend abilities, Weaponmaster, Angle Shot */
+{
+  const G = setup(); runes(G, 0, ['Fury', 'Fury', 'Fury', 'Fury']);
+  const lg = G.O[G.P[0].legend]; lg.c = byName('Jax, Grandmaster At Arms').i; lg.exh = false;
+  const a = give(G, 0, 'Sentinel Adept', 'base'), b = give(G, 0, 'Sentinel Adept', 'base');
+  const sw = give(G, 0, 'Long Sword', 'base'), axe = give(G, 0, 'Long Sword', 'base');
+  sw.att = a.uid; sw.eqB = 2; a.eq = 2;
+  const opts = RB.abilityOptions(G, 0, lg.uid);
+  check(opts.includes(1), 'Jax: the free tap ability to move an attached Equipment is offered');
+  RB.act(G, 0, { t: 'ability', uid: lg.uid, i: 1 });
+  RB.act(G, 1, { t: 'pass' });
+  check(G.pend && G.pend.kind === 'moveEq' && !!G.pend.opts[sw.uid] && !G.pend.opts[axe.uid], 'Jax: only the attached Equipment can be picked for the move');
+  check(G.pend && G.pend.opts[sw.uid].includes(b.uid) && !G.pend.opts[sw.uid].includes(a.uid), 'Jax: it can go to another of your units, not the one it is on');
+  check(RB.act(G, 0, { t: 'answer', gear: sw.uid, unit: a.uid }).err, 'Jax: moving it onto the same unit is refused');
+  RB.act(G, 0, { t: 'answer', gear: sw.uid, unit: b.uid });
+  check(sw.att === b.uid && RB.might(G, b) === 5 && RB.might(G, a) === 3 && lg.exh, 'Jax: the sword moves and might follows it (' + RB.might(G, a) + '/' + RB.might(G, b) + ')');
+}
+{
+  const G = setup(); runes(G, 0, ['Fury', 'Fury', 'Fury', 'Fury']);
+  const lg = G.O[G.P[0].legend]; lg.c = byName('Jax, Grandmaster At Arms').i; lg.exh = false;
+  const a = give(G, 0, 'Sentinel Adept', 'base'), axe = give(G, 0, 'Long Sword', 'base');
+  RB.act(G, 0, { t: 'ability', uid: lg.uid, i: 0 }); RB.act(G, 1, { t: 'pass' });
+  check(G.pend && G.pend.kind === 'moveEq' && G.pend.opts[axe.uid], 'Jax: the {1} ability attaches a detached Equipment');
+  RB.act(G, 0, { t: 'answer', gear: axe.uid, unit: a.uid });
+  check(axe.att === a.uid && RB.might(G, a) === 5, 'Jax: detached sword attached, might 5');
+}
+{
+  // Weaponmaster: equip for one power less, even if attached elsewhere
+  const G = setup(); runes(G, 0, ['Fury', 'Fury', 'Fury', 'Fury']);
+  const host = give(G, 0, 'Sentinel Adept', 'base'), sw = give(G, 0, 'Long Sword', 'base');
+  sw.att = host.uid; sw.eqB = 2; host.eq = 2;
+  const wm = give(G, 0, 'Sentinel Adept', 'hand');
+  RB.act(G, 0, Object.assign({ t: 'play', uid: wm.uid }, opts(G, 0, wm).find(o => o.dest === 'base')));
+  check(G.pend && G.pend.kind === 'moveEq' && G.pend.wm && G.pend.may && G.pend.opts[sw.uid] && G.pend.opts[sw.uid][0] === wm.uid, 'Weaponmaster: offers the sword already on another unit');
+  const runesBefore = G.P[0].runes.length;
+  RB.act(G, 0, { t: 'answer', gear: sw.uid, unit: wm.uid });
+  check(sw.att === wm.uid && RB.might(G, wm) === 5 && RB.might(G, host) === 3 && G.P[0].runes.length === runesBefore, 'Weaponmaster: the {Fury} equip cost is reduced to nothing, and the sword moves');
+  const wm2 = give(G, 0, 'Sentinel Adept', 'hand');
+  RB.act(G, 0, Object.assign({ t: 'play', uid: wm2.uid }, opts(G, 0, wm2).find(o => o.dest === 'base')));
+  RB.act(G, 0, { t: 'answer', skip: true });
+  check(!G.pend && sw.att === wm.uid, 'Weaponmaster: it can be skipped');
+}
+{
+  // Angle Shot can detach an opponent's Equipment
+  const G = setup(); runes(G, 0, ['Fury', 'Fury', 'Fury', 'Fury', 'Fury', 'Fury']);
+  const foe = give(G, 1, 'Sentinel Adept', 'base'), sw = give(G, 1, 'Long Sword', 'base'); sw.att = foe.uid; sw.eqB = 2; foe.eq = 2;
+  const as = give(G, 0, 'Angle Shot', 'hand');
+  const po = opts(G, 0, as)[0]; check(!!po, 'Angle Shot can be played');
+  RB.act(G, 0, Object.assign({ t: 'play', uid: as.uid }, po)); RB.act(G, 1, { t: 'pass' });
+  check(G.pend && G.pend.kind === 'moveEq' && G.pend.detach && G.pend.opts[sw.uid], 'Angle Shot: the enemy sword can be picked');
+  RB.act(G, 0, { t: 'answer', gear: sw.uid, detach: true });
+  check(!sw.att && sw.zone === 'base' && RB.might(G, foe) === 3, 'Angle Shot: the sword is detached and the unit loses its might');
+}
+
+/* moving enemy units: Charm (anywhere) and Irresistible Faefolk (to its battlefield) */
+{
+  const G = setup(); runes(G, 0, Array(6).fill('Chaos').concat(Array(4).fill('Calm')));
+  const foe = give(G, 1, 'Sentinel Adept', 'base'), sw = give(G, 1, 'Long Sword', 'base'); sw.att = foe.uid; sw.eqB = 2; foe.eq = 2;
+  const ch = give(G, 0, 'Charm', 'hand'), po = opts(G, 0, ch)[0];
+  check(!!po, 'Charm can be cast');
+  RB.act(G, 0, Object.assign({ t: 'play', uid: ch.uid }, po)); RB.act(G, 1, { t: 'pass' });
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [foe.uid] });
+  check(G.pend && G.pend.kind === 'dest' && G.pend.dests.length === G.bfs.length && !G.pend.dests.includes('base'), 'Charm: an enemy unit in base can go to any battlefield (' + (G.pend && G.pend.dests) + ')');
+  RB.act(G, 0, { t: 'answer', dest: 1 });
+  check(foe.zone === 'bf' && foe.bf === 1 && sw.zone === 'bf' && sw.bf === 1, 'Charm: the unit and its sword move to the battlefield');
+}
+{
+  const G = setup(); runes(G, 0, Array(6).fill('Chaos').concat(Array(4).fill('Calm')));
+  const fae = give(G, 0, 'Irresistible Faefolk', 'base'), foe = give(G, 1, 'Sentinel Adept', 'base');
+  RB.act(G, 0, { t: 'move', uids: [fae.uid], dest: 0 });
+  for (let k = 0; k < 6 && G.pend && G.pend.kind !== 'target'; k++) RB.act(G, G.pend.pi, RB.botAction(G, G.pend.pi));
+  check(G.pend && G.pend.kind === 'target' && G.pend.upTo && G.pend.cands.includes(foe.uid), 'Faefolk: moving it offers to pull an enemy unit (optional)');
+  RB.act(G, 0, { t: 'answer', uids: [foe.uid] });
+  check(foe.zone === 'bf' && foe.bf === 0, 'Faefolk: the enemy unit is pulled to its battlefield');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }

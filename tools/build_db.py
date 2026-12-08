@@ -113,6 +113,13 @@ for i, o in enumerate(out):
         first[k] = len(keep); remap[i] = len(keep); keep.append(o)
 codes = {k: remap[v] for k, v in codes.items()}
 out = keep
+# equipment prints a might bonus that the source leaves out; tools/equip_bonus.json holds it (from the Riot gallery's
+# mightBonus field, via the ArthurG-data/rbjson dataset), stored in the might slot of gear
+import os
+EB = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "equip_bonus.json")))
+for o in out:
+    if o[1] == "G" and o[0] in EB:
+        o[6] = EB[o[0]]
 json.dump({"v": ver.get("generated_at", "")[:10], "img": IMG_PRE, "cards": out, "codes": codes}, open(OUT, "w"), separators=(",", ":"), ensure_ascii=False)
 from collections import Counter
 print(len(out), "unique cards,", len(codes), "codes", Counter(o[1] for o in out))
