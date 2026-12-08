@@ -407,7 +407,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .multi .bf{aspect-ratio:1.3}
 /* keep the whole table (hand included) on one screen: battlefields give up height first, never below what their units need */
 @media(min-width:701px){.bf,.multi .bf{max-height:max(calc(var(--ch) * 2 + 66px),calc(100dvh - var(--ch) * 2 - var(--hh) - 250px))}.arena .bf.hasart{background-position:center 58%}.hand{overflow:visible}}
-.bf.hasart{background:linear-gradient(180deg,rgba(4,14,16,.45),rgba(4,14,16,.05) 32%,rgba(4,14,16,.05) 68%,rgba(4,14,16,.5)),var(--bfimg) center/cover no-repeat}
+.bf.hasart{background:linear-gradient(180deg,rgba(4,14,16,.45),rgba(4,14,16,.05) 32%,rgba(4,14,16,.05) 68%,rgba(4,14,16,.5)),var(--bfimg) center/cover no-repeat #0b1013}
 .bf::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 0 50px rgba(0,0,0,.4)}
 .bf .band{background:linear-gradient(90deg,rgba(6,22,24,.82),rgba(6,22,24,.45) 60%,rgba(6,22,24,.15));backdrop-filter:blur(2px)}
 .bf.hasart .band{background:linear-gradient(90deg,rgba(6,22,24,.75),rgba(6,22,24,.25) 55%,transparent);backdrop-filter:none;border-block-color:rgba(255,255,255,.12)}

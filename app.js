@@ -826,24 +826,27 @@ function fixBfArt() {
   pitRims();
 }
 // cover-fit the kept part of the image into a w by h box
-/* Scale the kept part of the art to the tile. Landscape battlefields fit the kept part's full width, so the card's
-   name and rules text are never cut at the sides, and line its bottom up with the tile's bottom. When the tile is too
-   tall for that even with the card's footer, fall back to covering it. */
-function artFit(k, w, h, keep, wide) {
+/* Scale the kept part of the art to the tile. A battlefield's name and rules text run along its long side, so that
+   side is fitted in full and the text is never cut at the edges. Across the other side the art never shows past the
+   kept part on the opponent's side (the upside-down copy of the text meant for them); a tile with room to spare shows
+   the card's footer, and a tile taller still is lined up with the kept part's edge, with the frame colour past the card.
+   Landscape cards run their text along x, portrait (turned) cards along y. */
+function artFit(k, w, h, keep, mode) {
   const [x0, y0, x1, y1] = keep, rw = (x1 - x0) * k.w, rh = (y1 - y0) * k.h;
-  if (wide) {
-    const s = w / rw, H = k.h * s;
-    // never show above the kept part (on battlefields that is the upside-down copy of the text meant for the opponent);
-    // a tile taller than the kept part shows the card's footer below it instead
-    const Y = Math.min(-y0 * k.h * s, h - y1 * k.h * s);
-    if (Y + H >= h - 0.5) return { W: k.w * s, H, X: -x0 * k.w * s, Y };
+  if (mode === 'land') {
+    const s = w / rw, H = k.h * s, top = -y0 * k.h * s, Y = Math.min(top, h - y1 * k.h * s);
+    return { W: k.w * s, H, X: -x0 * k.w * s, Y: Y + H >= h - 0.5 ? Y : top };
+  }
+  if (mode === 'port') {
+    const s = h / rh, W = k.w * s, left = -x0 * k.w * s, X = Math.min(left, w - x1 * k.w * s);
+    return { W, H: k.h * s, X: X + W >= w - 0.5 ? X : left, Y: -y0 * k.h * s };
   }
   const s = Math.max(w / rw, h / rh);
   return { W: k.w * s, H: k.h * s, X: -x0 * k.w * s - (rw * s - w) / 2, Y: -y0 * k.h * s - (rh * s - h) / 2 };
 }
 function cropArt(el, k, w, h, keep, shade) {
   if (!w || !h) return;
-  const f = artFit(k, w, h, keep, keep === ART_KEEP.land), sz = `${f.W.toFixed(1)}px ${f.H.toFixed(1)}px`, pos = `${f.X.toFixed(1)}px ${f.Y.toFixed(1)}px`;
+  const f = artFit(k, w, h, keep, keep === ART_KEEP.land ? 'land' : keep === ART_KEEP.port ? 'port' : null), sz = `${f.W.toFixed(1)}px ${f.H.toFixed(1)}px`, pos = `${f.X.toFixed(1)}px ${f.Y.toFixed(1)}px`;
   el.style.backgroundSize = shade ? `100% 100%, ${sz}` : sz;
   el.style.backgroundPosition = shade ? `0 0, ${pos}` : pos;
 }
