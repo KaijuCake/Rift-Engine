@@ -1878,6 +1878,8 @@ function pAdd(p) {
 function pTick(now) {
   const x = PFX.x, d = PFX.dpr, cv = PFX.cv; if (!x || !cv.isConnected) { PFX.raf = 0; PFX.ps = []; return; }
   const dt = Math.min(48, now - PFX.last) / 16.67 / FX_SLOW; PFX.last = now;
+  // additive glow reads on the dark table; on the light table it washes out to white, so particles paint normally there
+  const th = document.documentElement.dataset.theme; PFX.dark = th ? th === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
   x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); x.setTransform(d, 0, 0, d, 0, 0);
   const keep = [];
   for (const p of PFX.ps) {
@@ -1890,7 +1892,7 @@ function pTick(now) {
     p.rot += p.vr * dt;
     const fade = p.fadeIn && k < p.fadeIn ? k / p.fadeIn : 1 - Math.pow(k, p.hold || 1.6);
     x.globalAlpha = Math.max(0, Math.min(1, p.a * fade));
-    x.globalCompositeOperation = p.solid ? 'source-over' : 'lighter';
+    x.globalCompositeOperation = p.solid || !PFX.dark ? 'source-over' : 'lighter';
     const s = Math.max(0.1, p.size * (1 + p.grow * k));
     x.fillStyle = x.strokeStyle = p.color;
     switch (p.shape) {
@@ -1966,7 +1968,7 @@ function winFireworks(cols) {
     pFly(a, b, col, { ms: rnd(650, 900), size: 3.5, lift: 0, delay: i * 260 + rnd(0, 120), end: () => {
       pAdd({ shape: 'ring', x: b.x, y: b.y, r0: 6, r1: rnd(70, 110), size: 3, life: 620, color: col });
       pAdd({ x: b.x, y: b.y, size: 16, grow: 1.2, life: 260, color: '#fff' });
-      pSparks(b, col, 34, { speed: 7.5, min: 2.5, g: 0.07, life: 1100, white: .2, size: 2.2 });
+      pSparks(b, col, 34, { speed: 7.5, min: 2.5, g: 0.07, life: 1100, white: .08, size: 2.4 });
     } });
   }
 }
@@ -2247,7 +2249,7 @@ function endScreen(G) {
   const main = isGuest() ? `<span class="muted ewait">${spec ? 'Waiting for the host.' : 'The host can start a rematch.'}</span>`
     : matchOn() ? `<button class="btn pri" data-act="nextgame">Next game · game ${M.game + 1}</button>` : `<button class="btn pri" data-act="rematch">${M ? 'New match' : 'Rematch'}</button>`;
   const fxKey = `${G.win}|${G.tn}|${G.P.map(p => p.pts).join(',')}|${(G.log[G.log.length - 1] || {}).t}`;
-  if (side !== 'loss' && S.endFx !== fxKey) { S.endFx = fxKey; setTimeout(() => winFireworks(side === 'win' ? ['#35d0c1', '#e8c35a', '#ffffff', '#4d9bff'] : ['#e8c35a', '#ffffff']), 450); }
+  if (side !== 'loss' && S.endFx !== fxKey) { S.endFx = fxKey; setTimeout(() => winFireworks(['#16b3a3', '#f0b429', '#4d9bff', '#ff6b5a']), 450); }
   const confetti = side === 'loss' || RM() ? '' : `<div class="confetti" aria-hidden="true">${Array.from({ length: 36 }, (x, k) => `<i style="--x:${(k * 37) % 100}%;--d:${(k * 53) % 90 / 100 + 0.1}s;--r:${(k * 71) % 360}deg;--c:${['var(--acc)', '#e8c35a', 'var(--Mind)', 'var(--Fury)', '#fff'][k % 5]}"></i>`).join('')}</div>`;
   return `<div class="cover endc ${side}">${confetti}<div class="endcard"><div class="etag">${tag}</div><h2 class="cn">${winText(G)}</h2>
     <p class="muted emeta">${M ? `Game ${M.game} of 3 · ` : ''}${G.format === 'ffa' ? G.P.length + '-player free-for-all' : G.format === '2v2' ? '2v2' : '1v1'} · ${G.tn} turn${G.tn === 1 ? '' : 's'}</p>
