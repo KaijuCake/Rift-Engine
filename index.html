@@ -35,6 +35,24 @@ a{color:var(--acc)}
 .btn:disabled{opacity:.45;cursor:default;box-shadow:none}
 .muted{color:var(--mute)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Baron Nashor entrance and Baron Pit void glow */
+.fxl{position:fixed;inset:0;z-index:88;pointer-events:none;overflow:hidden}
+.fxl .digwin{position:fixed;overflow:hidden;clip-path:inset(-200px -200px 30px -200px)}
+.fxl .digcard{position:absolute;left:10px;top:30px;filter:drop-shadow(0 0 14px #9b3cff)}
+.fxl .hole{position:fixed;width:150px;height:34px;margin:-17px 0 0 -75px;border-radius:50%;background:radial-gradient(ellipse at center,#05000c 0 38%,#2a0a4a 55%,rgba(155,60,255,.55) 70%,transparent 74%);box-shadow:0 0 30px 6px rgba(155,60,255,.5)}
+.fxl .mound{position:fixed;width:70px;height:34px;margin:-17px 0 0 -35px;border-radius:50% 50% 40% 40%;background:radial-gradient(ellipse at 50% 70%,#0b0214 0 35%,#3b1170 60%,rgba(176,76,255,.6) 75%,transparent 80%);box-shadow:0 0 26px 8px rgba(176,76,255,.55)}
+.fxl .pt{position:fixed;display:block;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%}
+.fxl .dirt{background:#3a2a20;box-shadow:0 0 6px rgba(155,60,255,.6)}
+.fxl .dirt:nth-child(3n){background:#6b4ea0;width:5px;height:5px}
+.fxl .shard{width:5px;height:22px;margin:-11px 0 0 -2px;border-radius:3px;background:linear-gradient(#f3d9ff,#b04cff 40%,#4a0f8a);box-shadow:0 0 10px #b04cff}
+.fxl .mote{width:10px;height:10px;background:radial-gradient(circle,#fff 0 15%,#d58bff 35%,rgba(155,60,255,0) 70%)}
+.fxl .voidring{position:fixed;width:80px;height:80px;margin:-40px 0 0 -40px;border-radius:50%;border:4px solid #c46bff;box-shadow:0 0 24px 6px rgba(176,76,255,.7),inset 0 0 20px rgba(176,76,255,.6)}
+.fxl .voidflash{position:fixed;inset:0;background:radial-gradient(circle at 50% 45%,rgba(214,140,255,.55),rgba(80,10,140,.35) 45%,transparent 75%)}
+.bf.rot{background:linear-gradient(160deg,#2a1745,#120a24)}.bfrot{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-90deg);background:center/cover no-repeat;pointer-events:none;z-index:0}.bf.rot>.half{position:relative;z-index:2}.bf.rot>.band{z-index:2}.bf.rot.voidpit::before{z-index:1}
+.arena>.bf{min-width:0}.arena.n3 .bf{--cw:calc(var(--cw0) * .72);--ch:calc(var(--cw) * 1.396)}
+.bf.voidpit{box-shadow:0 0 0 2px #a04cff,0 0 28px 4px rgba(160,76,255,.45)}
+.bf.voidpit::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;background:radial-gradient(ellipse at 50% 60%,rgba(160,76,255,.35),transparent 65%);animation:voidpulse 3.2s ease-in-out infinite}
+@keyframes voidpulse{50%{opacity:.35}}
 </style>
 </head>
 <body>
@@ -125,9 +143,9 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
    The battlefields sit on the centre line; your hand fans along the bottom. Card size scales with the viewport height. */
 .game{display:grid;grid-template-columns:minmax(0,1fr);min-height:100dvh;background:var(--felt);background-image:var(--hex)}
 @media(min-width:1100px){.game{grid-template-columns:minmax(0,1fr) 300px}}
-.table{--cw:clamp(62px,calc((100dvh - 370px) / 7.3),108px);--ch:calc(var(--cw) * 1.396);--hw:calc(var(--cw) * 1.22);--hh:calc(var(--hw) * 1.396);
+.table{--cw0:clamp(72px,calc((100dvh - 320px) / 6.3),136px);--cw:var(--cw0);--ch:calc(var(--cw) * 1.396);--hw:calc(var(--cw) * 1.22);--hh:calc(var(--hw) * 1.396);
   display:flex;flex-direction:column;gap:6px;padding:8px 10px 100px;max-width:1180px;width:100%;margin:0 auto}
-@media(max-width:700px){.table{--cw:clamp(60px,17vw,72px);--hw:clamp(82px,23vw,100px);padding:6px 6px 104px}}
+@media(max-width:700px){.table{--cw0:clamp(64px,19vw,84px);--hw:clamp(88px,25vw,112px);padding:6px 6px 120px}}
 /* HUD rail */
 .hud{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:4px 4px}
 .who{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;font-size:21px;display:flex;align-items:center;gap:8px}
@@ -286,7 +304,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .cover.roll{background-color:color-mix(in srgb,var(--felt) 94%,transparent)}
 /* action bar */
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:color-mix(in srgb,var(--felt) 90%,transparent);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:8px max(2vw,8px) calc(8px + env(safe-area-inset-bottom))}
-@media(min-width:1100px){.bar{left:auto;right:0;width:300px;border-top:1px solid var(--line);border-left:1px solid var(--line);padding:12px}.bar .row{flex-wrap:wrap;overflow:visible}.bar .msgl{font-size:16px}.side-log{padding-bottom:230px!important}.table{padding-bottom:18px!important;--cw:clamp(62px,calc((100dvh - 330px) / 7.4),112px)}}
+@media(min-width:1100px){.bar{left:auto;right:0;width:300px;border-top:1px solid var(--line);border-left:1px solid var(--line);padding:12px}.bar .row{flex-wrap:wrap;overflow:visible}.bar .msgl{font-size:16px}.side-log{padding-bottom:230px!important}.table{padding-bottom:18px!important;--cw0:clamp(66px,calc((100dvh - 300px) / 7),140px)}}
 .bar .msgl{font-size:15px;font-weight:600;margin-bottom:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .bar .msgl small{font-weight:400;color:var(--mute)}
 .bar .row{flex-wrap:nowrap;overflow-x:auto}
@@ -330,7 +348,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .toast.on{display:block}
 .mull{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:14px 0}
 .mull .cd{width:96px;height:134px}
-@media(max-width:420px){.cd{width:56px;height:78px}.hand .cd{width:78px;height:109px}}
+
 /* hover zoom */
 .zoom{position:fixed;left:0;top:0;z-index:80;pointer-events:none;opacity:0;transform:scale(.94);transform-origin:center;transition:opacity .12s ease,transform .12s ease}
 .zoom.on{opacity:1;transform:none}
@@ -349,6 +367,72 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
   .cd[data-u]:hover,.cd[data-ci]:hover,.cd[data-mu]:hover{transform:translateY(-4px);box-shadow:0 0 0 1px var(--acc),0 8px 16px rgba(0,0,0,.4);z-index:2}
   .cd.exh[data-u]:hover{transform:rotate(9deg) scale(.94) translateY(-4px)}
 }
+</style>
+<style>
+/* ---- round 2: bigger cards and tools, full battlefield art, multiplayer seats, drag and drop, a grander table */
+.game{background:radial-gradient(ellipse 70% 45% at 50% 47%,color-mix(in srgb,var(--acc) 14%,transparent),transparent 70%),radial-gradient(ellipse 120% 80% at 50% 50%,transparent 55%,rgba(0,0,0,.45)),var(--hex),var(--felt)}
+.table{position:relative}
+.table::before{content:"";position:absolute;inset:4px 2px;border-radius:22px;pointer-events:none;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 22%,transparent),inset 0 0 0 6px color-mix(in srgb,var(--felt2) 70%,transparent),inset 0 0 0 7px color-mix(in srgb,var(--Order) 18%,transparent)}
+.side{border-radius:14px}
+.side.me{background:linear-gradient(0deg,color-mix(in srgb,var(--acc) 7%,transparent),transparent 70%)}
+.side.op{background:linear-gradient(180deg,color-mix(in srgb,var(--sc,var(--warn)) 7%,transparent),transparent 70%)}
+.side.op .pts i.on{background:var(--sc,var(--warn))}
+.side.op .mat .slot{border-color:color-mix(in srgb,var(--sc,var(--warn)) 30%,var(--line))}
+.hud .who .av{box-shadow:0 0 0 2px color-mix(in srgb,var(--sc,var(--acc)) 50%,transparent)}
+/* battlefields: the whole card art fills the field */
+.arena{grid-template-columns:repeat(var(--nb,2),minmax(0,1fr));gap:12px;position:relative;padding:6px 0}
+.arena::before{content:"";position:absolute;left:-6px;right:-6px;top:50%;height:2px;background:linear-gradient(90deg,transparent,var(--acc) 20%,var(--acc) 80%,transparent);opacity:.45;box-shadow:0 0 22px 2px var(--glow);pointer-events:none}
+.bf{aspect-ratio:1.6;z-index:1;background:linear-gradient(160deg,#173a3d,#0c2224)}
+.multi .bf{aspect-ratio:1.3}
+/* keep the whole table (hand included) on one screen: battlefields give up height first, never below what their units need */
+@media(min-width:701px){.bf,.multi .bf{max-height:max(calc(var(--ch) * 2 + 66px),calc(100dvh - var(--ch) * 2 - var(--hh) - 250px))}.arena .bf.hasart{background-position:center 58%}.hand{overflow:visible}}
+.bf.hasart{background:linear-gradient(180deg,rgba(4,14,16,.45),rgba(4,14,16,.05) 32%,rgba(4,14,16,.05) 68%,rgba(4,14,16,.5)),var(--bfimg) center/cover no-repeat}
+.bf::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 0 50px rgba(0,0,0,.4)}
+.bf .band{background:linear-gradient(90deg,rgba(6,22,24,.82),rgba(6,22,24,.45) 60%,rgba(6,22,24,.15));backdrop-filter:blur(2px)}
+.bf.hasart .band{background:linear-gradient(90deg,rgba(6,22,24,.75),rgba(6,22,24,.25) 55%,transparent);backdrop-filter:none;border-block-color:rgba(255,255,255,.12)}
+.bf.op{box-shadow:0 0 0 2px var(--sc,var(--warn))}
+.bf.ally{box-shadow:0 0 0 2px var(--Mind)}
+.bf.op .pill{background:var(--sc,var(--warn))}
+.bf.ally .pill{background:var(--Mind);color:#fff}
+.bf .tot{color:#e8f3f1;text-shadow:0 1px 3px #000;font-size:12px}
+.grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:2px 6px;border-left:3px solid var(--sc);border-radius:6px;background:rgba(0,0,0,.3)}
+.grp .gl{width:100%;font:600 11px Barlow,sans-serif;color:#fff;text-shadow:0 1px 2px #000}
+@media(max-width:700px){.arena{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bf,.multi .bf{aspect-ratio:auto}}
+/* other players in 3-4 player games */
+.opps{display:grid;grid-template-columns:repeat(var(--k,2),minmax(0,1fr));gap:8px}
+.opps .side{--cw:calc(var(--cw0) * .6);--ch:calc(var(--cw) * 1.396);border:1px solid color-mix(in srgb,var(--sc) 40%,var(--line));padding:4px}
+.opps .who{font-size:17px}.opps .score .big{font-size:22px}.opps .pts i{width:10px;height:12px}
+.opps .slot{min-height:calc(var(--ch) + 22px)}
+@media(max-width:1000px){.opps{grid-template-columns:minmax(0,1fr)}}
+.matchbar{align-self:center;font:600 13px Barlow,sans-serif;padding:3px 12px;border-radius:12px;background:var(--panel2);border:1px solid var(--line)}
+/* runes you can tap to pool energy or power */
+.runes .rn{width:22px;height:22px}
+.runes button.rn{border:0;padding:0;cursor:pointer;transition:transform .12s,box-shadow .12s}
+.runes button.rn:hover{transform:scale(1.18);box-shadow:0 0 0 2px var(--acc),0 2px 6px rgba(0,0,0,.4)}
+.runes button.rn.x:hover{transform:scale(1)}
+.pool{font-size:14px;padding:3px 10px;box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 40%,transparent)}
+/* bigger action bar and tools */
+.bar .btn{min-height:46px;font-size:15.5px;padding:0 16px;border-radius:11px}
+.bar .msgl{font-size:16px}
+@media(min-width:1100px){.bar{width:320px}.game{grid-template-columns:minmax(0,1fr) 320px}.bar .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bar .btn{min-height:50px;font-size:16px;width:100%}.bar .btn.pri{grid-column:1/-1;min-height:58px;font-size:19px}.bar .msgl{font-size:18px;margin-bottom:10px}.side-log{padding-bottom:330px!important}}
+.tools{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tools .btn{min-height:48px;font-size:15px}
+/* drag a card to your base or a battlefield */
+.cd{user-select:none;-webkit-user-select:none}
+.cd img{-webkit-user-drag:none}
+.cd.dragging{opacity:.3}
+.dragghost{position:fixed;left:0;top:0;z-index:90;pointer-events:none;filter:drop-shadow(0 18px 26px rgba(0,0,0,.55))}
+.dragghost .cd{width:100%!important;height:100%!important;margin:0!important;transform:none!important}
+[data-drop].droppable{outline:2px dashed color-mix(in srgb,var(--acc) 80%,transparent);outline-offset:-4px}
+[data-drop].dropover{outline:3px solid var(--acc);box-shadow:0 0 0 2px var(--acc),0 0 30px var(--glow)}
+/* battlefield choice and multi-player dice */
+.bftiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;text-align:left}
+.bftile{display:grid;gap:6px;align-content:start;padding:8px;border-radius:14px;border:1px solid var(--line);background:var(--panel);transition:transform .15s,border-color .15s}
+.bftile img{width:100%;aspect-ratio:1.4;object-fit:cover;border-radius:10px;display:block}
+.bftile span{font-size:22px}.bftile small{color:var(--mute);font-size:13px;line-height:1.35}
+.bftile:hover{border-color:var(--acc);transform:translateY(-3px)}
+.dice{flex-wrap:wrap}
+.dice.n3 .die svg,.dice.n4 .die svg{width:clamp(72px,15vw,112px)}
 </style>
 <div class="sheet" id="sheet"><div class="bg" data-act="close"></div><div class="pn" id="sheetPn" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status"></div>
