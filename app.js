@@ -1319,13 +1319,44 @@ function fixBfArt() {
     if (!k && k !== false) cropArt(el, { w: 1038, h: 744 }, el.clientWidth, el.clientHeight, ART_KEEP.land, true);
     if (k === undefined) { ART_ORI[u] = null; const im = new Image(); im.onload = () => { ART_ORI[u] = { w: im.naturalWidth, h: im.naturalHeight, port: im.naturalHeight > im.naturalWidth }; fixBfArt(); }; im.onerror = () => { ART_ORI[u] = false; }; im.src = u; return; }
     if (!k) return;
+    if (bfRO && !el.__ro) { el.__ro = 1; bfRO.observe(el); }
     if (k.port) {
       let d = el.querySelector('.bfrot');
       if (!d) { el.classList.add('rot'); d = document.createElement('div'); d.className = 'bfrot'; d.style.backgroundImage = `url('${u}')`; el.prepend(d); }
       sizeRot(d, k);
-    } else cropArt(el, k, el.clientWidth, el.clientHeight, ART_KEEP.land, true);
+      backFill(el, k, u, el.clientWidth, el.clientHeight, [0.2, 0.04, 0.6, 0.96]);
+    } else fitLand(el, k, u);
   });
   pitRims();
+}
+/* Tiles in 3- and 4-player tables, and on phones, are taller for their width than a battlefield card, because each
+   tile has to hold a row of units on both sides. Fitting the card's width there leaves part of the tile with no art.
+   Such a tile keeps the card at full width, sits it at the bottom as on the 1v1 table, and fills the space above with
+   the same art, enlarged and softly blurred, so the card fades into it instead of stopping at a hard edge. */
+const bfRO = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+  if (bfRO.busy || S.view !== 'game') return; bfRO.busy = 1; requestAnimationFrame(() => { bfRO.busy = 0; fixBfArt(); });
+}) : null;
+function fitLand(el, k, u) {
+  const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
+  const [x0, y0, x1, y1] = ART_KEEP.land, s = w / ((x1 - x0) * k.w), W = k.w * s, H = k.h * s;
+  const gap = Math.round(h - (y1 - y0) * H);
+  let c = el.querySelector(':scope>.bfcard');
+  if (gap <= 2) { if (c) c.remove(); const b = el.querySelector(':scope>.bfback'); if (b) b.remove(); el.classList.remove('tall'); cropArt(el, k, w, h, ART_KEEP.land, true); return; }
+  el.classList.add('tall');
+  backFill(el, k, u, w, h, [x0, y0, x1, 0.62]);
+  if (!c) { c = document.createElement('div'); c.className = 'bfcard'; c.style.backgroundImage = `url('${u}')`; el.querySelector(':scope>.bfback').after(c); }
+  c.style.top = gap + 'px';
+  c.style.backgroundSize = `${W.toFixed(1)}px ${H.toFixed(1)}px`;
+  c.style.backgroundPosition = `${(-x0 * k.w * s).toFixed(1)}px ${(-y0 * H).toFixed(1)}px`;
+}
+// the blurred backdrop: the picture part of the card, cover-fitted to the whole tile (a little larger, so the blur has no edge)
+function backFill(el, k, u, w, h, keep) {
+  if (!w || !h) return;
+  let b = el.querySelector(':scope>.bfback');
+  if (!b) { b = document.createElement('div'); b.className = 'bfback'; b.style.backgroundImage = `url('${u}')`; el.prepend(b); }
+  const P = 16, f = artFit(k, w + P * 2, h + P * 2, keep, null);
+  b.style.backgroundSize = `${f.W.toFixed(1)}px ${f.H.toFixed(1)}px`;
+  b.style.backgroundPosition = `${f.X.toFixed(1)}px ${f.Y.toFixed(1)}px`;
 }
 // cover-fit the kept part of the image into a w by h box
 /* Scale the kept part of the art to the tile. A battlefield's name and rules text run along its long side, so that
