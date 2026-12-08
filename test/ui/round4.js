@@ -35,6 +35,7 @@ function fakeNet(w, label) {
   S.mode = 'hot'; S.pickBfs = false; S.turnSec = 0;
   const ls = RB.cards().filter(c => c.type === 'L');
   R.startGame([RB.buildStarter(ls[0].i, 5), RB.buildStarter(ls[1].i, 9)], ['You', 'Bo'], [false, false], 'duel');
+  S.lastDecks = { decks: [RB.buildStarter(ls[0].i, 5), RB.buildStarter(ls[1].i, 9)], names: ['You', 'Bo'], bots: [false, false], format: 'duel' };
   let G = S.G;
   for (let k = 0; k < 40 && G.phase !== 'main'; k++) { const P = G.pend; if (P) { const x = RB.botAction(G, P.pi); if (x) R.doAct(x); } else if (S.cover) S.cover = false; await wait(20); G = S.G; }
   S.cover = false; R.renderGame(); await wait(50);
@@ -72,7 +73,13 @@ function fakeNet(w, label) {
   const ec2 = L.document.querySelector('.endcard');
   ok(ec2 && /Best of 3/.test(ec2.textContent) && ec2.querySelector('[data-act="nextgame"]') && /Game 1 of 3/.test(ec2.textContent), 'best of 3 shows the series and Next game');
   S.match = null;
-  click(L, '.endcard [data-act="leave"]'); await wait(30);
+  if (S.lastDecks) {
+    R.renderGame(); await wait(20); const oldGid = S.G.gid; L.document.querySelectorAll('.burst,.ring,.ghost').forEach(x => x.remove());
+    click(L, '.endcard [data-act="rematch"]'); await wait(40);
+    ok(S.G && S.G.gid !== oldGid && !L.document.querySelector('.ghost'), 'Rematch starts a fresh game with no cards from the old board flying around');
+    S.G.win = me; S.G.phase = 'over'; R.renderGame(); await wait(20);
+  }
+  click(L, '.endcard [data-act="leave"], .bar [data-act="leave"]'); await wait(30);
   ok(S.view === 'play', 'Back to menu leaves a finished game without asking');
   // ---- community decks
   R.nav('community'); await wait(50);

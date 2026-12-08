@@ -1168,7 +1168,7 @@ function snapAnim() {
   for (const el of document.querySelectorAll('#app [data-pile]')) piles[el.dataset.pile] = el.getBoundingClientRect();
   const runes = new Map(); for (const el of document.querySelectorAll('#app [data-rx]')) runes.set(el.dataset.rx, { r: el.getBoundingClientRect(), x: el.classList.contains('x'), html: el.outerHTML });
   const pools = {}; for (const el of document.querySelectorAll('#app [data-pool]')) pools[el.dataset.pool] = el.textContent;
-  return { m, piles, runes, pools, ...(S.prevCounts && S.prevCounts.gid === S.G.gid ? S.prevCounts : { nrunes: S.G.P.map(p => p.runes.length), hands: S.G.P.map(p => p.hand.length), xp: S.G.P.map(p => p.xp || 0) }), chain: (S.G.chain || []).map(c => c.uid), gid: S.G.gid };
+  return { m, piles, runes, pools, ...(S.prevCounts && S.prevCounts.gid === S.G.gid ? S.prevCounts : { nrunes: S.G.P.map(p => p.runes.length), hands: S.G.P.map(p => p.hand.length), xp: S.G.P.map(p => p.xp || 0) }), chain: (S.G.chain || []).map(c => c.uid), gid: S.prevCounts ? S.prevCounts.gid : null }; // the game the screen is showing, which a new game's first frame isn't
 }
 function center(r) { return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
 function ghost(b, to, opts) {
