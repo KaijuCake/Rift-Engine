@@ -9,7 +9,7 @@ const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); r
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
   mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
-  turnSec: store.get('turnsec', 90), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
+  turnSec: store.get('turnsec', 90), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   preview: null, previewName: '', importText: '', tempDeck: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
 
 function toast(t, ms) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms || 2600); }
@@ -191,6 +191,7 @@ function render() {
   const app = $('#app');
   if (S.view === 'decks') app.innerHTML = viewDecks();
   else if (S.view === 'community') app.innerHTML = viewComm();
+  else if (S.view === 'learn') app.innerHTML = window.RiftLearn ? RiftLearn.view(S.lrn) : '<div class="wrap"><p>The guide could not load. Reload to try again.</p></div>';
   else app.innerHTML = viewPlay();
 }
 
@@ -232,7 +233,8 @@ function viewPlay() {
   return `<section class="hero"><div class="in">
     <div><h1>Riftbound, with the bookkeeping handled</h1>
     <p>Bring any deck — yours, a community list, or an auto-built starter. The engine pays your runes, runs showdowns and combat, keeps score and enforces the final point rule, so you only make the decisions.</p>
-    <div class="row"><a class="btn pri" href="#setup" data-act="toSetup">Set up a game</a><button class="btn" data-nav="community">Browse community decks</button></div></div>
+    <div class="row"><a class="btn pri" href="#setup" data-act="toSetup">Set up a game</a><button class="btn" data-nav="community">Browse community decks</button></div>
+    <p class="newhere">New to Riftbound? <button class="linkb" data-nav="learn">Learn how to play</button>, whenever you like.</p></div>
     ${heroSvg()}
   </div></section>
   <div class="wrap" id="setup"><div class="setup">
@@ -262,7 +264,8 @@ function commonOpts() {
     ${S.mode !== 'online' ? `<label class="chk" for="speed">Bot speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>` : ''}
     <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
     <label class="chk"><input type="checkbox" id="soundpref" ${S.sound ? 'checked' : ''}> Sound effects</label>
-    <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>`;
+    <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
+    <label class="chk"><input type="checkbox" id="coachpref" ${S.coach ? 'checked' : ''}> Show tips while I play <span class="muted">(good for your first games)</span></label>`;
 }
 function dbNote() { return `<p class="muted" style="font-size:13px;margin:12px 0 0">${RB.cards().length} cards through ${esc(RB.dbVersion())}.</p>`; }
 function onlinePanel() {
@@ -1044,7 +1047,7 @@ function renderGame() {
     <section class="side me${sideCls(me)}" style="--sc:var(--acc)">${matHtml(me, objs, withGear)}${canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : ''}${runeRowHtml(me)}${hudHtml(me, 'me')}</section>
     <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
   </div><aside class="side-log log" aria-label="Game log">${logHtml(160)}</aside></div>
-  ${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
+  ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   const ph = performance.now(); document.documentElement.style.setProperty('--ph12', `-${(ph % 1200).toFixed(0)}ms`); document.documentElement.style.setProperty('--ph14', `-${(ph % 1400).toFixed(0)}ms`);
   restoreScrolls(scrolls);
   fixBfArt();
@@ -1097,7 +1100,7 @@ function turnbarHtml() {
   const wait = a >= 0 && a !== t ? `<span class="tbw">${a === me && !viewer ? 'You’re responding' : `Waiting on ${esc(G.names[a])}`}</span>` : '';
   const clock = G.tsec ? `<span class="tclk" id="tclk"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5" class="tr0"/><circle cx="18" cy="18" r="15.5" class="tr1"/></svg><b></b></span>` : '';
   const recent = (G.plays || []).slice(-3).reverse().map(p => { const c = card(p.c); return `<button class="tbp" data-act="plays" style="${domStyle(c)};--sc:${seatColor(G, p.pi, me)}" title="${esc(c.name)}, ${p.so ? 'shown off' : 'played'} by ${esc(G.names[p.pi])}" aria-label="${p.so ? 'Shown off' : 'Recent play'}: ${esc(c.name)} by ${esc(G.names[p.pi])}">${S.art && c.img ? img(c, 120) : `<span>${esc(c.name)}</span>`}</button>`; }).join('');
-  return `<div class="turnbar${mine ? ' mine' : ''}" style="--sc:${seatColor(G, t, me)}"><span class="tbdot" aria-hidden="true"></span><span class="tbt">${who}</span>${wait}${clock}<span class="tbr">${recent ? `<button class="tbl" data-act="plays">Plays</button>${recent}` : ''}<button class="tbl" data-act="trash" data-p="${others(G, me)[0]}">Trash</button></span></div>`;
+  return `<div class="turnbar${mine ? ' mine' : ''}" style="--sc:${seatColor(G, t, me)}"><span class="tbdot" aria-hidden="true"></span><span class="tbt">${who}</span>${wait}${clock}<span class="tbr">${recent ? `<button class="tbl" data-act="plays">Plays</button>${recent}` : ''}<button class="tbl" data-act="trash" data-p="${others(G, me)[0]}">Trash</button><button class="tbl" data-act="lrnsheet" title="How to play">Rules</button></span></div>`;
 }
 /* a card someone else plays is shown large for a moment */
 function playReveals() {
@@ -2306,6 +2309,52 @@ function endScreen(G) {
     <div class="eacts">${main}<button class="btn" data-act="leave">Back to menu</button><button class="btn" data-act="logsheet">Game log</button></div></div></div>`;
 }
 
+/* ------------------------------------------------------------ how to play: guide, keyword taps, coach tips */
+// keywords in a card's rules text: tap one for its meaning (a toast, so the card stays open)
+function kwLinks(html) {
+  if (!window.RiftLearn) return html;
+  return html.replace(/<b>([A-Za-z\- ]+?)( \d+)?<\/b>/g, (m, k, n) => RiftLearn.kwDef(k) ? `<button class="kwl" data-act="kwtip" data-k="${esc(k)}">${esc(k)}${n || ''}</button>` : m);
+}
+// which tip fits this moment, if tips are on and it's the viewer's own decision. One at a time; each shows once.
+function coachKey() {
+  const G = S.G; if (!S.coach || !G || !window.RiftLearn || G.win !== null || S.cover) return null;
+  if ((S.mode === 'watch' && !S.net) || (S.net && S.net.role === 'spec')) return null;
+  const me = humanSeat(); if (!myTurnUI(G, me)) return null;
+  const P = G.pend, seen = k => S.tipSeen.includes(k);
+  const pick = (...ks) => ks.find(k => k && !seen(k)) || null;
+  if (P) return P.pi === me ? pick({ first: 'first', bfpick: 'bfpick', mull: 'mull', dmg: 'dmg', target: 'target' }[P.kind]) : null;
+  if (G.phase !== 'main') return null;
+  if (G.prio) return pick('prio');
+  if (G.sd) return pick('sd');
+  if (G.turn !== me) return null;
+  const mine = Object.values(G.O).filter(o => o.ctl === me);
+  const readyMover = mine.some(o => o.zone === 'base' && RB.moveOptions(G, me, o.uid).length);
+  const holds = G.bfs.some(b => b.ctrl === me);
+  const close = RB.teamScore(G, me) === G.target - 1;
+  const flagged = G.log.some(l => /^✋/.test(l.t || ''));
+  return pick('turn', 'runes', readyMover && 'move', holds && 'ctrl', close && 'close', flagged && 'hand');
+}
+function coachHtml() { const k = coachKey(); S.tipNow = k; return k ? RiftLearn.tipHtml(k) : ''; }
+function seeTip(k) { if (k && !S.tipSeen.includes(k)) { S.tipSeen = S.tipSeen.concat(k); store.set('tipseen', S.tipSeen); } }
+function openLearn(page) {
+  if (!window.RiftLearn) return;
+  if (typeof page === 'number') seeChapter(page);
+  openSheet(RiftLearn.sheet(page)); S.sheetKind = 'learn';
+  const pn = $('#sheetPn'); if (pn) pn.scrollTop = 0;
+}
+function seeChapter(i) { const c = RiftLearn.CH[i]; if (c && !S.lrn.done.includes(c.id)) { S.lrn.done = S.lrn.done.concat(c.id); store.set('lrndone', S.lrn.done); } }
+// a practice game: 1v1 against the bot with starter decks, tips on, no turn timer, no battlefield pick
+function startPractice() {
+  const L = RB.cards().filter(c => c.type === 'L'), by = n => L.find(c => c.name.startsWith(n));
+  const a = by('Jinx') || L[0], b = by('Leona') || L.find(c => c !== a);
+  S.coach = true; store.set('coach', true); S.tipSeen = []; store.set('tipseen', []);
+  S.mode = 'bot'; S.format = 'duel'; S.match = null;
+  const decks = [RB.buildStarter(a.i, 1), RB.buildStarter(b.i, 2)], names = seatNames(2), bots = [false, true];
+  S.lastDecks = { decks, names, bots, format: 'duel' };
+  closeSheet(); startGame(decks, names, bots, 'duel', { pickBfs: false });
+  if (S.G) S.G.tsec = 0;
+}
+
 /* ------------------------------------------------------------ sheets */
 /* Ask before leaving a match that is still going, and say whether it can be picked up again */
 function leaveConfirm() {
@@ -2324,7 +2373,7 @@ function cardInfo(c) {
   const cost = ['U', 'S', 'G'].includes(c.type) ? `Cost <span class="en">${c.e}</span>${c.p ? ' + ' + `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(c.p) : ''}` : '';
   const auto = c.fx.auto ? `<div class="auto">The engine resolves this card on its own.</div>` : `<div class="auto manual">Resolve by hand: ${c.fx.manual.map(rt).join(' ')}<br><span class="muted">The rest of the card is automated.</span></div>`;
   const pic = S.art && c.img ? `<img src="${esc(RB.imgUrl(c, 480))}" data-raw="${esc(RB.imgUrl(c))}" alt="${esc(c.name)} card">` : '';
-  return `<div class="ci ${pic ? (c.type === 'B' ? 'land' : '') : 'noimg'}">${pic ? `<div>${pic}</div>` : ''}<div><h2 class="cn">${esc(c.name)}</h2><div class="tl">${esc(tl)}${cost ? ' · ' + cost : ''}${c.type === 'U' ? ' · Might ' + c.m : ''}</div><div class="rt">${rt(c.text) || '<span class="muted">No text.</span>'}</div>${['U', 'S', 'G', 'L', 'B'].includes(c.type) && c.text ? auto : ''}</div></div>`;
+  return `<div class="ci ${pic ? (c.type === 'B' ? 'land' : '') : 'noimg'}">${pic ? `<div>${pic}</div>` : ''}<div><h2 class="cn">${esc(c.name)}</h2><div class="tl">${esc(tl)}${cost ? ' · ' + cost : ''}${c.type === 'U' ? ' · Might ' + c.m : ''}</div><div class="rt">${kwLinks(rt(c.text)) || '<span class="muted">No text.</span>'}</div>${['U', 'S', 'G', 'L', 'B'].includes(c.type) && c.text ? auto : ''}</div></div>`;
 }
 function openCard(uid) {
   const G = S.G, o = G.O[uid]; if (!o) return;
@@ -2389,7 +2438,8 @@ function openTools() {
   <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
   <label class="chk"><input type="checkbox" id="soundpref" ${S.sound ? 'checked' : ''}> Sound effects</label>
   <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
-  <div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`);
+  <label class="chk"><input type="checkbox" id="coachpref" ${S.coach ? 'checked' : ''}> Tips while I play</label>
+  <div class="row" style="margin-top:14px"><button class="btn" data-act="lrnsheet">How to play</button><button class="btn" data-act="close">Close</button></div>`);
 }
 function openRune(i) {
   const G = S.G, me = humanSeat(), r = G.P[me].runes[i]; if (!r || (S.net && S.net.role === 'spec')) return;
@@ -2588,6 +2638,17 @@ document.addEventListener('click', async e => {
   const act = t.dataset.act;
   switch (act) {
     case 'close': closeSheet(); return;
+    case 'lrnsheet': openLearn(null); return;
+    case 'lrnhome': if (t.dataset.in) { openLearn(null); return; } S.lrn.page = null; S.lrn.quick = false; render(); window.scrollTo(0, 0); return;
+    case 'lrn': { const i = +t.dataset.i; if (t.dataset.in || S.view === 'game') { if (S.view === 'game' && t.closest('.coach')) seeTip(S.tipNow); openLearn(i); if (S.view === 'game') renderGame(); return; }
+      seeChapter(i); S.lrn.page = i; S.lrn.quick = false; closeSheet(); render(); window.scrollTo(0, 0); return; }
+    case 'lrngloss': if (t.dataset.in || S.view === 'game') { openLearn('gloss'); return; } S.lrn.page = 'gloss'; render(); window.scrollTo(0, 0); return;
+    case 'lrnquick': { S.lrn.quick = !S.lrn.quick; render(); const q = $('#lrnquick'); if (q && S.lrn.quick) q.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    case 'lrnpractice': if (S.net) { toast('Leave the room first.'); return; } startPractice(); return;
+    case 'lrnkw': if (window.RiftLearn) { openSheet(RiftLearn.kwSheet(t.dataset.k)); S.sheetKind = 'learn'; } return;
+    case 'kwtip': if (window.RiftLearn) toast(`${t.dataset.k}: ${RiftLearn.kwDef(t.dataset.k)}`, 5000); return;
+    case 'tipok': seeTip(S.tipNow); renderGame(); return;
+    case 'tipsoff': S.coach = false; store.set('coach', false); renderGame(); toast('Tips are off. You can turn them back on under Tools.', 3500); return;
     case 'toSetup': e.preventDefault(); $('#setup').scrollIntoView({ behavior: 'smooth' }); return;
     case 'start': {
       const F = fmt(), decks = [];
@@ -2728,6 +2789,7 @@ document.addEventListener('change', e => {
   if (t.id === 'pickbfs') { S.pickBfs = t.checked; store.set('pickbfs2', S.pickBfs); }
   if (t.id === 'turntimer') { S.turnSec = +t.value || 0; store.set('turnsec', S.turnSec); }
   if (t.id === 'bo3') { S.bo = t.checked ? 3 : 1; store.set('bo', S.bo); }
+  if (t.id === 'coachpref') { S.coach = t.checked; store.set('coach', S.coach); if (S.coach) { S.tipSeen = []; store.set('tipseen', []); } if (S.G && S.view === 'game') renderGame(); return; }
   if (t.id === 'animpref') { S.anim = t.checked; store.set('anim', S.anim); document.querySelectorAll('.ghost,.burst,.ring,.turnban,.reveal').forEach(x => x.remove()); return; }
   if (t.id === 'soundpref') { S.sound = t.checked; store.set('sound', S.sound); if (S.sound) audio(); return; }
   if (t.id === 'artpref') { S.artPref = t.checked; store.set('art', S.artPref); S.art = S.artPref && S.artOk; render(); }
@@ -2751,7 +2813,7 @@ document.addEventListener('error', e => {
   if (im.dataset.raw && im.src !== im.dataset.raw && !im.dataset.tried) { im.dataset.tried = 1; im.src = im.dataset.raw; return; }
   const cd = im.closest('.cd'); if (cd) cd.classList.remove('art'); im.remove();
 }, true);
-window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (['play', 'decks', 'community'].includes(h) && S.view !== 'game') nav(h); });
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (['play', 'decks', 'community', 'learn'].includes(h) && S.view !== 'game') nav(h); });
 // the browser's own "leave this page?" warning while a match is going (it can't show custom text)
 window.addEventListener('beforeunload', e => { if (S.G && S.G.win === null && S.view === 'game' && !(S.mode === 'watch' && !S.net)) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -2816,7 +2878,7 @@ function probeArt() {
   const h = location.hash.slice(1);
   const room = (location.search.match(/[?&]room=([A-Za-z0-9]{5})/) || [])[1];
   if (room) { S.mode = 'online'; S.joinCode = room.toUpperCase(); }
-  S.view = ['decks', 'community'].includes(h) ? h : 'play';
+  S.view = ['decks', 'community', 'learn'].includes(h) ? h : 'play';
   nav(S.view);
   probeArt();
   initData();

@@ -101,6 +101,7 @@ body.ingame .top,body.ingame .foot{display:none}
     <button data-nav="play" aria-current="true">Play</button>
     <button data-nav="decks">Decks</button>
     <button data-nav="community">Community</button>
+    <button data-nav="learn"><span class="nl">How to play</span><span class="ns">Learn</span></button>
   </nav>
 </header>
 <main id="app"><div class="loading" id="boot">Loading the card database…</div></main>
@@ -570,8 +571,85 @@ button.pool .pe{font-weight:800;color:var(--acc)}
 <div class="sheet" id="sheet"><div class="bg" data-act="close"></div><div class="pn" id="sheetPn" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status"></div>
 <textarea id="clip" aria-hidden="true" tabindex="-1" style="position:fixed;left:-9999px;top:0;width:1px;height:1px"></textarea>
+
+<style>
+/* how to play: an optional guide, glossary and coach tips */
+.nav .ns{display:none}
+@media(max-width:560px){.nav .nl{display:none}.nav .ns{display:inline}}
+.newhere{margin:12px 0 0;font-size:15px;color:var(--mute)}
+.linkb{background:none;border:0;padding:0;color:var(--acc);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.lrn{max-width:980px}
+.lrn-h{font-size:clamp(34px,5vw,46px)}
+.lrn-lead{color:var(--mute);font-size:17px;max-width:62ch;margin:8px 0 18px}
+.lrn-paths{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:720px){.lrn-paths{grid-template-columns:minmax(0,1fr)}}
+.lrn-path{display:grid;gap:4px;text-align:left;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);min-height:84px}
+.lrn-path b{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:21px}
+.lrn-path small{color:var(--mute);font-size:14px;line-height:1.35}
+.lrn-path:hover{border-color:var(--acc)}
+.lrn-quick{margin-top:14px;background:var(--panel);border:1px solid var(--acc);border-radius:14px;padding:16px}
+.lrn-quick h2{font-size:26px;margin-bottom:6px}
+.lrn-toc{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.lrn-toc button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;min-height:46px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-size:15px;font-weight:600}
+.lrn-toc button[aria-current=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 13%,var(--panel))}
+.lrn-toc .n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--panel2);font-size:13px;color:var(--mute)}
+.lrn-toc button[aria-current=true] .n{background:var(--acc);color:var(--accInk)}
+.lrn-grid{display:grid;grid-template-columns:250px minmax(0,1fr);gap:24px;align-items:start}
+.lrn-grid aside{position:sticky;top:12px}
+.lrn-grid .lrn-toc{grid-template-columns:minmax(0,1fr)}
+@media(max-width:820px){.lrn-grid{grid-template-columns:minmax(0,1fr)}.lrn-grid aside{position:static}.lrn-grid aside .lrn-toc{display:none}}
+.lrn-ch{max-width:68ch}
+.lrn-kicker{font-size:13px;color:var(--mute);margin:0 0 2px;font-weight:600;letter-spacing:.02em}
+.lrn-ch h2{font-size:clamp(28px,4vw,36px);margin-bottom:12px}
+.lrn-short{border-left:4px solid var(--acc);background:color-mix(in srgb,var(--acc) 10%,var(--panel));border-radius:0 12px 12px 0;padding:10px 14px;margin-bottom:16px}
+.lrn-short b{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--acc)}
+.lrn-short ul{margin:4px 0 0;padding-left:18px;font-size:16px}
+.lrn-short li{margin:3px 0}
+.lrn-body{font-size:16px;line-height:1.55}
+.lrn-body p{margin:0 0 12px}
+.lrn-list,.lrn-steps{margin:0 0 12px;padding-left:20px}
+.lrn-list li,.lrn-steps li{margin:6px 0}
+.lrn-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 12px}
+@media(max-width:560px){.lrn-two{grid-template-columns:minmax(0,1fr)}}
+.lrn-box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.lrn-box b{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:19px}
+.lrn-box p{margin:4px 0 0;font-size:15px;color:var(--mute)}
+.lrn-flow{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin:0 0 14px;counter-reset:st}
+.lrn-flow div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 6px;text-align:center;display:grid;gap:2px}
+.lrn-flow div b{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:17px}
+.lrn-flow div small{font-size:12px;color:var(--mute);line-height:1.25}
+.lrn-flow div.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,var(--panel))}
+@media(max-width:620px){.lrn-flow{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.lrn-cost{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 12px}
+.lrn-cost span{font-weight:700;font-size:17px;display:inline-flex;gap:5px;align-items:center}
+.lrn-cost small{color:var(--mute)}
+.lrn-ex{background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:15px}
+.lrn-more{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
+.lrn-mh{font-size:13px;color:var(--mute);font-weight:600;margin:0 0 4px}
+.lrn-more details{border-bottom:1px solid var(--line)}
+.lrn-more summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;font-size:15px}
+.lrn-more details p{margin:0 0 12px;font-size:15px;color:var(--mute);line-height:1.5}
+.lrn-nav{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:22px}
+.lrn-nav .btn{max-width:100%;white-space:normal;text-align:left}
+.kwl{background:none;border:0;padding:0;font:inherit;font-weight:700;color:inherit;text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
+.lrn-gl h2{font-size:30px;margin:10px 0 2px}
+.lrn-gl input{margin:10px 0 6px;max-width:360px}
+.gl{margin:0;display:grid;gap:0}
+.gl div{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.gl dt{font-weight:700}
+.gl dd{margin:0;color:var(--mute);font-size:15px}
+@media(max-width:520px){.gl div{grid-template-columns:minmax(0,1fr);gap:2px}}
+.sheet .lrn-ch h2{font-size:28px}
+/* coach tip: floats near the top so it never covers your hand or the bar */
+.coach{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 50px);z-index:31;width:min(560px,calc(100vw - 20px));background:var(--panel);border:1px solid var(--acc);border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.4);display:grid;gap:8px;animation:fadeIn .25s ease}
+.coach b{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:20px}
+.coach p{margin:2px 0 0;font-size:15px;line-height:1.4}
+.coach .row{gap:6px}
+@media(min-width:1100px){.coach{left:calc(50% - 150px)}}
+</style>
 <script src="engine.js"></script>
 <script src="net.js"></script>
+<script src="learn.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

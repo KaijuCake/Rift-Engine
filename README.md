@@ -9,6 +9,7 @@ A browser table for the **Riftbound** trading card game that runs the rules for 
 - **Ways to play:** 1v1, 3- and 4-player free-for-all, and 2v2, vs bots, pass-and-play, or online rooms of up to 4 with a 5-letter code (spectators, chat, rejoin, bots fill empty seats). Optional battlefield pick at game start and best-of-3 matches for 1v1. Roll for turn order, autopilot, hints and rewind.
 - **Table:** a mirrored playmat (legend and champion, base, deck and trash, rune row) with full-art battlefields on the centre line, drag a card to play or move it, card animations for draws, plays, moves, reveals, deaths and spell casts, and hover zoom.
 - **Card images** on the standalone site.
+- **How to play:** an optional guide on its own tab (12 short chapters, each with a three-line summary and the fine print folded away), a keyword glossary with search, a Rules button at the table, tappable keywords on cards, and opt-in tips for practice games that explain each new thing once.
 
 ## How it's built
 
@@ -18,6 +19,7 @@ Plain HTML, CSS and JavaScript with no build step for the page itself.
 |---|---|
 | `index.html` | Page shell and styles |
 | `app.js` | UI: lobby, decks, community board, game table, online rooms |
+| `learn.js` | How to play guide, keyword glossary and coach tips |
 | `engine.js` | Rules engine, card text parser, deck codes, bot. Generated from `src/` by `tools/assemble.py` |
 | `net.js` | Online transport: an encrypted relay over public MQTT brokers on the standalone site (WebRTC via PeerJS with `?net=p2p`), or the Claude artifact room capability |
 | `cards.json` | Compact card database, built by `tools/build_db.py` |
