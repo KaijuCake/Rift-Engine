@@ -261,7 +261,7 @@ function previewHtml(d) {
   const v = RB.validateDeck(d), E = RB.deckEntries(d);
   const L = d.legend >= 0 ? card(d.legend) : null, ch = d.champ >= 0 ? card(d.champ) : null;
   const li = arr => arr.map(([i, n]) => `<li>${n}× ${esc(card(i).name)}${card(i).fx.auto ? '' : ' <span class="muted">✋</span>'}</li>`).join('');
-  const thumbs = S.art ? `<div class="pv-cards">${[d.legend, d.champ].filter(i => i >= 0).concat(E.main.slice(0, 10).map(x => x[0])).map(i => `<span class="cd art" style="${domStyle(card(i))}">${img(card(i), 160)}</span>`).join('')}</div>` : '';
+  const thumbs = S.art ? `<div class="pv-cards">${[d.legend, d.champ].filter(i => i >= 0).concat(E.main.slice(0, 10).map(x => x[0])).map(i => `<span class="cd art" data-ci="${i}" style="${domStyle(card(i))}">${img(card(i), 160)}</span>`).join('')}</div>` : '';
   return `<div class="card-panel preview" style="margin-top:14px">
     <div class="row" style="justify-content:space-between"><h3 class="cn" style="font-size:24px">${esc(d.name || 'Deck')}</h3>${L ? dots(L.dom) : ''}</div>
     <p style="margin:4px 0">${L ? 'Legend: <b>' + esc(L.name) + '</b>' : '<b>No legend</b>'} · ${ch ? 'Champion: <b>' + esc(ch.name) + '</b>' : 'No champion'}<br>
@@ -617,7 +617,7 @@ function overlayHtml() {
 }
 
 /* ------------------------------------------------------------ sheets */
-function openSheet(html) { S.sheet = true; $('#sheetPn').innerHTML = html; $('#sheet').classList.add('on'); }
+function openSheet(html) { hideZoom(); S.sheet = true; $('#sheetPn').innerHTML = html; $('#sheet').classList.add('on'); }
 function closeSheet() { S.sheet = null; $('#sheet').classList.remove('on'); }
 function cardInfo(c) {
   const tl = [({ U: 'Unit', S: 'Spell', G: 'Gear', L: 'Legend', B: 'Battlefield', R: 'Rune' })[c.type], c.sup, c.dom.join(' / '), c.tags.filter(t => !c.name.startsWith(t)).join(', ')].filter(Boolean).join(' · ');
@@ -681,6 +681,69 @@ function openChat() {
   <div class="row" style="margin-top:10px;flex-wrap:nowrap"><input type="text" id="chatin" maxlength="140" placeholder="Message"><button class="btn pri" data-act="chatsend">Send</button></div>
   <div class="row" style="margin-top:12px"><button class="btn" data-act="close">Close</button></div>`);
 }
+
+
+/* ------------------------------------------------------------ hover zoom (mouse and trackpad only) */
+const zoomEl = document.createElement('div');
+zoomEl.className = 'zoom'; zoomEl.setAttribute('aria-hidden', 'true'); document.body.appendChild(zoomEl);
+const canHover = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)') : { matches: false };
+let zoomFor = null, zoomTimer = null;
+function zoomTarget(el) {
+  const G = S.G;
+  if (el.dataset.ci !== undefined) return { c: card(+el.dataset.ci) };
+  if (el.dataset.bf !== undefined && G) return { c: card(G.bfs[+el.dataset.bf].c), bf: G.bfs[+el.dataset.bf] };
+  const uid = el.dataset.u || el.dataset.mu, o = G && uid && G.O[uid];
+  if (!o || o.c === HID() || (o.fd && o.own !== S.me && !(S.mode === 'watch' && !S.net))) return null;
+  return { c: card(o.c), o };
+}
+function zoomStatus(t) {
+  const o = t.o, c = t.c, bits = [];
+  if (t.bf) bits.push(t.bf.ctrl === null ? 'Uncontrolled' : 'Controlled by ' + S.G.names[t.bf.ctrl]);
+  if (o && c.type === 'U' && (o.zone === 'base' || o.zone === 'bf')) {
+    const m = RB.might(S.G, o), base = o.mb !== undefined ? o.mb : c.m;
+    bits.push(`Might ${m}${m !== base ? ` (printed ${base})` : ''}`);
+    if (o.dmg) bits.push(`${o.dmg} damage`);
+    if (o.buff) bits.push('Buffed'); if (o.stun) bits.push('Stunned');
+    for (const k of Object.keys(o.grant || {})) bits.push(k[0].toUpperCase() + k.slice(1) + ' this turn');
+  }
+  if (o && (o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend')) bits.push(o.exh ? 'Exhausted' : 'Ready');
+  if (o && o.fd) bits.push('Face down');
+  if (!c.fx.auto && c.text) bits.push('Part resolved by hand');
+  return bits;
+}
+function showZoom(el) {
+  const t = zoomTarget(el); if (!t || !t.c) { hideZoom(); return; }
+  const c = t.c, land = c.type === 'B';
+  const art = S.art && c.img;
+  const status = zoomStatus(t);
+  const cost = ['U', 'S', 'G'].includes(c.type) ? `<span class="en">${c.e}</span>${c.p ? `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(c.p) : ''}` : '';
+  zoomEl.className = 'zoom' + (land ? ' land' : '') + (art ? '' : ' txt');
+  zoomEl.innerHTML = (art
+    ? `<img src="${esc(RB.imgUrl(c, land ? 560 : 400))}" data-raw="${esc(RB.imgUrl(c))}" alt="">`
+    : `<div class="zt" style="${domStyle(c)}"><div class="zh"><b class="cn">${esc(c.name)}</b>${cost ? `<span class="zc">${cost}</span>` : ''}</div><div class="zl">${esc([({ U: 'Unit', S: 'Spell', G: 'Gear', L: 'Legend', B: 'Battlefield', R: 'Rune' })[c.type], c.sup, c.dom.join(' / ')].filter(Boolean).join(' · '))}</div><div class="rt">${rt(c.text) || '<span class="muted">No text.</span>'}</div>${c.type === 'U' ? `<span class="zm">${c.m}</span>` : ''}</div>`)
+    + (status.length ? `<div class="zs">${status.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : '');
+  const r = el.getBoundingClientRect(), W = land ? 380 : 270, vw = window.innerWidth, vh = window.innerHeight, gap = 12;
+  zoomEl.style.width = W + 'px';
+  const H = zoomEl.offsetHeight || W * 1.4;
+  let x = r.right + gap; if (x + W > vw - 8) x = r.left - gap - W; if (x < 8) x = Math.min(Math.max(8, r.left + r.width / 2 - W / 2), vw - W - 8);
+  let y = r.top + r.height / 2 - H / 2; y = Math.max(8, Math.min(y, vh - H - 8));
+  if (x + W > r.left && x < r.right && !(r.right + gap + W <= vw - 8 || r.left - gap - W >= 8)) y = r.top - H - gap >= 8 ? r.top - H - gap : Math.min(r.bottom + gap, vh - H - 8);
+  zoomEl.style.left = Math.round(x) + 'px'; zoomEl.style.top = Math.round(y) + 'px';
+  zoomEl.classList.add('on');
+}
+function hideZoom() { clearTimeout(zoomTimer); zoomFor = null; zoomEl.classList.remove('on'); }
+document.addEventListener('pointerover', e => {
+  if (!canHover.matches || e.pointerType === 'touch') return;
+  const el = e.target.closest('.cd[data-u],.cd[data-mu],.cd[data-ci],.bf header button[data-bf]');
+  if (!el) { if (zoomFor) hideZoom(); return; }
+  if (el === zoomFor) return;
+  zoomFor = el; clearTimeout(zoomTimer);
+  zoomTimer = setTimeout(() => { if (zoomFor === el && el.isConnected) showZoom(el); }, zoomEl.classList.contains('on') ? 30 : 140);
+});
+document.addEventListener('pointerdown', hideZoom, true);
+window.addEventListener('scroll', hideZoom, true);
+window.addEventListener('blur', hideZoom);
+new MutationObserver(() => { if (zoomFor && !zoomFor.isConnected) hideZoom(); }).observe(document.getElementById('app'), { childList: true, subtree: true });
 
 /* ------------------------------------------------------------ events */
 document.addEventListener('click', async e => {

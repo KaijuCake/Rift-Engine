@@ -231,6 +231,24 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .mull{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:14px 0}
 .mull .cd{width:96px;height:134px}
 @media(max-width:420px){.cd{width:56px;height:78px}.hand .cd{width:78px;height:109px}}
+/* hover zoom */
+.zoom{position:fixed;left:0;top:0;z-index:80;pointer-events:none;opacity:0;transform:scale(.94);transform-origin:center;transition:opacity .12s ease,transform .12s ease}
+.zoom.on{opacity:1;transform:none}
+.zoom img{display:block;width:100%;border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08)}
+.zoom.land img{border-radius:12px}
+.zoom .zt{position:relative;background:linear-gradient(160deg,var(--c1) 0 9%,var(--panel) 9%);border-radius:14px;padding:30px 14px 16px;box-shadow:0 18px 40px rgba(0,0,0,.5),0 0 0 2px color-mix(in srgb,var(--c1) 70%,#000);min-height:200px}
+.zoom .zh{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.zoom .zh b{font-size:22px}
+.zoom .zc{display:flex;gap:3px;align-items:center;flex:none}
+.zoom .zl{font-size:13px;color:var(--mute);margin:4px 0 8px}
+.zoom .rt{font-size:15px;line-height:1.45}
+.zoom .zm{position:absolute;right:10px;bottom:10px;min-width:30px;height:30px;border-radius:15px;background:var(--ink);color:var(--bg);font:700 18px/30px "Barlow Condensed","Arial Narrow",sans-serif;text-align:center}
+.zoom .zs{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.zoom .zs span{font:600 12px Barlow,sans-serif;padding:3px 8px;border-radius:9px;background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);box-shadow:0 4px 10px rgba(0,0,0,.3)}
+@media (hover:hover) and (pointer:fine){
+  .cd[data-u]:hover,.cd[data-ci]:hover,.cd[data-mu]:hover{transform:translateY(-4px);box-shadow:0 0 0 1px var(--acc),0 8px 16px rgba(0,0,0,.4);z-index:2}
+  .cd.exh[data-u]:hover{transform:rotate(9deg) scale(.94) translateY(-4px)}
+}
 </style>
 <div class="sheet" id="sheet"><div class="bg" data-act="close"></div><div class="pn" id="sheetPn" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status"></div>
