@@ -2893,6 +2893,7 @@ const CHAMPION_ANIMATIONS = {
   jinx: { fx: 'rocket', atk: ['spell4'], ranged: true },
   yasuo: { fx: 'tempest', atk: ['Spell1A'] },
 };
+const SMALL_CHAMPION_MODELS = new Set(['annie', 'fizz', 'heimerdinger', 'kennen', 'lulu', 'poppy', 'teemo', 'vex', 'yuumi', 'ziggs']);
 const JUNGLE_MODELS = new Map([
   ['Atakhan', 'atakhan'],
   ['Baron Nashor', 'baron-nashor'],
@@ -2917,7 +2918,8 @@ function m3dSpec(o) {
   if (c.sup !== 'Champion') return null;
   const name = c.name.split(',')[0].normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!CHAMPION_MODELS.has(name)) return null;
-  return { url: 'models/' + name + '.glb', spec: CHAMPION_ANIMATIONS[name] || {} };
+  const spec = { ...CHAMPION_ANIMATIONS[name], scale: SMALL_CHAMPION_MODELS.has(name) ? 1 / 3 : undefined };
+  return { url: 'models/' + name + '.glb', spec };
 }
 function m3dLoad() { if (!M3DX.p) M3DX.p = import('./m3d.js').then(m => (M3DX.mod = m)).catch(e => { console.warn('3D renderer unavailable', e); M3DX.fail = true; return null; }); return M3DX.p; }
 function m3dNoGL() { M3DX.fail = true; M3DX.nogl = true; }
