@@ -11,6 +11,9 @@ const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   preview: null, previewName: '', importText: '', tempDeck: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
+/* an Equipment's might bonus right now: its printed bonus, plus Brutalizer's +2 on the turn it was attached */
+const eqBon = g => (g.eqB || 0) + (card(g.c).name === 'Brutalizer' && S.G && g.attTn === S.G.tn ? 2 : 0);
+const sgn = n => (n >= 0 ? '+' : '') + n;
 
 function toast(t, ms) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms || 2600); }
 function copy(text) {
@@ -187,7 +190,8 @@ function nav(v) {
   if (v !== 'game' && location.hash !== '#' + v) history.replaceState(null, '', '#' + v + (location.search || ''));
 }
 function render() {
-  if (S.view === 'game') return renderGame();
+  if (S.view === 'game') { if (!S.G) closeTools(); return renderGame(); }
+  closeTools();
   laneHide();
   if (M3DX.mod) M3DX.mod.clear();
   const app = $('#app');
@@ -842,7 +846,8 @@ function tickSound(hi) {
 
 /* ------------------------------------------------------------ board rendering */
 const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-const RM = () => S.anim === false || !!motionPreference?.matches;
+const RM = () => S.anim === false || !!motionPreference?.matches; // Animations off, or the device asks for less motion
+document.documentElement.classList.toggle('noanim', S.anim === false); // the terrain's moving layers and other loops stop when Animations are off
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
 function cardHtml(o, extra, xs) {
   const G = S.G, c = card(o.c);
@@ -853,6 +858,7 @@ function cardHtml(o, extra, xs) {
   if (art) cls.push('art');
   if (c.dom.length > 1) cls.push('dual');
   if (o.exh && o.zone !== 'hand') cls.push('exh'); if (o.tok) cls.push('tok'); if (o.fd) cls.push('fd');
+  if (S.elderHide && String(o.uid) === S.elderHide.uid && o.zone !== 'hand' && S.elderHide.until + 2500 > Date.now()) cls.push('landing'); // a dragon is still flying in to this card
   if (extra) cls.push(extra);
   let mt = '', gear = [], role, mv = '';
   const live = o.zone === 'base' || o.zone === 'bf';
@@ -872,8 +878,12 @@ function cardHtml(o, extra, xs) {
   if (aura) cls.push('empd');
   const cost = (c.type === 'U' || c.type === 'S' || c.type === 'G') ? `<span class="co">${c.e}${c.p ? `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(Math.min(c.p, 3)) : ''}</span>` : '';
   const asl = role === 'att' ? RB.kwOf(G, o, 'assault') : 0;
+  // Shield shows while defending, and on a unit whose Shield comes and goes (Disciple of Shen); prevention left (Ki Barrier, Counter Strike)
+  const shl = live && c.type === 'U' && !o.fd && (role === 'def' || c.fx.statics.some(x => x.k === 'pairShield')) ? RB.kwOf(G, o, 'shield') : 0;
+  const prv = live && !o.fd ? (o.prevTn === G.tn && o.prevN > 0 ? `Prevent ${o.prevN}` : o.prevent === G.tn ? 'Prevent next' : '') : '';
   const bd = [o.buff ? '<span class="buff">+1</span>' : '', o.stun ? '<span class="stun">Stun</span>' : '', o.emp ? '<span class="emp">Empowered</span>' : '', asl ? `<span class="asl">Assault +${asl}</span>` : '',
-    gear.length ? `<span class="eqc" title="Equipped: ${esc(gear.map(g => card(g.c).name).join(', '))}">⚔ ${o.eq ? (o.eq > 0 ? '+' : '') + o.eq : 'Gear'}</span>` : '',
+    shl ? `<span class="shl" title="Shield: +${shl} might while defending">Shield +${shl}</span>` : '', prv ? `<span class="prv" title="Damage this unit takes this turn is prevented">${prv}</span>` : '',
+    gear.length ? `<span class="eqc" title="Equipped: ${esc(gear.map(g => card(g.c).name).join(', '))}">⚔ ${(() => { const t = gear.reduce((x, g) => x + eqBon(g), 0); return t ? sgn(t) : 'Gear'; })()}</span>` : '',
     c.type === 'G' && !art ? '<span>Gear</span>' : '', o.fd ? '<span>Hidden</span>' : ''].join('');
   const asg = S.dmgPrev && S.dmgPrev[o.uid] !== undefined ? `<span class="asg" title="Damage assigned">${S.dmgPrev[o.uid]}</span>` : '';
   const w = o.zone === 'hand' || (extra || '').includes('big') ? 260 : 200;
@@ -1049,11 +1059,11 @@ function renderGame() {
     const ctl = b.ctrl === null ? 'Open' : b.ctrl === me ? (G.names[me] === 'You' ? 'Yours' : poss(G.names[me])) : poss(G.names[b.ctrl]);
     const canGo = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).map(String).includes(String(i)));
     const terr = S.terrain !== false && !b.token, sc = b.ctrl !== null ? ';--sc:' + seatColor(G, b.ctrl, me) : '';
-    const bg = terr ? ` style="--terr:url('${terrainSvg(bc)}')${sc}"` : S.art && bc.img ? ` style="--bfimg:url('${esc(RB.imgUrl(bc, 900))}')${sc}"` : b.ctrl !== null ? ` style="--sc:${seatColor(G, b.ctrl, me)}"` : '';
+    const bg = terr ? (sc ? ` style="${sc.slice(1)}"` : '') : S.art && bc.img ? ` style="--bfimg:url('${esc(RB.imgUrl(bc, 900))}')${sc}"` : b.ctrl !== null ? ` style="--sc:${seatColor(G, b.ctrl, me)}"` : '';
     const top = opps.map(q => { const u = atBf(q, i); if (!u.length) return ''; const t = tot(q, i);
       return duel ? u.map(withGear).join('') : `<div class="grp" style="--sc:${seatColor(G, q, me)}"><span class="gl">${esc(G.names[q])}${t ? ' · ' + t : ''}</span>${u.map(withGear).join('')}</div>`; }).join('');
     const t1 = duel ? tot(op, i) : 0, t2 = tot(me, i);
-    return `<section class="bf ${cls} ${sd} ${terr ? 'terrain' : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">
+    return `<section class="bf ${cls} ${sd} ${terr ? 'terrain ' + terrClass(bc) : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">${terr ? terrainFx(bc) : ''}
       <div class="half op-side">${top || LS}${t1 ? `<span class="tot t1">${t1} might</span>` : ''}</div>
       <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${bfUse.includes(i) ? `<button class="pill use" data-bf="${i}" aria-label="Use ${esc(bc.name)}">Use</button>` : ''}${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
       <div class="half my-side">${atBf(me, i).map(withGear).join('') || LS}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
@@ -1245,7 +1255,10 @@ function freshVfx(G) {
 }
 function playVfx(list, before) {
   for (const e of list) if (e.k === 'elder') { try { elderIntro(e, before); } catch (er) { console.warn(er); } }
+  for (const e of list) if (e.k === 'dragon') { try { dragonIntro(e); } catch (er) { console.warn(er); } }
   const busy = S.elderHide ? S.elderHide.until - Date.now() : 0; let k = 0;
+  // Guardian Angel, Zhonya's, Highlander: the unit is saved and recalled; Counter Strike: damage prevented
+  for (const e of list) if ((e.k === 'save' || e.k === 'shield') && S.anim !== false && !RM()) { setTimeout(() => { const el = document.querySelector(`#app .cd[data-u="${e.uid}"]`); if (el) { const r = el.getBoundingClientRect(); if (r.width) pSigil(mid(r), e.k === 'save' ? '#ffe7a3' : '#a8dcff', Math.max(30, r.width * .55), { ms: 1100 }); } }, 380); }
   for (const e of list) if (e.k === 'burn') { try { burnFx(e, before, busy + 200 + k++ * 170); } catch (er) { console.warn(er); } }
   for (const e of list) if (e.k === 'showoff' && !RM()) { const pile = e.hand && document.querySelector(`[data-pile="hand${e.by}"]`); if (pile) { const r = pile.getBoundingClientRect(); pSigil(mid(r), '#ffd76a', 40, { ms: 800 }); pMotes(r, '#ffd76a', 10, -1); } }
   for (const e of list) if (e.k === 'showoff' && !e.hand && S.anim !== false && !RM()) { const sr = document.querySelector(`[data-u="${e.uid}"]`); if (sr) { const r = sr.getBoundingClientRect(); pColumn(r, '#ffd76a', { n: 16, h: 1.4 }); pSparks(mid(r), '#ffd76a', 14, { speed: 5, g: 0 }); } const el = document.querySelector(`#board [data-u="${e.uid}"]`) || document.querySelector(`[data-u="${e.uid}"]`); if (el) el.animate([{ boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }, { boxShadow: '0 0 0 4px rgba(255,215,110,.95), 0 0 30px rgba(255,215,110,.8)', transform: 'scale(1.08)', offset: .35 }, { boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }], { duration: 1100, easing: 'ease-out' }); }
@@ -1369,7 +1382,7 @@ const TERR_THEMES = [
   [/plaza|hall|seat|academy|vault|monastery|temple|obelisk|arena|amphitheat|sigil|row|reckoner|durand|fortified/i, { g: '#6f7266', f: '#4a5a44', p: '#c8c2ae', a: '#e8c766', k: 'stone' }],
 ];
 const TERR_DEF = { g: '#557a48', f: '#335a30', p: '#bfae86', a: '#e8d47a', k: 'grass' };
-const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const hexRgb = h => { if (h.length === 4) h = '#' + [...h.slice(1)].map(x => x + x).join(''); return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); };
 const rgbHex = a => '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
 const mixC = (a, b, k) => { const x = hexRgb(a), y = hexRgb(b); return rgbHex(x.map((v, i) => v + (y[i] - v) * k)); };
 function terrTheme(c) { const t = TERR_THEMES.find(([re]) => re.test(c.name)); return t ? t[1] : TERR_DEF; }
@@ -1403,44 +1416,261 @@ function sampleArt(c) {
   im.src = RB.imgUrl(c, 160);
 }
 function terrRng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
-function terrainSvg(c) {
-  const P = bfPalette(c), key = c.i + JSON.stringify(P);
-  if (TERR.svg[c.i] && TERR.svg[c.i].k === key) return TERR.svg[c.i].u;
-  const R = terrRng(c.i + 7), W = 400, H = 250, f = n => n.toFixed(1);
-  // soften the sampled colors toward a readable, mid-dark floor
-  const g = mixC(P.g, '#1d2a26', .3), gl = mixC(g, P.p, .18), gd = mixC(g, '#0b1210', .28), fo = mixC(P.f, '#0c1a12', .2), fl = mixC(fo, P.a, .18);
-  const path = mixC(P.p, '#6b6558', .35), pe = mixC(path, '#141414', .45), acc = P.a, k = P.k;
-  const blob = (cx, cy, r, n = 9) => { const pts = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, rr = r * (.72 + R() * .5); pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * .8]); } return 'M' + pts.map((p, i) => { const q = pts[(i + 1) % n]; return `${f(p[0])},${f(p[1])} Q${f(p[0])},${f(p[1])} ${f((p[0] + q[0]) / 2)},${f((p[1] + q[1]) / 2)}`; }).join(' ') + 'Z'; };
-  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice">`;
-  s += `<defs><filter id="n" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="${c.i % 97}"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .22 0"/></filter>`
-    + `<radialGradient id="v" cx="50%" cy="50%" r="72%"><stop offset="55%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".55"/></radialGradient>`
-    + `<radialGradient id="gl"><stop offset="0" stop-color="${acc}" stop-opacity=".9"/><stop offset="1" stop-color="${acc}" stop-opacity="0"/></radialGradient></defs>`;
-  s += `<rect width="${W}" height="${H}" fill="${g}"/>`;
-  for (let i = 0; i < 9; i++) s += `<path d="${blob(R() * W, R() * H, 30 + R() * 55)}" fill="${R() < .5 ? gl : gd}" opacity="${f(.35 + R() * .35)}"/>`;
-  if (k === 'snow') for (let i = 0; i < 6; i++) s += `<path d="${blob(R() * W, R() * H, 20 + R() * 40)}" fill="#eef5f8" opacity=".35"/>`;
-  if (k === 'sand') for (let i = 0; i < 7; i++) { const y = 20 + R() * 210; s += `<path d="M-10 ${f(y)} Q${f(100 + R() * 200)} ${f(y - 18 - R() * 14)} 410 ${f(y + R() * 10 - 5)}" stroke="${gl}" stroke-width="${f(3 + R() * 4)}" fill="none" opacity=".5"/>`; }
-  // water: a river across the floor
-  if (k === 'water' || k === 'snow' && R() < .5) { const y0 = 30 + R() * 60, y1 = 160 + R() * 60, wc = k === 'snow' ? '#a9d8ea' : mixC(acc, '#1d4f6a', .35);
-    const d = `M-20 ${f(y0)} C120 ${f(y0 + 70)} 260 ${f(y1 - 90)} 420 ${f(y1)}`;
-    s += `<path d="${d}" stroke="${mixC(wc, '#0b1a22', .5)}" stroke-width="44" fill="none" stroke-linecap="round"/><path d="${d}" stroke="${wc}" stroke-width="32" fill="none"/><path d="${d}" stroke="#fff" stroke-width="2" stroke-dasharray="8 22" fill="none" opacity=".45"/>`; }
-  // the stone lane through the middle
-  const ly = 125 + (R() - .5) * 30, lw = 54 + R() * 10, ld = `M-30 ${f(ly + (R() - .5) * 50)} C110 ${f(ly - 40 + R() * 20)} 290 ${f(ly + 40 - R() * 20)} 430 ${f(ly + (R() - .5) * 50)}`;
-  s += `<path d="${ld}" stroke="${pe}" stroke-width="${f(lw + 8)}" fill="none" opacity=".85"/><path d="${ld}" stroke="${path}" stroke-width="${f(lw)}" fill="none"/>`;
-  s += `<path d="${ld}" stroke="${mixC(path, '#000', .22)}" stroke-width="${f(lw - 14)}" stroke-dasharray="3 9" fill="none" opacity=".55"/>`;
-  if (k === 'lava' || k === 'dark') for (let i = 0; i < 5; i++) { let x = R() * W, y = R() * H, d = `M${f(x)} ${f(y)}`; for (let j = 0; j < 4; j++) { x += (R() - .5) * 50; y += (R() - .5) * 40; d += ` L${f(x)} ${f(y)}`; } s += `<path d="${d}" stroke="${acc}" stroke-width="${f(1.5 + R() * 1.5)}" fill="none" opacity=".75"/>`; }
-  // brush: clumps of round leaves near the edges, away from the lane
-  const clumps = k === 'sand' ? 2 : k === 'snow' ? 3 : 6;
-  for (let i = 0; i < clumps; i++) { const top = R() < .5, cx = 20 + R() * 360, cy = top ? 12 + R() * 50 : 190 + R() * 50;
-    for (let j = 0; j < 7; j++) { const x = cx + (R() - .5) * 46, y = cy + (R() - .5) * 26, r = 9 + R() * 9; s += `<circle cx="${f(x + 2)}" cy="${f(y + 3)}" r="${f(r)}" fill="#000" opacity=".25"/><circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="${R() < .35 ? fl : fo}"/>`; } }
-  // rocks
-  for (let i = 0; i < 6; i++) { const x = R() * W, y = R() * H, r = 4 + R() * 8, rc = mixC(path, '#4a4a48', .45); s += `<path d="${blob(x + 2, y + 2, r, 6)}" fill="#000" opacity=".3"/><path d="${blob(x, y, r, 6)}" fill="${rc}"/><path d="${blob(x - r * .2, y - r * .25, r * .45, 5)}" fill="${mixC(rc, '#fff', .3)}" opacity=".6"/>`; }
-  // a few glowing motes in the art's accent color
-  for (let i = 0; i < 5; i++) s += `<circle cx="${f(R() * W)}" cy="${f(R() * H)}" r="${f(6 + R() * 10)}" fill="url(#gl)" opacity="${f(.25 + R() * .3)}"/>`;
-  s += `<rect width="${W}" height="${H}" filter="url(#n)"/><rect width="${W}" height="${H}" fill="url(#v)"/></svg>`;
-  const u = 'data:image/svg+xml,' + encodeURIComponent(s);
-  TERR.svg[c.i] = { k: key, u };
-  return u;
+/* The floor is built in layers, all drawn here from simple shapes (no image files):
+   - a static floor picture: ground with lit relief, a river, ice or lava pools, a raised round stone arena with ringed
+     tiles and a rim, rocks, ruins or crystals, soft shadows and an edge vignette, lit from the top left;
+   - moving layers on top: water or lava that shimmers inside its banks, trees and brush that sway, a slow rune ring,
+     drifting mist, light shafts and a few themed particles (fireflies, snow, embers, motes, dust, glints, pollen).
+   The moving layers only use transform and opacity, keep their place across re-renders, drop to six particles on
+   phones and stop when Animations are off. */
+const TF = n => n.toFixed(1);
+const TERR_W = 480, TERR_H = 300, TERR_CX = 240, TERR_CY = 150;
+const terrSvgUrl = s => 'data:image/svg+xml,' + encodeURIComponent(s);
+const terrOpen = (extra = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TERR_W} ${TERR_H}" preserveAspectRatio="xMidYMid slice">${extra}`;
+const terrBlur = (id, sd) => `<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${sd}"/></filter>`;
+function terrBlob(R, cx, cy, r, n = 9, sq = .82) {
+  const pts = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, rr = r * (.74 + R() * .46); pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * sq]); }
+  let d = `M${TF((pts[0][0] + pts[n - 1][0]) / 2)},${TF((pts[0][1] + pts[n - 1][1]) / 2)}`;
+  for (let i = 0; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n]; d += ` Q${TF(p[0])},${TF(p[1])} ${TF((p[0] + q[0]) / 2)},${TF((p[1] + q[1]) / 2)}`; }
+  return d + 'Z';
 }
+const terrPolar = (r, a) => [TERR_CX + Math.cos(a) * r, TERR_CY + Math.sin(a) * r];
+function terrSector(r0, r1, a0, a1) {
+  const p = (r, a) => terrPolar(r, a).map(TF).join(','), lg = a1 - a0 > Math.PI ? 1 : 0;
+  return `M${p(r1, a0)} A${TF(r1)},${TF(r1)} 0 ${lg} 1 ${p(r1, a1)} L${p(r0, a1)} A${TF(r0)},${TF(r0)} 0 ${lg} 0 ${p(r0, a0)}Z`;
+}
+const terrBez = (P, t) => { const u = 1 - t; return [0, 1].map(k => u * u * u * P[0][k] + 3 * u * u * t * P[1][k] + 3 * u * t * t * P[2][k] + t * t * t * P[3][k]); };
+// the layout every layer shares, so the shimmer sits on the river and the glow on the cracks
+const TERR_GEO = {};
+function terrGeo(c) {
+  if (TERR_GEO[c.i]) return TERR_GEO[c.i];
+  const k = terrTheme(c).k, R = terrRng(c.i * 31 + 7), G = { k };
+  G.r = 108 + R() * 10;
+  if (k === 'water' || (k === 'snow' && R() < .6)) {
+    const left = R() < .5, xs = left ? 62 + R() * 26 : 418 - R() * 26, sw = left ? 1 : -1;
+    const P = [[xs + (R() - .5) * 30, -40], [xs + sw * (25 + R() * 30), 90], [xs - sw * (20 + R() * 25), 210], [xs + (R() - .5) * 30, 340]];
+    G.river = { P, w: 40 + R() * 12, ice: k === 'snow', d: `M${P[0].map(TF)} C${P[1].map(TF)} ${P[2].map(TF)} ${P[3].map(TF)}` };
+    G.river.pts = Array.from({ length: 24 }, (x, i) => terrBez(P, i / 23));
+  }
+  if (k === 'lava') { const a = R() < .5; G.pools = [[a ? 55 : 425, 55 + R() * 30, 36 + R() * 14], [a ? 430 : 50, 245 - R() * 30, 32 + R() * 16]]; }
+  const nearRiver = (x, y, m) => G.river && G.river.pts.some(p => Math.hypot(p[0] - x, p[1] - y) < G.river.w / 2 + m);
+  const nearPool = (x, y, m) => G.pools && G.pools.some(p => Math.hypot(p[0] - x, p[1] - y) < p[2] + m);
+  const free = (x, y, m) => Math.hypot(x - TERR_CX, y - TERR_CY) > G.r + 14 + m && !nearRiver(x, y, m) && !nearPool(x, y, m);
+  // trees overhang the corners (so they frame the arena), brush and rocks fill the sides
+  G.trees = []; for (const [x, y] of [[-10, -10], [490, -10], [-10, 310], [490, 310]].sort(() => R() - .5).slice(0, 2 + (R() * 2 | 0))) G.trees.push([x + (R() - .5) * 50, y + (R() - .5) * 40, 46 + R() * 26]);
+  const pick = (n, m, tries = 60) => { const out = []; for (let t = 0; t < tries && out.length < n; t++) { const x = 10 + R() * 460, y = 10 + R() * 280; if (free(x, y, m) && out.every(o => Math.hypot(o[0] - x, o[1] - y) > 26)) out.push([x, y]); } return out; };
+  G.brush = pick(9, 8); G.rocks = pick(6, 2); G.props = pick(3, 14);
+  G.seed = R;
+  return (TERR_GEO[c.i] = G);
+}
+function terrCols(c) {
+  const P = bfPalette(c), k = P.k, acc = P.a;
+  const g = mixC(P.g, '#1d2a26', .26), gl = mixC(g, P.p, .22), gd = mixC(g, '#0b1210', .34), fo = mixC(P.f, '#0c1a12', .12), fl = mixC(fo, P.a, .24);
+  const plat = { sand: mixC(P.p, '#b89a68', .35), snow: mixC('#9fb0bb', P.p, .3), lava: mixC('#3b302d', acc, .06), dark: mixC('#3b3550', P.f, .3) }[k] || mixC(P.p, '#6b6558', .42);
+  return { P, k, acc, g, gl, gd, fo, fl, plat, mort: mixC(plat, '#000', .58), rim: mixC(plat, '#000', .28), water: mixC(acc, '#1d5f7a', .45) };
+}
+// one tree, bush or reed tuft, seen from above, with its shadow
+function terrPlant(R, C, kind, x, y, r) {
+  let s = `<g filter="url(#sb)" opacity=".5"><circle cx="${TF(x + r * .28)}" cy="${TF(y + r * .34)}" r="${TF(r * .95)}" fill="#000"/></g>`;
+  if (kind === 'pine') {
+    const star = (rr, rot, col) => { let d = ''; for (let i = 0; i < 18; i++) { const a = rot + i / 18 * Math.PI * 2, q = i % 2 ? rr * .58 : rr; d += (i ? 'L' : 'M') + TF(x + Math.cos(a) * q) + ',' + TF(y + Math.sin(a) * q); } return `<path d="${d}Z" fill="${col}"/>`; };
+    s += star(r, 0, '#1b3329') + star(r * .74, .3, '#24443a') + star(r * .46, .1, '#2e5649');
+    for (let i = 0; i < 9; i++) { const a = Math.PI * (1 + R() * .9) - .3, q = r * (.3 + R() * .6); s += `<circle cx="${TF(x + Math.cos(a) * q)}" cy="${TF(y + Math.sin(a) * q)}" r="${TF(r * (.07 + R() * .08))}" fill="#eef6fa" opacity=".85"/>`; }
+  } else if (kind === 'palm') {
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + R() * .3, fx = x + Math.cos(a) * r * .48, fy = y + Math.sin(a) * r * .48, deg = a * 180 / Math.PI;
+      s += `<ellipse cx="${TF(fx)}" cy="${TF(fy)}" rx="${TF(r * .55)}" ry="${TF(r * .15)}" transform="rotate(${TF(deg)} ${TF(fx)} ${TF(fy)})" fill="${i % 2 ? '#4f6b30' : '#5f7d38'}"/><path d="M${TF(x)},${TF(y)} L${TF(x + Math.cos(a) * r)},${TF(y + Math.sin(a) * r)}" stroke="#8fa458" stroke-width="1.2" opacity=".7"/>`; }
+    s += `<circle cx="${TF(x)}" cy="${TF(y)}" r="${TF(r * .13)}" fill="#6b4a2a"/>`;
+  } else if (kind === 'reeds') {
+    let d = ''; for (let i = 0; i < 9; i++) { const a = -Math.PI / 2 + (R() - .5) * 2.2, q = r * (.6 + R() * .5); d += `M${TF(x)},${TF(y)} L${TF(x + Math.cos(a) * q)},${TF(y + Math.sin(a) * q)}`; }
+    s = `<path d="${d}" stroke="${C.fl}" stroke-width="1.6" stroke-linecap="round"/>` + `<path d="${d.replace(/M[^L]+L/g, 'M')}" stroke="#6b4a2a" stroke-width="3.2" stroke-linecap="round" fill="none"/>`;
+    s = s.replace(/M([\d.-]+),([\d.-]+)(?=M|")/g, 'M$1,$2h0');
+  } else if (kind === 'thorn') {
+    for (let j = 0; j < 4; j++) { const bx = x + (R() - .5) * r, by = y + (R() - .5) * r * .7, rr = r * (.35 + R() * .25); let d = ''; for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2, q = i % 2 ? rr * .45 : rr; d += (i ? 'L' : 'M') + TF(bx + Math.cos(a) * q) + ',' + TF(by + Math.sin(a) * q); } s += `<path d="${d}Z" fill="${j % 2 ? mixC(C.fo, C.acc, .25) : C.fo}"/>`; }
+  } else {
+    // a round canopy: dark body, mid clumps, lit clumps toward the light, a few bright leaves
+    s += `<path d="${terrBlob(R, x, y, r, 11, .95)}" fill="${mixC(C.fo, '#000', .25)}"/>`;
+    for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2, q = r * .5; s += `<path d="${terrBlob(R, x + Math.cos(a) * q, y + Math.sin(a) * q, r * .45, 8, .95)}" fill="${C.fo}"/>`; }
+    for (let i = 0; i < 5; i++) { const a = Math.PI * 1.25 + (R() - .5) * 1.6, q = r * (.2 + R() * .45); s += `<path d="${terrBlob(R, x + Math.cos(a) * q, y + Math.sin(a) * q, r * .3, 7, .95)}" fill="${C.fl}" opacity=".9"/>`; }
+    let d = ''; for (let i = 0; i < 10; i++) { const a = Math.PI * 1.25 + (R() - .5) * 2, q = r * R() * .7; d += `M${TF(x + Math.cos(a) * q)},${TF(y + Math.sin(a) * q)}h0`; }
+    s += `<path d="${d}" stroke="${mixC(C.fl, '#fff', .35)}" stroke-width="3" stroke-linecap="round" opacity=".55"/>`;
+  }
+  return s;
+}
+// the static floor picture
+function terrFloorSvg(c) {
+  const G = terrGeo(c), C = terrCols(c), k = C.k, R = terrRng(c.i * 17 + 3), r = G.r, W = TERR_W, H = TERR_H;
+  const reliefF = k === 'sand' ? '.008 .05' : k === 'snow' ? '.02' : k === 'lava' || k === 'dark' ? '.05' : '.035';
+  let s = terrOpen(`<defs>${terrBlur('sb', 5)}${terrBlur('b2', 2)}${terrBlur('b10', 12)}`
+    + `<filter id="rl" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${reliefF}" numOctaves="4" seed="${c.i % 89}"/><feDiffuseLighting surfaceScale="${k === 'sand' ? 4 : 2.6}" diffuseConstant="1.1" lighting-color="#fff"><feDistantLight azimuth="225" elevation="38"/></feDiffuseLighting><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -1 0 0 0 .78"/></filter>`
+    + `<filter id="hl" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${reliefF}" numOctaves="4" seed="${c.i % 89}"/><feDiffuseLighting surfaceScale="${k === 'sand' ? 4 : 2.6}" diffuseConstant="1.1" lighting-color="#fff"><feDistantLight azimuth="225" elevation="38"/></feDiffuseLighting><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.4 0 0 0 -1.05"/></filter>`
+    + `<filter id="gr" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="${c.i % 53}"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .2 0"/></filter>`
+    + `<radialGradient id="vg" cx="50%" cy="50%" r="75%"><stop offset="50%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".7"/></radialGradient>`
+    + `<radialGradient id="pl" cx="34%" cy="28%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset=".75" stop-color="#000" stop-opacity=".12"/><stop offset="1" stop-color="#000" stop-opacity=".4"/></radialGradient>`
+    + `<radialGradient id="lv"><stop offset="0" stop-color="#fff6c0"/><stop offset=".35" stop-color="${mixC(C.acc, '#ffd060', .5)}"/><stop offset=".8" stop-color="${mixC(C.acc, '#b8321a', .4)}"/><stop offset="1" stop-color="#4a1a10"/></radialGradient>`
+    + `<clipPath id="pc"><circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(r)}"/></clipPath></defs>`);
+  // ground: base, broad light and dark patches softened like paint, lit relief
+  s += `<rect width="${W}" height="${H}" fill="${C.g}"/><g filter="url(#b10)">`;
+  for (let i = 0; i < 14; i++) s += `<path d="${terrBlob(R, R() * W, R() * H, 30 + R() * 60)}" fill="${R() < .5 ? C.gl : C.gd}" opacity="${TF(.35 + R() * .4)}"/>`;
+  s += `</g><rect width="${W}" height="${H}" filter="url(#rl)" opacity=".42"/><rect width="${W}" height="${H}" filter="url(#hl)" opacity=".28"/>`;
+  // ground details by theme
+  const dots = (n, col, w, op, test = () => true) => { let d = ''; for (let i = 0, t = 0; i < n && t < n * 4; t++) { const x = R() * W, y = R() * H; if (Math.hypot(x - TERR_CX, y - TERR_CY) < r - 2 || !test(x, y)) continue; d += `M${TF(x)},${TF(y)}h0`; i++; } return d ? `<path d="${d}" stroke="${col}" stroke-width="${w}" stroke-linecap="round" opacity="${op}"/>` : ''; };
+  if (k === 'grass' || k === 'water' || k === 'stone') {
+    const n = k === 'stone' ? 90 : 240, cols = [C.gl, mixC(C.gl, C.P.p, .3), C.gd]; const ds = ['', '', ''];
+    for (let i = 0, t = 0; i < n && t < n * 3; t++) { const x = R() * W, y = R() * H; if (Math.hypot(x - TERR_CX, y - TERR_CY) < r) continue; const h = 5 + R() * 5, b = (R() - .5) * 4; ds[i % 3] += `M${TF(x)},${TF(y)} q${TF(b * .3)},${TF(-h * .6)} ${TF(b)},${TF(-h)}M${TF(x + 2)},${TF(y)} q${TF(b)},${TF(-h * .5)} ${TF(b + 3)},${TF(-h * .8)}`; i++; }
+    ds.forEach((d, i) => { s += `<path d="${d}" stroke="${cols[i]}" stroke-width="1.3" stroke-linecap="round" fill="none" opacity=".75"/>`; });
+    s += dots(k === 'stone' ? 8 : 26, C.acc, 3.2, .8) + dots(14, '#f4f0e0', 2.4, .7);
+  }
+  if (k === 'sand') {
+    let dl = '', dd = ''; for (let i = 0; i < 26; i++) { const y = R() * H, x0 = -20 + R() * 200, len = 140 + R() * 220, a = 6 + R() * 8; const d = `M${TF(x0)},${TF(y)} q${TF(len / 4)},${TF(-a)} ${TF(len / 2)},0 t${TF(len / 2)},0`; dl += d; dd += d.replace(/^M([\d.-]+),([\d.-]+)/, (m, x, yy) => `M${x},${TF(+yy + 2.2)}`); }
+    s += `<path d="${dd}" stroke="${mixC(C.g, '#000', .3)}" stroke-width="2" fill="none" opacity=".45"/><path d="${dl}" stroke="${mixC(C.gl, '#fff', .25)}" stroke-width="1.6" fill="none" opacity=".55"/>`;
+    s += dots(40, mixC(C.g, '#3a2a1a', .4), 2.6, .7);
+  }
+  if (k === 'snow') {
+    for (let i = 0; i < 10; i++) { const x = R() * W, y = R() * H, rr = 18 + R() * 40; s += `<path d="${terrBlob(R, x + 3, y + 4, rr)}" fill="#6d8aa0" opacity=".35" filter="url(#b2)"/><path d="${terrBlob(R, x, y, rr)}" fill="#eef5f9" opacity=".8"/>`; }
+    s += dots(50, '#ffffff', 1.8, .9);
+  }
+  if (k === 'lava' || k === 'dark') {
+    // cracked plates: a jittered grid of slabs with dark seams (the glow layer lights the seams)
+    s += `<path d="${terrSeams(c)}" stroke="${mixC(C.g, '#000', .6)}" stroke-width="3.2" fill="none" stroke-linejoin="round"/><path d="${terrSeams(c)}" stroke="${C.acc}" stroke-width="1" fill="none" opacity="${k === 'lava' ? .4 : .25}"/>`;
+  }
+  // water, ice or lava
+  if (G.river) {
+    const v = G.river, w = v.w, d = v.d;
+    if (v.ice) s += `<path d="${d}" stroke="#eef5f9" stroke-width="${TF(w + 18)}" fill="none" opacity=".85"/><path d="${d}" stroke="#7fa8bd" stroke-width="${TF(w + 2)}" fill="none"/><path d="${d}" stroke="#bfe3f0" stroke-width="${TF(w - 4)}" fill="none"/><path d="${d}" stroke="#fff" stroke-width="${TF(w * .3)}" stroke-dasharray="30 18 6 24" fill="none" opacity=".5"/>`;
+    else s += `<path d="${d}" stroke="${mixC(C.g, '#000', .5)}" stroke-width="${TF(w + 16)}" fill="none" filter="url(#b2)"/><path d="${d}" stroke="${mixC(C.P.p, C.g, .4)}" stroke-width="${TF(w + 7)}" fill="none"/><path d="${d}" stroke="#fff" stroke-width="${TF(w + 2)}" fill="none" opacity=".35"/><path d="${d}" stroke="${mixC(C.water, '#06141c', .45)}" stroke-width="${TF(w)}" fill="none"/><path d="${d}" stroke="${C.water}" stroke-width="${TF(w * .6)}" fill="none" opacity=".85" filter="url(#b2)"/><path d="${d}" stroke="${mixC(C.water, '#fff', .45)}" stroke-width="${TF(w * .18)}" stroke-dasharray="40 30" fill="none" opacity=".35"/>`;
+    if (!v.ice) for (let i = 0; i < 4; i++) { const p = v.pts[3 + (R() * 18 | 0)], x = p[0] + (R() - .5) * w * .5, y = p[1], rr = 4 + R() * 3; s += `<circle cx="${TF(x + 1.5)}" cy="${TF(y + 2)}" r="${TF(rr)}" fill="#000" opacity=".3"/><path d="M${TF(x)},${TF(y)} L${TF(x + rr)},${TF(y - rr * .3)} A${TF(rr)},${TF(rr)} 0 1 1 ${TF(x + rr * .7)},${TF(y + rr * .7)}Z" fill="${mixC(C.fo, '#4a8a3a', .4)}"/>`; }
+  }
+  if (G.pools) for (const [x, y, rr] of G.pools) { s += `<path d="${terrBlob(R, x, y, rr + 10, 10, .85)}" fill="#1a1110"/><path d="${terrBlob(R, x, y, rr + 4, 10, .85)}" fill="${C.acc}" opacity=".6" filter="url(#b2)"/><path d="${terrBlob(R, x, y, rr, 10, .85)}" fill="url(#lv)"/>`;
+    for (let i = 0; i < 3; i++) { const a = R() * 6.28, q = rr * R() * .55; s += `<path d="${terrBlob(R, x + Math.cos(a) * q, y + Math.sin(a) * q * .8, rr * (.12 + R() * .12), 6)}" fill="#2a1712" stroke="${C.acc}" stroke-width="1" stroke-opacity=".7"/>`; } }
+  // rocks
+  for (const [x, y] of G.rocks) { const rr = 5 + R() * 8, rc = mixC(C.plat, '#4a4a48', .45); s += `<path d="${terrBlob(R, x + 3, y + 4, rr * 1.05, 6)}" fill="#000" opacity=".45" filter="url(#b2)"/><path d="${terrBlob(R, x, y, rr, 6)}" fill="${rc}"/><path d="${terrBlob(R, x - rr * .22, y - rr * .25, rr * .5, 5)}" fill="${mixC(rc, '#fff', .32)}" opacity=".7"/>`; }
+  // props: ruined pillars on sand and stone, crystals in the dark, obsidian spikes by lava
+  for (const [x, y] of G.props) {
+    if (k === 'sand' || k === 'stone') { const rr = 10 + R() * 6, pc = mixC(C.plat, '#fff', .12); s += `<ellipse cx="${TF(x + rr * .5)}" cy="${TF(y + rr * .6)}" rx="${TF(rr * 1.2)}" ry="${TF(rr)}" fill="#000" opacity=".45" filter="url(#sb)"/><circle cx="${TF(x)}" cy="${TF(y)}" r="${TF(rr)}" fill="${mixC(pc, '#000', .25)}"/><circle cx="${TF(x - 1)}" cy="${TF(y - 1.5)}" r="${TF(rr - 2)}" fill="${pc}"/><circle cx="${TF(x - 1)}" cy="${TF(y - 1.5)}" r="${TF(rr - 4)}" fill="none" stroke="${mixC(pc, '#000', .3)}" stroke-dasharray="2 3" stroke-width="1.4"/><path d="M${TF(x - rr * .6)},${TF(y - rr * .1)} l${TF(rr * .4)},${TF(rr * .2)} l${TF(rr * .3)},${TF(-rr * .3)}" stroke="${mixC(pc, '#000', .45)}" fill="none"/>`; }
+    if (k === 'dark' || k === 'lava') { const body = k === 'dark' ? mixC(C.acc, '#2a1f3a', .45) : '#1d1517', edge = k === 'dark' ? mixC(C.acc, '#fff', .4) : C.acc;
+      s += `<circle cx="${TF(x)}" cy="${TF(y)}" r="16" fill="${C.acc}" opacity="${k === 'dark' ? .35 : .25}" filter="url(#sb)"/>`;
+      for (let i = 0; i < 4; i++) { const a = -Math.PI / 2 + (i - 1.5) * .55 + (R() - .5) * .3, L = 12 + R() * 12, wdt = 3.5 + R() * 2.5, tx = x + Math.cos(a) * L, ty = y + Math.sin(a) * L, nx = -Math.sin(a) * wdt, ny = Math.cos(a) * wdt;
+        s += `<path d="M${TF(x + nx)},${TF(y + ny)} L${TF(tx)},${TF(ty)} L${TF(x - nx)},${TF(y - ny)}Z" fill="${body}"/><path d="M${TF(x + nx)},${TF(y + ny)} L${TF(tx)},${TF(ty)} L${TF(x)},${TF(y)}Z" fill="${edge}" opacity=".55"/>`; } }
+  }
+  // the arena: a raised round stone floor with a drop shadow, ringed tiles, a lit rim and a carved center
+  s += `<circle cx="${TF(TERR_CX + 8)}" cy="${TF(TERR_CY + 11)}" r="${TF(r + 12)}" fill="#000" opacity=".55" filter="url(#b10)"/>`;
+  s += `<circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(r + 11)}" fill="${mixC(C.rim, '#000', .2)}"/>`;
+  for (let i = 0, n = 34; i < n; i++) { const a0 = i / n * Math.PI * 2 + .01, a1 = (i + 1) / n * Math.PI * 2 - .012; s += `<path d="${terrSector(r + .5, r + 10, a0, a1)}" fill="${mixC(C.rim, R() < .5 ? '#fff' : '#000', R() * .14)}"/>`; }
+  s += `<path d="${terrSector(r + 6, r + 11, Math.PI * .95, Math.PI * 1.65)}" fill="#fff" opacity=".22"/><path d="${terrSector(r + 6, r + 11, Math.PI * -.1, Math.PI * .6)}" fill="#000" opacity=".3"/>`;
+  s += `<g clip-path="url(#pc)"><circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(r)}" fill="${C.mort}"/>`;
+  const rings = [0, .3, .55, .78, 1], segs = [1, 9, 15, 22];
+  for (let j = 0; j < 4; j++) { const r0 = rings[j] * r, r1 = rings[j + 1] * r - 1.6, n = segs[j], off = R() * 6.28;
+    if (j === 0) { s += `<circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(r1)}" fill="${mixC(C.plat, C.acc, .1)}"/>`; continue; }
+    for (let i = 0; i < n; i++) { const a0 = off + i / n * Math.PI * 2 + .018, a1 = off + (i + 1) / n * Math.PI * 2 - .018; s += `<path d="${terrSector(r0 + 1.6, r1, a0, a1)}" fill="${mixC(C.plat, R() < .5 ? '#fff' : '#000', R() * .13)}"/>`; } }
+  // wear and theme on the arena: moss, sand, snow or glowing cracks; then light and relief
+  let cr = ''; for (let i = 0; i < 6; i++) { let a = R() * 6.28, q = r * (.2 + R() * .7), [x, y] = terrPolar(q, a); cr += `M${TF(x)},${TF(y)}`; for (let j = 0; j < 4; j++) { x += (R() - .5) * 22; y += (R() - .5) * 22; cr += ` L${TF(x)},${TF(y)}`; } }
+  s += `<path d="${cr}" stroke="${C.mort}" stroke-width="1.4" fill="none" opacity=".8"/>`;
+  if (k === 'lava' || k === 'dark') s += `<path d="${cr}" stroke="${C.acc}" stroke-width=".9" fill="none" opacity=".6"/>`;
+  const patch = (n, col, op, rr0, rr1) => { let o = ''; for (let i = 0; i < n; i++) { const [x, y] = terrPolar(r * (.55 + R() * .5), R() * 6.28); o += `<path d="${terrBlob(R, x, y, rr0 + R() * rr1)}" fill="${col}" opacity="${op}"/>`; } return `<g filter="url(#b2)">${o}</g>`; };
+  if (k === 'grass' || k === 'water' || k === 'stone') s += patch(5, C.fo, .45, 10, 18);
+  if (k === 'sand') s += patch(4, C.P.p, .4, 16, 22);
+  if (k === 'snow') s += patch(7, '#f1f7fa', .75, 12, 22);
+  s += `<rect width="${W}" height="${H}" filter="url(#rl)" opacity=".3"/><circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(r)}" fill="url(#pl)"/>`;
+  s += `<path d="${terrSector(r - 9, r, Math.PI * .9, Math.PI * 1.7)}" fill="#000" opacity=".28" filter="url(#b2)"/></g>`;
+  // carved center: an engraved ring with eight marks
+  s += `<circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(r * .22)}" fill="none" stroke="${mixC(C.acc, C.plat, .45)}" stroke-width="1.6" opacity=".65"/>`;
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, [x0, y0] = terrPolar(r * .14, a), [x1, y1] = terrPolar(r * .26, a); s += `<path d="M${TF(x0)},${TF(y0)} L${TF(x1)},${TF(y1)}" stroke="${C.mort}" stroke-width="1.6" opacity=".7"/>`; }
+  // grain, then a vignette so the edges fall away
+  s += `<rect width="${W}" height="${H}" filter="url(#gr)"/><rect width="${W}" height="${H}" fill="url(#vg)"/><rect x="1" y="1" width="${W - 2}" height="${H - 2}" fill="none" stroke="#000" stroke-width="10" opacity=".35" filter="url(#b2)"/></svg>`;
+  return s;
+}
+// the slab seams for lava and dark floors (drawn on the floor and again, glowing, on top)
+const TERR_SEAM = {};
+function terrSeams(c) {
+  if (TERR_SEAM[c.i]) return TERR_SEAM[c.i];
+  const R = terrRng(c.i * 7 + 11), cols = 11, rows = 7, pts = [];
+  for (let y = 0; y <= rows; y++) { pts.push([]); for (let x = 0; x <= cols; x++) pts[y].push([x / cols * TERR_W + (x && x < cols ? (R() - .5) * 30 : 0), y / rows * TERR_H + (y && y < rows ? (R() - .5) * 30 : 0)]); }
+  let d = ''; for (let y = 0; y <= rows; y++) for (let x = 0; x <= cols; x++) { const p = pts[y][x];
+    if (x < cols && R() < .8) d += `M${TF(p[0])},${TF(p[1])} L${TF(pts[y][x + 1][0])},${TF(pts[y][x + 1][1])}`;
+    if (y < rows && R() < .8) d += `M${TF(p[0])},${TF(p[1])} L${TF(pts[y + 1][x][0])},${TF(pts[y + 1][x][1])}`; }
+  return (TERR_SEAM[c.i] = d);
+}
+// trees, brush and reeds: their own layer so they can sway
+function terrBrushSvg(c) {
+  const G = terrGeo(c), C = terrCols(c), k = C.k, R = terrRng(c.i * 13 + 5);
+  if (k === 'lava') return '';
+  const tree = { snow: 'pine', sand: 'palm', dark: 'thorn' }[k] || 'tree', bush = { dark: 'thorn', snow: 'pine' }[k] || 'tree';
+  let s = terrOpen(`<defs>${terrBlur('sb', 6)}</defs>`);
+  for (const [x, y] of G.brush.slice(0, k === 'sand' ? 3 : k === 'snow' ? 5 : 9)) s += terrPlant(R, C, bush, x, y, 9 + R() * 8);
+  if (G.river && !G.river.ice) for (let i = 0; i < 5; i++) { const p = G.river.pts[2 + (R() * 20 | 0)], sd = R() < .5 ? -1 : 1; s += terrPlant(R, C, 'reeds', p[0] + sd * (G.river.w / 2 + 5), p[1], 12); }
+  for (const [x, y, r] of G.trees) s += terrPlant(R, C, tree, x, y, k === 'dark' ? r * .7 : r);
+  return s + '</svg>';
+}
+// where the water or lava is, as a white shape, so the shimmer stays inside its banks
+function terrLiquidMask(c) {
+  const G = terrGeo(c), R = terrRng(c.i * 17 + 3);
+  if (G.river && !G.river.ice) return terrOpen() + `<path d="${G.river.d}" stroke="#fff" stroke-width="${TF(G.river.w - 4)}" fill="none"/></svg>`;
+  if (G.pools) return terrOpen() + G.pools.map(([x, y, r]) => `<circle cx="${TF(x)}" cy="${TF(y)}" r="${TF(r * .9)}" fill="#fff"/>`).join('') + '</svg>';
+  return '';
+}
+const TERR_CAUSTIC = {};
+function terrCaustic(col) {
+  return TERR_CAUSTIC[col] || (TERR_CAUSTIC[col] = terrSvgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><filter id="c" x="0" y="0" width="100%" height="100%"><feTurbulence type="turbulence" baseFrequency=".05" numOctaves="1" seed="4" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1 0 0 0 0"/><feComponentTransfer><feFuncA type="table" tableValues="1 .55 .12 0 0 0 0 0 0 0"/></feComponentTransfer><feColorMatrix values="0 0 0 0 ${hexRgb(col).map(v => (v / 255).toFixed(3)).join('  0 0 0 0 ')}  0 0 0 1 0"/></filter><rect width="160" height="160" filter="url(#c)"/></svg>`));
+}
+function terrGlowSvg(c) {
+  const C = terrCols(c), G = terrGeo(c);
+  if (C.k !== 'lava' && C.k !== 'dark') return '';
+  const d = terrSeams(c), hot = C.k === 'lava' ? '#ffe29a' : mixC(C.acc, '#fff', .5);
+  return terrOpen(`<defs>${terrBlur('g', 3.5)}<mask id="m"><rect width="${TERR_W}" height="${TERR_H}" fill="#fff"/><circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(G.r + 12)}" fill="#000"/></mask></defs><g mask="url(#m)">`) + `<path d="${d}" stroke="${C.acc}" stroke-width="3.5" fill="none" filter="url(#g)" opacity=".8"/><path d="${d}" stroke="${hot}" stroke-width=".9" fill="none" opacity=".65"/>`
+    + (G.pools ? G.pools.map(([x, y, r]) => `<circle cx="${TF(x)}" cy="${TF(y)}" r="${TF(r + 6)}" fill="none" stroke="${C.acc}" stroke-width="8" filter="url(#g)"/>`).join('') : '') + '</g></svg>';
+}
+// a slow rune ring on the arena's center: dark, stone, sand and lava floors
+function terrRuneSvg(c) {
+  const C = terrCols(c), G = terrGeo(c), k = C.k;
+  if (!['dark', 'stone', 'sand', 'lava'].includes(k)) return '';
+  const rr = G.r * .43, col = k === 'stone' || k === 'sand' ? mixC(C.acc, '#fff', .25) : C.acc;
+  let s = terrOpen(`<defs>${terrBlur('g', 2.2)}</defs>`) + `<g filter="url(#g)" opacity=".9"><circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(rr)}" fill="none" stroke="${col}" stroke-width="2.4"/></g>`
+    + `<circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(rr)}" fill="none" stroke="${col}" stroke-width="1.2"/><circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(rr - 9)}" fill="none" stroke="${col}" stroke-width=".8" stroke-dasharray="2 6"/>`;
+  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, [x, y] = terrPolar(rr - 4.5, a), deg = a * 180 / Math.PI + 90, sh = ['M-2.5,1.5 L0,-2.5 L2.5,1.5Z', 'M0,-3 L2,0 L0,3 L-2,0Z', 'M-2.5,0 L2.5,0 M0,-2.5 L0,2.5', 'M-2.5,-1.5 L0,1.5 L2.5,-1.5'][i % 4];
+    s += `<path d="${sh}" transform="translate(${TF(x)} ${TF(y)}) rotate(${TF(deg)})" stroke="${col}" stroke-width="1" fill="${i % 4 < 2 ? col : 'none'}" opacity=".9"/>`; }
+  for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2, [x, y] = terrPolar(rr, a); s += `<path d="M${TF(x)},${TF(y - 5)} L${TF(x + 3.5)},${TF(y)} L${TF(x)},${TF(y + 5)} L${TF(x - 3.5)},${TF(y)}Z" fill="${col}"/>`; }
+  return s + '</svg>';
+}
+// the stylesheet that holds each battlefield's pictures, so the board's markup stays small and nothing reloads on re-render
+const TERR_CSS = { keys: {}, rules: {}, el: null };
+function terrClass(c) {
+  const key = JSON.stringify(bfPalette(c));
+  if (TERR_CSS.keys[c.i] !== key) {
+    TERR_CSS.keys[c.i] = key;
+    const C = terrCols(c), u = s => s ? `url("${terrSvgUrl(s)}")` : 'none';
+    TERR_CSS.rules[c.i] = `.tr-${c.i}{--terr:${u(terrFloorSvg(c))};--br:${u(terrBrushSvg(c))};--wm:${u(terrLiquidMask(c))};--gw:${u(terrGlowSvg(c))};--rn:${u(terrRuneSvg(c))};--cs:url("${terrCaustic(C.k === 'lava' ? '#ffcf6a' : '#ffffff')}")}`;
+    if (!TERR_CSS.el) { TERR_CSS.el = document.createElement('style'); TERR_CSS.el.id = 'terrcss'; document.head.appendChild(TERR_CSS.el); }
+    TERR_CSS.el.textContent = Object.values(TERR_CSS.rules).join('\n');
+  }
+  return 'tr-' + c.i;
+}
+// the moving layers; --t0 keeps every animation at the same point in its loop when the board is drawn again
+const TERR_FX = {};
+const TERR_PT = { grass: 'fly', water: 'glint', stone: 'pollen', sand: 'dust', snow: 'snow', lava: 'ember', dark: 'mote' };
+const TERR_MIST = { grass: 'rgba(220,255,220,.10)', water: 'rgba(230,250,255,.13)', stone: 'rgba(255,245,225,.08)', sand: 'rgba(255,225,170,.12)', snow: 'rgba(255,255,255,.2)', lava: 'rgba(60,20,15,.35)', dark: 'rgba(150,90,220,.16)' };
+function terrainFx(c) {
+  if (!TERR_FX[c.i]) {
+    const G = terrGeo(c), k = G.k, R = terrRng(c.i * 5 + 1), pt = TERR_PT[k] || 'fly';
+    let h = '';
+    if (G.river && !G.river.ice || G.pools) h += `<div class="tliq${G.pools ? ' lava' : ''}"><i></i><i></i></div>`;
+    if (k === 'lava' || k === 'dark') h += '<div class="tglow"></div>';
+    if (['dark', 'stone', 'sand', 'lava'].includes(k)) h += '<div class="trune"></div>';
+    if (k !== 'lava') h += '<div class="tbrush"></div>';
+    h += `<div class="tmist" style="--mc:${TERR_MIST[k]}"><b></b><b></b></div>`;
+    if (['grass', 'stone', 'sand', 'water'].includes(k)) h += '<div class="trays"><b></b><b></b><b></b></div>';
+    for (let i = 0; i < 12; i++) {
+      let x = R() * 100, y = R() * 100;
+      if (pt === 'glint' && G.river) { const p = G.river.pts[2 + (R() * 20 | 0)]; x = (p[0] + (R() - .5) * G.river.w * .5) / TERR_W * 100; y = p[1] / TERR_H * 100; }
+      const d = { fly: 6 + R() * 5, glint: 2.5 + R() * 3, pollen: 10 + R() * 8, dust: 9 + R() * 7, snow: 7 + R() * 6, ember: 4 + R() * 4, mote: 8 + R() * 6 }[pt];
+      h += `<i class="pt" style="--x:${x.toFixed(1)}%;--y:${y.toFixed(1)}%;--s:${(.6 + R() * .9).toFixed(2)};--d:${d.toFixed(1)}s;--dl:${(-R() * d).toFixed(2)}s;--dx:${((R() - .5) * 60).toFixed(0)}px"></i>`;
+    }
+    TERR_FX[c.i] = { k, pt, h };
+  }
+  const f = TERR_FX[c.i];
+  return `<div class="tfx k-${f.k} p-${f.pt}" style="--t0:${(-(performance.now() / 1000) % 3600).toFixed(2)}s" aria-hidden="true">${f.h}</div>`;
+}
+// kept for anything that still asks for the floor picture by itself
+function terrainSvg(c) { return terrSvgUrl(terrFloorSvg(c)); }
 
 /* ------------------------------------------------------------ battlefield art, upright for whoever is looking
    A battlefield card prints its name and text twice: once the right way up for the player sitting below it, once upside
@@ -1650,8 +1880,10 @@ const FX = (() => {
   function add(p) { p.t = -(p.d || 0); parts.push(p); if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } }
   function poly(n, jit) { const a = []; for (let i = 0; i < n; i++) { const t = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.6; const k = 1 - Math.random() * jit; a.push([Math.cos(t) * k, Math.sin(t) * k * R(0.7, 1)]); } return a; }
   // colour sets: body, lit face, highlight, edge glow
-  const ROCK = { void: ['#1c1726', '#4b3f60', '#a58ad8', 'rgba(176,76,255,.6)'], molten: ['#1f1410', '#563a2c', '#ffb066', 'rgba(255,120,30,.85)'], dirt: ['#2a1f19', '#5c4636', '#9a7b62', 'rgba(150,90,255,.35)'] };
-  const EMB = { fire: ['255,244,200', '255,150,40', '210,50,15'], void: ['246,226,255', '196,120,255', '110,40,210'], gold: ['255,250,220', '255,206,90', '230,120,20'] };
+  const ROCK = { void: ['#1c1726', '#4b3f60', '#a58ad8', 'rgba(176,76,255,.6)'], molten: ['#1f1410', '#563a2c', '#ffb066', 'rgba(255,120,30,.85)'], dirt: ['#2a1f19', '#5c4636', '#9a7b62', 'rgba(150,90,255,.35)'], frost: ['#161b24', '#3e4756', '#9fe9ff', 'rgba(60,220,255,.6)'] };
+  const EMB = { fire: ['255,244,200', '255,150,40', '210,50,15'], void: ['246,226,255', '196,120,255', '110,40,210'], gold: ['255,250,220', '255,206,90', '230,120,20'], frost: ['236,255,255', '90,235,255', '20,120,220'], storm: ['255,255,255', '180,220,255', '80,130,230'], spirit: ['225,255,244', '90,240,190', '20,130,110'],
+    arcane: ['255,228,252', '245,95,225', '120,30,175'], sand: ['255,242,205', '232,182,104', '150,100,52'], stone: ['244,240,234', '176,166,156', '92,82,80'], fae: ['255,242,250', '255,170,220', '120,222,182'],
+    blood: ['255,222,222', '235,52,64', '120,10,30'], gem: ['255,250,255', '200,182,255', '120,92,232'], cloud: ['255,255,255', '232,242,252', '172,202,232'], sea: ['255,255,255', '140,222,255', '30,120,200'] };
   function rocks(at, n, o) {
     if (!ready()) return; o = o || {};
     for (let i = 0; i < n; i++) {
@@ -1809,36 +2041,88 @@ function shake(el, ms, amp, delay) {
 /* ------------------------------------------------------------ Elder Dragon: circles the arena, dives, and burns what his fire touches
    The engine records these moments in G.vfx (it travels with the game state, so every screen, online guests and spectators
    included, plays each one once). The dragon is drawn from above: wings spread to the sides, head leading. */
-function dragonSvg(id) {
-  const wing = `<g class="wing"><path d="M226,146 L242,92 L214,44 L148,8 Q168,38 126,48 Q150,72 136,98 Q160,122 176,146 Z" fill="url(#wm${id})" stroke="#1a0c08" stroke-width="2.2" stroke-linejoin="round"/>
-    <path d="M214,44 L148,8 M214,44 L126,48 M214,44 L136,98 M226,146 L242,92 L214,44" fill="none" stroke="#2a150c" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M214,44 L148,8 M214,44 L126,48 M214,44 L136,98 M242,92 L214,44" fill="none" stroke="#ffb15a" stroke-width="1.2" stroke-opacity=".75" stroke-linecap="round"/>
-    <path d="M200,70 Q178,60 160,40 M196,92 Q172,92 150,80 M206,118 Q180,122 160,118" fill="none" stroke="#ff8a3a" stroke-width="1" stroke-opacity=".6"/>
-    <circle cx="214" cy="44" r="3.6" fill="#ffcf7a"/></g>`;
-  return `<svg viewBox="0 0 400 320" aria-hidden="true"><defs>
-    <linearGradient id="wm${id}" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#2a0e0a"/><stop offset=".45" stop-color="#8c2a12"/><stop offset=".8" stop-color="#ff6a1e" stop-opacity=".92"/><stop offset="1" stop-color="#ffc06a" stop-opacity=".85"/></linearGradient>
-    <linearGradient id="bd${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2a33"/><stop offset=".5" stop-color="#1b1219"/><stop offset="1" stop-color="#0b070b"/></linearGradient>
-    <radialGradient id="ey${id}"><stop offset="0" stop-color="#fff6d0"/><stop offset=".5" stop-color="#ffb02e"/><stop offset="1" stop-color="#ff5a00" stop-opacity="0"/></radialGradient></defs>
-    <g class="tail"><path d="M158,151 C122,146 96,168 62,163 C44,160 30,154 16,160 C30,166 44,167 62,170 C96,176 122,176 158,169 Z" fill="url(#bd${id})" stroke="#0a0608" stroke-width="1.5"/>
-      <path d="M20,160 L-2,147 L8,160 L-2,173 Z" fill="#ff7a24" stroke="#5a1a06" stroke-width="1.2"/>
-      <path d="M150,160 C120,157 96,165 64,165" fill="none" stroke="#ff8a2a" stroke-width="1.4" stroke-opacity=".8"/></g>
-    ${wing}<g transform="translate(0,320) scale(1,-1)">${wing}</g>
-    <path d="M152,160 C166,136 214,130 252,141 C268,146 278,153 284,160 C278,167 268,174 252,179 C214,190 166,184 152,160 Z" fill="url(#bd${id})" stroke="#0a0608" stroke-width="1.6"/>
-    <path d="M244,148 C274,145 300,149 320,153 L320,167 C300,171 274,175 244,172 Z" fill="url(#bd${id})" stroke="#0a0608" stroke-width="1.4"/>
-    <path d="M330,151 C320,138 306,130 290,127 C302,137 312,145 322,153 Z M330,169 C320,182 306,190 290,193 C302,183 312,175 322,167 Z" fill="#c8a06a" stroke="#3a240e" stroke-width="1.2"/>
-    <path d="M312,150 C326,145 344,147 356,153 L376,158 C379,160 379,160 376,162 L356,167 C344,173 326,175 312,170 Z" fill="url(#bd${id})" stroke="#0a0608" stroke-width="1.5"/>
-    <path d="M200,156 C230,152 268,154 300,158 M200,164 C230,168 268,166 300,162" fill="none" stroke="#ff8a2a" stroke-width="1.1" stroke-opacity=".55"/>
-    ${[70, 92, 114, 136, 160, 182, 204, 226, 248, 270, 292].map(x => `<path d="M${x},155.5 L${x + 7},160 L${x},164.5 Z" fill="#ff9a3a"/>`).join('')}
-    <ellipse cx="248" cy="138" rx="8" ry="4" fill="#160e12"/><ellipse cx="248" cy="182" rx="8" ry="4" fill="#160e12"/><ellipse cx="176" cy="142" rx="7" ry="3.5" fill="#160e12"/><ellipse cx="176" cy="178" rx="7" ry="3.5" fill="#160e12"/>
-    <circle cx="350" cy="154" r="5" fill="url(#ey${id})"/><circle cx="350" cy="166" r="5" fill="url(#ey${id})"/>
-    <path d="M372,159 L386,160 L372,161 Z" fill="#ffd27a" class="breath"/></svg>`;
+// Dragon colors read off each Dragon card's art: colors and mood only, the dragon itself is our own top-down design.
+// wing: membrane dark→tip, body: back→belly, acc: spines and glow, hi: wing bones, horn/hornTip, mane (a fringe of
+// pale spikes round the neck), eye: core/iris, fire: ember palette for the breath and trail, glow: r,g,b for the halo
+const DRG = {
+  'Elder Dragon': { wing: ['#1c0f15', '#46212a', '#764049', '#b98d93'], body: ['#62656f', '#2c2e37', '#111218'], line: '#07080c', acc: '#46f0ff', hi: '#9ff7ff', horn: '#2a2326', hornTip: '#dccdb8', mane: '#ecebf2', eye: ['#f2ffff', '#36e6ff'], fire: 'frost', rock: 'frost', glow: '70,240,255', chev: true, big: true },
+  'Blazing Scorcher': { wing: ['#3a0a08', '#8e1a12', '#e0482a', '#ffb070'], body: ['#c23a22', '#7a1a10', '#3a0806'], acc: '#ffc060', eye: ['#fff6c0', '#ffb020'], fire: 'fire', glow: '255,120,30' },
+  'Raging Firebrand': { wing: ['#1a2230', '#3a4a60', '#6a7c94', '#b8c6d6'], body: ['#4a5668', '#2a323e', '#12161e'], acc: '#ff4a2a', hi: '#ff8a6a', eye: ['#ffe0c0', '#ff4020'], fire: 'fire', glow: '255,90,50' },
+  'Kadregrin the Infernal': { wing: ['#120a0a', '#3a1410', '#a03414', '#ff9a3a'], body: ['#2a2020', '#151010', '#070505'], acc: '#ff7a1e', mane: '#ff8a2a', eye: ['#fff2b0', '#ff9a20'], fire: 'fire', glow: '255,120,30', big: true },
+  'Whiteflame Protector': { wing: ['#0e1a30', '#20406a', '#5a90c8', '#e8f4ff'], body: ['#2a4a74', '#162a48', '#0a1424'], acc: '#bfe6ff', hi: '#ffffff', eye: ['#ffffff', '#9fd8ff'], fire: 'storm', glow: '190,225,255' },
+  'Dune Drake': { wing: ['#4a2a14', '#8a5a30', '#c8945a', '#f0d0a0'], body: ['#b07a48', '#7a4e2a', '#3e2614'], acc: '#f0c890', horn: '#e8dcc4', eye: ['#fff0c0', '#ffb040'], fire: 'sand', glow: '240,190,110' },
+  'Mountain Drake': { wing: ['#1e1a1c', '#3e3438', '#6a5a5e', '#b0a0a0'], body: ['#5a5050', '#342e30', '#161214'], acc: '#c8b8b0', horn: '#8a7c74', eye: ['#eaffd0', '#60e060'], fire: 'stone', glow: '150,230,130', big: true },
+  'Mindsplitter': { wing: ['#120c28', '#2a1a52', '#8a3aa8', '#ff7ae0'], body: ['#2a2050', '#161030', '#08061a'], acc: '#ff5ad8', hi: '#ffa0ee', eye: ['#ffe0ff', '#ff40d0'], fire: 'arcane', glow: '255,80,220' },
+  'Harnessed Dragon': { wing: ['#5a5a66', '#9a9aa6', '#d0d0da', '#f6f6fa'], body: ['#d6d4d8', '#9e9ca4', '#5a5862'], line: '#3a3842', acc: '#e8c060', eye: ['#fff8d8', '#ffd060'], fire: 'gold', glow: '255,210,110' },
+  'Fae Dragon': { wing: ['#1a4a3a', '#3a9a7a', '#9adcc0', '#ffc8e0'], body: ['#4ab070', '#24764a', '#0e3e26'], acc: '#ffd0ea', eye: ['#ffffff', '#9affc8'], fire: 'fae', glow: '255,180,225' },
+  'The Empyrean': { wing: ['#5a7090', '#90a8c8', '#d0dcec', '#fff4d8'], body: ['#c8d4e4', '#8a9cb8', '#4a5a78'], line: '#2a3448', acc: '#f0c870', mane: '#fff4dc', eye: ['#ffffff', '#ffd070'], fire: 'cloud', glow: '255,230,170', long: true },
+  'Seraphic Wyvern': { wing: ['#2a1e48', '#6a4a9a', '#b090e0', '#f0e0ff'], body: ['#1e4a44', '#0f2a28', '#061412'], acc: '#ffe070', eye: ['#fffbe0', '#ffd040'], fire: 'gold', glow: '255,220,110' },
+  'Eager Drakehound': { wing: ['#140a14', '#3a1a30', '#6a2a44', '#c04a5a'], body: ['#3a2438', '#1e1220', '#0a060c'], acc: '#ff2a40', eye: ['#ffd0d0', '#ff2030'], fire: 'blood', glow: '255,40,60', small: true },
+  'Perched Grimwyrm': { wing: ['#06100e', '#10302a', '#1e7a64', '#7affd0'], body: ['#1a2a28', '#0c1614', '#040808'], acc: '#50ffc0', eye: ['#e0fff4', '#40ffb0'], fire: 'spirit', glow: '80,255,190' },
+  'Direwing': { wing: ['#140a08', '#3a1a10', '#8a3418', '#e08040'], body: ['#2a1e1c', '#160e0c', '#080404'], acc: '#ff6a2a', eye: ['#fff0c0', '#ff8020'], fire: 'fire', glow: '255,110,40' },
+  'Inviolus Vox': { wing: ['#1a0610', '#5a0e28', '#d0303a', '#ffb050'], body: ['#2a1a1a', '#140c0c', '#060404'], acc: '#ffc040', eye: ['#fff6c0', '#ffc030'], fire: 'fire', glow: '255,150,60', long: true, big: true },
+  'Gentle Gemdragon': { wing: ['#4a3a7a', '#8a7ac0', '#d0c8f0', '#ffe0f0'], body: ['#e8e4f4', '#b0a8d4', '#6a5e9e'], line: '#2e2850', acc: '#7a6aff', eye: ['#ffffff', '#a090ff'], fire: 'gem', glow: '180,160,255' },
+  'Eclipse Dragon': { wing: ['#1a1028', '#3e2458', '#8a4a7a', '#ffd060'], body: ['#2a1e34', '#150e1c', '#08050c'], acc: '#ffcc40', eye: ['#fffbe0', '#ffcc30'], fire: 'gold', glow: '255,205,70', big: true },
+  'Cloud Drake': { wing: ['#1a4a5a', '#2a8aa0', '#7ad0d8', '#e8f8f0'], body: ['#3a8ab0', '#226080', '#103448'], acc: '#f4ead0', mane: '#f4ead0', eye: ['#ffffff', '#ffd070'], fire: 'cloud', glow: '220,240,255' },
+  'Corrupted Dragon': { wing: ['#061214', '#0e2c30', '#1e8a8a', '#90ffe8'], body: ['#1e2a2e', '#0e1618', '#040808'], acc: '#40ffe0', eye: ['#e0fffa', '#30ffe0'], fire: 'spirit', glow: '60,255,220', big: true },
+  'Ocean Drake': { wing: ['#0e3a5a', '#1a70a0', '#5ac0e0', '#e0f8ff'], body: ['#3a90c0', '#1e5a88', '#0c2c48'], acc: '#ffd070', horn: '#f0c060', eye: ['#ffffff', '#70e0ff'], fire: 'sea', glow: '120,210,255' }
+};
+// any other Dragon gets its domain's colors
+const DRG_DOM = { Fury: 'Blazing Scorcher', Calm: 'Whiteflame Protector', Mind: 'Cloud Drake', Body: 'Fae Dragon', Chaos: 'Mindsplitter', Order: 'Harnessed Dragon' };
+function drgPal(c) {
+  const P = DRG[c && c.name] || DRG[DRG_DOM[c && c.dom && c.dom[0]]] || DRG['Blazing Scorcher'];
+  return Object.assign({ line: '#0a0608', hi: P.acc, horn: '#c8a06a', fire: 'fire', glow: '255,120,30' }, P, { hornTip: P.hornTip || P.horn || '#c8a06a' });
 }
+function dragonSvg(id, P) {
+  P = P || drgPal({ name: 'Elder Dragon' });
+  const [w0, w1, w2, w3] = P.wing, [b0, b1, b2] = P.body, L = P.line, A = P.acc, H = P.hi;
+  const wing = `<g class="wing"><path d="M226,146 L242,92 L214,44 L148,8 Q168,38 126,48 Q150,72 136,98 Q160,122 176,146 Z" fill="url(#wm${id})" stroke="${L}" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M214,44 L148,8 M214,44 L126,48 M214,44 L136,98 M226,146 L242,92 L214,44" fill="none" stroke="${L}" stroke-opacity=".8" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M214,44 L148,8 M214,44 L126,48 M214,44 L136,98 M242,92 L214,44" fill="none" stroke="${H}" stroke-width="1.2" stroke-opacity=".75" stroke-linecap="round"/>
+    <path d="M200,70 Q178,60 160,40 M196,92 Q172,92 150,80 M206,118 Q180,122 160,118" fill="none" stroke="${A}" stroke-width="1" stroke-opacity=".6"/>
+    <circle cx="214" cy="44" r="3.6" fill="${H}"/></g>`;
+  // a fringe of spikes round the neck (the Elder's white mane, Kadregrin's burning one)
+  const mane = P.mane ? `<path d="${Array.from({ length: 9 }, (x, k) => { const xx = 268 + k * 6.5, j = k % 2 ? 6 : 0; return `M${xx - 4},150 L${xx + 2},${133 - j} L${xx + 5},150 Z M${xx - 4},170 L${xx + 2},${187 + j} L${xx + 5},170 Z`; }).join(' ')}" fill="${P.mane}" stroke="${L}" stroke-width=".8" stroke-opacity=".6"/>
+    <path d="M262,150 C280,140 302,142 316,150 L316,170 C302,178 280,180 262,170 Z" fill="${P.mane}" fill-opacity=".9"/>` : '';
+  // glowing chevrons down the chest (the Elder's)
+  const chev = P.chev ? [176, 196, 216, 236].map(x => `<path d="M${x},152 L${x + 12},160 L${x},168" fill="none" stroke="${A}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" filter="url(#gl${id})"/>`).join('') : '';
+  const tail = P.long ? 'translate(158,160) scale(1.75,1.15) translate(-158,-160)' : '';
+  return `<svg viewBox="0 0 400 320" aria-hidden="true"><defs>
+    <linearGradient id="wm${id}" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${w0}"/><stop offset=".45" stop-color="${w1}"/><stop offset=".8" stop-color="${w2}" stop-opacity=".92"/><stop offset="1" stop-color="${w3}" stop-opacity=".85"/></linearGradient>
+    <linearGradient id="bd${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${b0}"/><stop offset=".5" stop-color="${b1}"/><stop offset="1" stop-color="${b2}"/></linearGradient>
+    <linearGradient id="hn${id}" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="${P.horn}"/><stop offset="1" stop-color="${P.hornTip}"/></linearGradient>
+    <radialGradient id="ey${id}"><stop offset="0" stop-color="${P.eye[0]}"/><stop offset=".5" stop-color="${P.eye[1]}"/><stop offset="1" stop-color="${P.eye[1]}" stop-opacity="0"/></radialGradient>
+    <filter id="gl${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    <g class="tail"><g transform="${tail}"><path d="M158,151 C122,146 96,168 62,163 C44,160 30,154 16,160 C30,166 44,167 62,170 C96,176 122,176 158,169 Z" fill="url(#bd${id})" stroke="${L}" stroke-width="1.5"/>
+      <path d="M20,160 L-2,147 L8,160 L-2,173 Z" fill="${A}" stroke="${L}" stroke-width="1.2"/>
+      <path d="M150,160 C120,157 96,165 64,165" fill="none" stroke="${A}" stroke-width="1.4" stroke-opacity=".8"/></g></g>
+    ${wing}<g transform="translate(0,320) scale(1,-1)">${wing}</g>
+    <path d="M152,160 C166,136 214,130 252,141 C268,146 278,153 284,160 C278,167 268,174 252,179 C214,190 166,184 152,160 Z" fill="url(#bd${id})" stroke="${L}" stroke-width="1.6"/>
+    <path d="M244,148 C274,145 300,149 320,153 L320,167 C300,171 274,175 244,172 Z" fill="url(#bd${id})" stroke="${L}" stroke-width="1.4"/>
+    ${mane}
+    <path d="M334,151 C326,134 308,122 286,121 C300,130 314,141 324,153 Z M334,169 C326,186 308,198 286,199 C300,190 314,179 324,167 Z" fill="url(#hn${id})" stroke="${L}" stroke-width="1.2"/>
+    <path d="M312,150 C326,145 344,147 356,153 L376,158 C379,160 379,160 376,162 L356,167 C344,173 326,175 312,170 Z" fill="url(#bd${id})" stroke="${L}" stroke-width="1.5"/>
+    <path d="M200,156 C230,152 268,154 300,158 M200,164 C230,168 268,166 300,162" fill="none" stroke="${A}" stroke-width="1.1" stroke-opacity=".55"/>
+    ${[70, 92, 114, 136, 160, 182, 204, 226, 248, 270, 292].map(x => `<path d="M${x},155.5 L${x + 7},160 L${x},164.5 Z" fill="${A}"/>`).join('')}
+    ${chev}
+    <ellipse cx="248" cy="138" rx="8" ry="4" fill="${b2}"/><ellipse cx="248" cy="182" rx="8" ry="4" fill="${b2}"/><ellipse cx="176" cy="142" rx="7" ry="3.5" fill="${b2}"/><ellipse cx="176" cy="178" rx="7" ry="3.5" fill="${b2}"/>
+    <circle cx="350" cy="154" r="5" fill="url(#ey${id})"/><circle cx="350" cy="166" r="5" fill="url(#ey${id})"/>
+    <path d="M372,159 L386,160 L372,161 Z" fill="${H}" class="breath"/></svg>`;
+}
+// where a dragon lands: its card, or failing that the place it went (battlefield or base), or the middle of the board
+function drgTarget(uid) {
+  const c = document.querySelector(`#app .cd[data-u="${uid}"]`), r = c && c.getBoundingClientRect(); if (r && r.width) return center(r);
+  const o = S.G && S.G.O[uid], z = o && (o.zone === 'bf' ? document.querySelector(`#app .bf[data-bfi="${o.bf}"]`) : document.querySelector(`#app [data-lane="base${o.ctl}"]`));
+  const zr = z && z.getBoundingClientRect(); if (zr && zr.width) return center(zr);
+  const a = document.querySelector('#app .arena'), ar = a && a.getBoundingClientRect(); return ar && ar.width ? center(ar) : { x: innerWidth / 2, y: innerHeight / 2 };
+}
+const PHONE = () => Math.min(innerWidth, innerHeight) < 600;
 // ?debug&fxslow=N plays the Elder Dragon flight and the particle effects N times slower (for checking them frame by frame)
 const FX_SLOW = (/[?&]debug\b/.test(location.search) && +((/[?&]fxslow=(\d+)/.exec(location.search) || [])[1])) || 1;
 function elderIntro(e, before) {
   try { sfxElder(); } catch (er) { /* sound is optional */ }
-  if (!before || RM()) return 0;
-  const cardEl = document.querySelector(`#app .cd[data-u="${e.uid}"]`); if (!cardEl) return 0;
+  if (RM()) return 0;
+  const o = S.G && S.G.O[e.uid], P = drgPal(o ? card(o.c) : { name: 'Elder Dragon' }), phone = PHONE();
   const T_IN = 0.85, T_LOOP = 1.75, T_CLIMB = 0.5, T_DIVE = 0.4, T_ALL = T_IN + T_LOOP + T_CLIMB + T_DIVE, landMs = T_ALL * 1000 * FX_SLOW;
   S.elderHide = { uid: String(e.uid), until: Date.now() + landMs, gid: S.G.gid }; hideLanding();
   S.fxHold = Math.max(S.fxHold || 0, Date.now() + landMs + 900);
@@ -1848,26 +2132,27 @@ function elderIntro(e, before) {
   const th0 = mine ? Math.PI / 2 : -Math.PI / 2, th1 = th0 + Math.PI * 2 * 0.92;
   const ell = th => ({ x: C.x + Math.cos(th) * Rx, y: C.y + Math.sin(th) * Ry }), tan = th => { const x = -Math.sin(th) * Rx, y = Math.cos(th) * Ry, l = Math.hypot(x, y); return { x: x / l, y: y / l }; };
   const E = ell(th0), tE = tan(th0), St = { x: E.x - tE.x * innerWidth * 0.55, y: mine ? innerHeight + 170 : -170 }, Q = { x: E.x - tE.x * Rx * 0.9, y: E.y - tE.y * Rx * 0.9 + (mine ? 60 : -60) };
-  const L = ell(th1), tL = tan(th1), P = { x: L.x + (C.x - L.x) * 0.42, y: L.y + (C.y - L.y) * 0.42 }, Q2 = { x: L.x + tL.x * Rx * 0.55, y: L.y + tL.y * Rx * 0.55 };
-  let T = center(cardEl.getBoundingClientRect());
+  const L = ell(th1), tL = tan(th1), Pk = { x: L.x + (C.x - L.x) * 0.42, y: L.y + (C.y - L.y) * 0.42 }, Q2 = { x: L.x + tL.x * Rx * 0.55, y: L.y + tL.y * Rx * 0.55 };
+  let T = drgTarget(e.uid);
   const bez = (a, q, b, u) => ({ x: (1 - u) * (1 - u) * a.x + 2 * (1 - u) * u * q.x + u * u * b.x, y: (1 - u) * (1 - u) * a.y + 2 * (1 - u) * u * q.y + u * u * b.y });
   function at(t) {
     if (t < T_IN) { const u = t / T_IN; return Object.assign(bez(St, Q, E, 1 - Math.pow(1 - u, 1.5)), { h: 1.2 - 0.2 * u }); }
     t -= T_IN; if (t < T_LOOP) { const u = t / T_LOOP; return Object.assign(ell(th0 + (th1 - th0) * u), { h: 1 + Math.sin(u * Math.PI * 4) * 0.04 }); }
-    t -= T_LOOP; if (t < T_CLIMB) { const u = t / T_CLIMB, k = 1 - (1 - u) * (1 - u); return Object.assign(bez(L, Q2, P, k), { h: 1 + 0.5 * k }); }
-    t -= T_CLIMB; const u = Math.min(1, t / T_DIVE), k = u * u; return { x: P.x + (T.x - P.x) * k, y: P.y + (T.y - P.y) * k, h: 1.5 * (1 - k) };
+    t -= T_LOOP; if (t < T_CLIMB) { const u = t / T_CLIMB, k = 1 - (1 - u) * (1 - u); return Object.assign(bez(L, Q2, Pk, k), { h: 1 + 0.5 * k }); }
+    t -= T_CLIMB; const u = Math.min(1, t / T_DIVE), k = u * u; return { x: Pk.x + (T.x - Pk.x) * k, y: Pk.y + (T.y - Pk.y) * k, h: 1.5 * (1 - k) };
   }
-  const box = document.createElement('div'); box.className = 'drgfx';
+  const box = document.createElement('div'); box.className = 'drgfx'; box.style.setProperty('--dg', P.glow);
   const W = Math.round(Math.max(240, Math.min(500, Math.min(innerWidth, innerHeight) * 0.46)));
   const sh = document.createElement('div'), dr = document.createElement('div'), nid = ++SVGN;
-  sh.className = 'drg drgsh'; dr.className = 'drg'; sh.innerHTML = dragonSvg('s' + nid); dr.innerHTML = dragonSvg('d' + nid);
+  sh.className = 'drg drgsh'; dr.className = 'drg'; sh.innerHTML = dragonSvg('s' + nid, P); dr.innerHTML = dragonSvg('d' + nid, P);
   for (const el of [sh, dr]) Object.assign(el.style, { width: W + 'px', height: W * 0.8 + 'px', marginLeft: -W / 2 + 'px', marginTop: -W * 0.4 + 'px' });
   box.append(sh, dr); document.body.appendChild(box);
-  const t0 = performance.now(); let ang = Math.atan2(E.y - St.y, E.x - St.x), prev = at(0), diving = false;
+  // the clock only moves a frame's worth at a time, so a busy moment (a re-render, models loading) slows the flight instead of skipping it
+  let t = 0, last = performance.now(), ang = Math.atan2(E.y - St.y, E.x - St.x), diving = false;
   function frame(now) {
-    const t = (now - t0) / 1000 / FX_SLOW;
-    if (t >= T_ALL) { box.remove(); elderImpact(e, T); return; }
-    const c = document.querySelector(`#app .cd[data-u="${e.uid}"]`); if (c) T = center(c.getBoundingClientRect());
+    t += Math.min(0.05, (now - last) / 1000) / FX_SLOW; last = now;
+    if (t >= T_ALL || !box.isConnected) { box.remove(); if (S.G && S.view === 'game') elderImpact(e, T, P); return; }
+    T = drgTarget(e.uid);
     const p = at(t), q = at(Math.min(T_ALL - 0.001, t + 0.03)), want = Math.atan2(q.y - p.y, q.x - p.x);
     let d = want - ang; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; ang += d * Math.min(1, 0.25 + (t > T_IN + T_LOOP ? 0.3 : 0));
     const s = 0.42 + 0.58 * p.h, bank = Math.max(-0.35, Math.min(0.35, d * 3));
@@ -1875,39 +2160,104 @@ function elderIntro(e, before) {
     sh.style.transform = `translate(${p.x + p.h * 70}px,${p.y + p.h * 105}px) rotate(${ang}rad) scale(${(s * 0.92).toFixed(3)})`;
     sh.style.opacity = Math.max(0.12, 0.5 - p.h * 0.2).toFixed(2);
     if (!diving && t > T_IN + T_LOOP + T_CLIMB) { diving = true; dr.classList.add('dive'); sh.classList.add('dive'); }
-    // fire streams back from the jaws, sparks shed from the wings
+    // its breath streams back from the jaws (the card's cold blue fire), sparks shed from the wings
     const mx = p.x + Math.cos(ang) * W * s * 0.44, my = p.y + Math.sin(ang) * W * s * 0.44, bx = -Math.cos(ang), by = -Math.sin(ang);
-    FX.embers({ x: mx, y: my }, diving ? 6 : 2, { ang: Math.atan2(by, bx), spread: 0.5, sp0: 60, sp1: diving ? 420 : 220, g: -40, l0: 0.25, l1: 0.6, r0: 1.4, r1: 3.2 });
-    if (Math.random() < 0.5) FX.embers({ x: p.x - Math.cos(ang) * W * s * 0.4, y: p.y - Math.sin(ang) * W * s * 0.4 }, 1, { pal: 'gold', sp0: 10, sp1: 60, g: -60, l0: 0.3, l1: 0.7 });
-    prev = p; requestAnimationFrame(frame);
+    FX.embers({ x: mx, y: my }, diving ? (phone ? 3 : 6) : (phone ? 1 : 2), { pal: P.fire, ang: Math.atan2(by, bx), spread: 0.5, sp0: 60, sp1: diving ? 420 : 220, g: -40, l0: 0.25, l1: 0.6, r0: 1.4, r1: 3.2 });
+    if (Math.random() < (phone ? 0.25 : 0.5)) FX.embers({ x: p.x - Math.cos(ang) * W * s * 0.4, y: p.y - Math.sin(ang) * W * s * 0.4 }, 1, { pal: P.fire, sp0: 10, sp1: 60, g: -60, l0: 0.3, l1: 0.7 });
+    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
   return landMs;
 }
+// every other Dragon: a quicker swoop in from its owner's side, a bank over the board and a drop onto its card,
+// in its card's colors with a trail of its own element (fire, frost, sand, spirit light, petals...)
+function dragonIntro(e) {
+  if (RM()) return 0;
+  const o = S.G && S.G.O[e.uid]; if (!o) return 0;
+  const P = drgPal(card(o.c)), phone = PHONE();
+  try { sfxDragon(P); } catch (er) { /* sound is optional */ }
+  const T_IN = 0.75, T_ARC = 0.55, T_DROP = 0.32, T_ALL = T_IN + T_ARC + T_DROP, landMs = T_ALL * 1000 * FX_SLOW;
+  S.elderHide = { uid: String(e.uid), until: Date.now() + landMs, gid: S.G.gid }; hideLanding();
+  S.fxHold = Math.max(S.fxHold || 0, Date.now() + landMs + 400);
+  const arena = document.querySelector('#app .arena'), A = arena ? arena.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+  const C = center(A), mine = e.by === S.me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net), dir = mine ? 1 : -1;
+  const side = (e.id % 2) ? 1 : -1; // alternate which side it comes in from
+  let T = drgTarget(e.uid);
+  const St = { x: C.x - side * innerWidth * 0.62, y: C.y + dir * innerHeight * 0.55 }, Q = { x: C.x - side * A.width * 0.1, y: C.y + dir * A.height * 0.35 };
+  const M = { x: C.x + side * A.width * 0.28, y: C.y - dir * A.height * 0.18 }, Q2 = { x: C.x + side * A.width * 0.5, y: C.y + dir * A.height * 0.05 };
+  const bez = (a, q, b, u) => ({ x: (1 - u) * (1 - u) * a.x + 2 * (1 - u) * u * q.x + u * u * b.x, y: (1 - u) * (1 - u) * a.y + 2 * (1 - u) * u * q.y + u * u * b.y });
+  let R = { x: 0, y: 0 };
+  function at(t) {
+    if (t < T_IN) { const u = t / T_IN, k = 1 - Math.pow(1 - u, 1.6); return Object.assign(bez(St, Q, M, k), { h: 1.1 }); }
+    t -= T_IN; if (t < T_ARC) { const u = t / T_ARC, k = u * (2 - u); R = { x: T.x + (Q2.x - T.x) * 0.45, y: T.y - dir * Math.min(140, A.height * 0.25) }; return Object.assign(bez(M, Q2, R, k), { h: 1.1 + 0.25 * k }); }
+    t -= T_ARC; const u = Math.min(1, t / T_DROP), k = u * u; return { x: R.x + (T.x - R.x) * k, y: R.y + (T.y - R.y) * k, h: 1.35 * (1 - k) };
+  }
+  const size = P.big ? 0.36 : P.small ? 0.24 : 0.3;
+  const W = Math.round(Math.max(170, Math.min(phone ? 260 : 380, Math.min(innerWidth, innerHeight) * size)));
+  const box = document.createElement('div'); box.className = 'drgfx'; box.style.setProperty('--dg', P.glow);
+  const sh = document.createElement('div'), dr = document.createElement('div'), nid = ++SVGN;
+  sh.className = 'drg drgsh'; dr.className = 'drg'; sh.innerHTML = dragonSvg('s' + nid, P); dr.innerHTML = dragonSvg('d' + nid, P);
+  for (const el of [sh, dr]) Object.assign(el.style, { width: W + 'px', height: W * 0.8 + 'px', marginLeft: -W / 2 + 'px', marginTop: -W * 0.4 + 'px' });
+  box.append(sh, dr); document.body.appendChild(box);
+  let t = 0, last = performance.now(), ang = Math.atan2(Q.y - St.y, Q.x - St.x), dropping = false;
+  function frame(now) {
+    t += Math.min(0.05, (now - last) / 1000) / FX_SLOW; last = now;
+    if (t >= T_ALL || !box.isConnected) { box.remove(); if (S.G && S.view === 'game') dragonLand(e, T, P); return; }
+    T = drgTarget(e.uid);
+    const p = at(t), q = at(Math.min(T_ALL - 0.001, t + 0.03)), want = Math.atan2(q.y - p.y, q.x - p.x);
+    let d = want - ang; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; ang += d * 0.35;
+    const s = 0.45 + 0.55 * p.h;
+    dr.style.transform = `translate(${p.x}px,${p.y}px) rotate(${ang}rad) scale(${s.toFixed(3)})`;
+    sh.style.transform = `translate(${p.x + p.h * 50}px,${p.y + p.h * 80}px) rotate(${ang}rad) scale(${(s * 0.92).toFixed(3)})`;
+    sh.style.opacity = Math.max(0.12, 0.45 - p.h * 0.2).toFixed(2);
+    if (!dropping && t > T_IN + T_ARC) { dropping = true; dr.classList.add('dive'); sh.classList.add('dive'); }
+    if (Math.random() < (phone ? 0.5 : 1)) FX.embers({ x: p.x - Math.cos(ang) * W * s * 0.3, y: p.y - Math.sin(ang) * W * s * 0.3 }, phone ? 1 : 2, { pal: P.fire, ang: ang + Math.PI, spread: 0.7, sp0: 20, sp1: 140, g: -30, l0: 0.3, l1: 0.8, r0: 1.2, r1: 2.8 });
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  return landMs;
+}
+function dragonLand(e, T, P) {
+  const phone = PHONE(), layer = document.createElement('div'); layer.className = 'fxl'; document.body.appendChild(layer); setTimeout(() => layer.remove(), 1400);
+  layer.style.setProperty('--dg', P.glow);
+  const r = document.createElement('div'); r.className = 'drgring'; Object.assign(r.style, { left: T.x + 'px', top: T.y + 'px' }); layer.appendChild(r);
+  r.animate([{ scale: '0.2', opacity: 1 }, { scale: '3.2', opacity: 0 }], { duration: 700, easing: 'cubic-bezier(.15,.75,.3,1)', fill: 'both' });
+  FX.embers(T, phone ? 22 : 48, { pal: P.fire, sp0: 60, sp1: 360, g: -100, l0: 0.5, l1: 1.2, r0: 1.3, r1: 3 });
+  FX.dust(T, phone ? 4 : 8, { col: '120,110,100', rx: 26, ry: 16, sp0: 40, sp1: 160 });
+  shake(document.querySelector('#app .table'), 280, P.big ? 6 : 3, 0);
+  S.elderHide = null; showLanded();
+  const c = document.querySelector(`#app .cd[data-u="${e.uid}"]`);
+  if (c) c.animate([{ opacity: 1, scale: '1.3', filter: `brightness(2) drop-shadow(0 0 18px rgb(${P.glow}))` }, { scale: '.96', offset: 0.45 }, { scale: '1', filter: 'none' }], { duration: 700, easing: EASE });
+  S.elderHide = null;
+}
 // keep the Elder Dragon card hidden until the dragon has landed on it, across re-renders
 function hideLanding() {
-  const H = S.elderHide; if (!H || !S.G || H.gid !== S.G.gid) return;
-  const left = H.until - Date.now(); if (left <= 0) { S.elderHide = null; return; }
-  const el = document.querySelector(`#app .cd[data-u="${H.uid}"]`); if (el && el.animate) el.animate([{ opacity: 0 }, { opacity: 0 }], { duration: left, fill: 'none' });
+  const H = S.elderHide; if (!H || !S.G || H.gid !== S.G.gid) { for (const el of document.querySelectorAll('#app .cd.landing')) el.classList.remove('landing'); return; }
+  const left = H.until - Date.now() + 2500; if (left <= 0) { S.elderHide = null; showLanded(); return; } // a little slack: a slow frame stretches the flight
+  const el = document.querySelector(`#app .cd[data-u="${H.uid}"]`); if (el && !el.classList.contains('back')) el.classList.add('landing');
+  clearTimeout(S.landT); S.landT = setTimeout(() => { if (S.elderHide === H) S.elderHide = null; showLanded(); }, left + 400 * FX_SLOW); // in case the flight never finishes (tab in the background)
 }
-function elderImpact(e, T) {
-  const layer = document.createElement('div'); layer.className = 'fxl'; document.body.appendChild(layer); setTimeout(() => layer.remove(), 2400);
+function showLanded() { for (const el of document.querySelectorAll('#app .cd.landing')) el.classList.remove('landing'); }
+function elderImpact(e, T, P) {
+  P = P || drgPal({ name: 'Elder Dragon' });
+  const layer = document.createElement('div'); layer.className = 'fxl'; layer.style.setProperty('--dg', P.glow); document.body.appendChild(layer); setTimeout(() => layer.remove(), 2400);
   const flash = document.createElement('div'); flash.className = 'fireflash'; Object.assign(flash.style, { '--x': T.x + 'px', '--y': T.y + 'px' }); layer.appendChild(flash);
   flash.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 0 }], { duration: 900, fill: 'forwards' });
   for (let k = 0; k < 3; k++) { const r = document.createElement('div'); r.className = 'firering'; Object.assign(r.style, { left: T.x + 'px', top: T.y + 'px' }); layer.appendChild(r); r.animate([{ scale: '0.2', opacity: 1 }, { scale: `${3.5 + k * 2.4}`, opacity: 0 }], { duration: 800 + k * 240, delay: k * 110, easing: 'cubic-bezier(.15,.75,.3,1)', fill: 'both' }); }
   const sz = 320, sc = document.createElement('div'); sc.className = 'scorch'; Object.assign(sc.style, { left: T.x - sz / 2 + 'px', top: T.y - sz / 2 + 'px', width: sz + 'px', height: sz + 'px' });
   const R = rng(e.id * 97 + 5);
   sc.innerHTML = `<svg width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}"><defs><radialGradient id="sc${e.id}"><stop offset="0" stop-color="#140800" stop-opacity=".85"/><stop offset=".55" stop-color="#3a1404" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient><filter id="sg${e.id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-    <circle cx="${sz / 2}" cy="${sz / 2}" r="${sz * 0.32}" fill="url(#sc${e.id})"/><path class="crk" d="${cracks(R, sz / 2, sz / 2, 14, sz * 0.48, 10, 0.8)}" pathLength="1" fill="none" stroke="#ffae4a" stroke-width="2.6" stroke-linejoin="round" filter="url(#sg${e.id})"/></svg>`;
+    <circle cx="${sz / 2}" cy="${sz / 2}" r="${sz * 0.32}" fill="url(#sc${e.id})"/><path class="crk" d="${cracks(R, sz / 2, sz / 2, 14, sz * 0.48, 10, 0.8)}" pathLength="1" fill="none" stroke="${P.hi}" stroke-width="2.6" stroke-linejoin="round" filter="url(#sg${e.id})"/></svg>`;
   layer.appendChild(sc); sc.animate([{ opacity: 1 }, { opacity: 1, offset: 0.55 }, { opacity: 0 }], { duration: 2200, fill: 'forwards' });
-  FX.rocks(T, 46, { hue: 'molten', sp0: 80, sp1: 520, vz0: 450, vz1: 1150, r0: 2.5, r1: 10, stagger: 0.05 });
-  FX.embers(T, 110, { sp0: 80, sp1: 520, g: -120, l0: 0.6, l1: 1.6, r0: 1.4, r1: 3.4 });
-  FX.sparks(T, 46, { sp0: 420, sp1: 1100, g: 800 });
+  FX.rocks(T, PHONE() ? 26 : 46, { hue: P.rock || 'molten', sp0: 80, sp1: 520, vz0: 450, vz1: 1150, r0: 2.5, r1: 10, stagger: 0.05 });
+  FX.embers(T, PHONE() ? 60 : 110, { pal: P.fire, sp0: 80, sp1: 520, g: -120, l0: 0.6, l1: 1.6, r0: 1.4, r1: 3.4 });
+  FX.sparks(T, PHONE() ? 24 : 46, { pal: P.fire, sp0: 420, sp1: 1100, g: 800 });
   FX.smoke(T, 16, { rx: 40, ry: 26, sp0: 30, sp1: 140, delay: 120, stagger: 0.3 });
   FX.dust(T, 10, { col: '90,60,40', rx: 30, ry: 20, sp0: 60, sp1: 220 });
   shake(document.querySelector('#app .table'), 600, 12, 0);
+  S.elderHide = null; showLanded();
   const c = document.querySelector(`#app .cd[data-u="${e.uid}"]`);
-  if (c) c.animate([{ opacity: 1, scale: '1.5', filter: 'brightness(3) drop-shadow(0 0 24px #ff8a2a)' }, { scale: '.94', filter: 'brightness(1.4) drop-shadow(0 0 14px #ff8a2a)', offset: 0.4 }, { scale: '1', filter: 'none' }], { duration: 900, easing: EASE });
+  if (c) c.animate([{ opacity: 1, scale: '1.5', filter: `brightness(3) drop-shadow(0 0 24px rgb(${P.glow}))` }, { scale: '.94', filter: `brightness(1.4) drop-shadow(0 0 14px rgb(${P.glow}))`, offset: 0.4 }, { scale: '1', filter: 'none' }], { duration: 900, easing: EASE });
   S.elderHide = null;
 }
 // a card the Elder Dragon kills: his sigil brands it, then it burns away from several points at once
@@ -1924,13 +2274,13 @@ function runBurn(g, r) {
   const w = r.width, h = r.height, diag = Math.hypot(w, h), mid = center(r);
   const sig = document.createElement('div'); sig.className = 'sigil'; const ss = w * 1.1;
   Object.assign(sig.style, { left: mid.x - ss / 2 + 'px', top: mid.y - ss / 2 + 'px', width: ss + 'px', height: ss + 'px' });
-  sig.innerHTML = `<svg viewBox="-50 -50 100 100"><circle r="44" fill="none" stroke="#ffb347" stroke-width="2.4"/><circle r="37" fill="none" stroke="#ff7a1e" stroke-width="1.4" stroke-dasharray="5 4"/>
-    ${Array.from({ length: 8 }, (x, k) => `<path transform="rotate(${k * 45})" d="M0,-44 L3,-38 L0,-35 L-3,-38 Z" fill="#ffd27a"/>`).join('')}
-    <path d="M-24,0 Q0,-20 24,0 Q0,20 -24,0 Z" fill="rgba(255,120,30,.25)" stroke="#ffcf7a" stroke-width="2"/><path d="M0,-12 Q5,0 0,12 Q-5,0 0,-12 Z" fill="#ff5a00" stroke="#fff0c0" stroke-width="1"/></svg>`;
+  sig.innerHTML = `<svg viewBox="-50 -50 100 100"><circle r="44" fill="none" stroke="#7ff4ff" stroke-width="2.4"/><circle r="37" fill="none" stroke="#36d8ff" stroke-width="1.4" stroke-dasharray="5 4"/>
+    ${Array.from({ length: 8 }, (x, k) => `<path transform="rotate(${k * 45})" d="M0,-44 L3,-38 L0,-35 L-3,-38 Z" fill="#c8faff"/>`).join('')}
+    <path d="M-24,0 Q0,-20 24,0 Q0,20 -24,0 Z" fill="rgba(60,220,255,.25)" stroke="#bff8ff" stroke-width="2"/><path d="M0,-12 Q5,0 0,12 Q-5,0 0,-12 Z" fill="#18b8ff" stroke="#f0ffff" stroke-width="1"/></svg>`;
   document.body.appendChild(sig);
   sig.animate([{ opacity: 0, scale: '2.2', rotate: '-40deg' }, { opacity: 1, scale: '1', rotate: '0deg', offset: 0.28 }, { opacity: 1, scale: '1.04', offset: 0.5 }, { opacity: 0, scale: '1.25', rotate: '25deg' }], { duration: 900, easing: 'cubic-bezier(.2,.9,.3,1)', fill: 'forwards' }).onfinish = () => sig.remove();
-  g.animate([{ translate: '0 0', filter: 'none' }, { translate: '-3px 1px', filter: 'brightness(1.8) sepia(.6)', offset: 0.1 }, { translate: '3px -1px', offset: 0.2 }, { translate: '-2px 0', offset: 0.3 }, { translate: '0 0', filter: 'sepia(.9) saturate(2.2) brightness(.75) contrast(1.2)' }], { duration: 650, fill: 'forwards' });
-  FX.embers(mid, 24, { box: { w, h }, sp0: 20, sp1: 120, g: -120, l0: 0.4, l1: 1 });
+  g.animate([{ translate: '0 0', filter: 'none' }, { translate: '-3px 1px', filter: 'brightness(1.8) saturate(.5)', offset: 0.1 }, { translate: '3px -1px', offset: 0.2 }, { translate: '-2px 0', offset: 0.3 }, { translate: '0 0', filter: 'grayscale(.7) brightness(.7) contrast(1.25)' }], { duration: 650, fill: 'forwards' });
+  FX.embers(mid, 24, { pal: 'frost', box: { w, h }, sp0: 20, sp1: 120, g: -120, l0: 0.4, l1: 1 });
   const holes = [0, 1, 2].map(k => ({ x: w * (0.2 + Math.random() * 0.6), y: h * (k === 0 ? 0.75 : k === 1 ? 0.3 : 0.55) + (Math.random() - 0.5) * h * 0.2, v: diag * (0.8 + Math.random() * 0.5), d: 0.32 + k * 0.12 + Math.random() * 0.08 }));
   const edge = document.createElement('div'); edge.className = 'burnedge'; g.appendChild(edge);
   const t0 = performance.now();
@@ -1939,9 +2289,9 @@ function runBurn(g, r) {
     const rs = holes.map(o => { const k = Math.max(0, t - o.d); const rr = k * o.v * (0.7 + k * 0.6); if (rr < diag * 1.15) done = false; return rr; });
     const masks = holes.map((o, i) => `radial-gradient(circle at ${o.x.toFixed(1)}px ${o.y.toFixed(1)}px, transparent ${rs[i].toFixed(1)}px, #000 ${(rs[i] + 5).toFixed(1)}px)`).join(',');
     g.style.webkitMaskImage = masks; g.style.maskImage = masks;
-    edge.style.background = holes.map((o, i) => rs[i] <= 0 ? 'none' : `radial-gradient(circle at ${o.x.toFixed(1)}px ${o.y.toFixed(1)}px, transparent ${Math.max(0, rs[i] - 3).toFixed(1)}px, rgba(255,246,200,.95) ${rs[i].toFixed(1)}px, rgba(255,130,20,.9) ${(rs[i] + 4).toFixed(1)}px, rgba(110,25,0,.65) ${(rs[i] + 11).toFixed(1)}px, rgba(20,6,0,.35) ${(rs[i] + 22).toFixed(1)}px, transparent ${(rs[i] + 34).toFixed(1)}px)`).join(',');
+    edge.style.background = holes.map((o, i) => rs[i] <= 0 ? 'none' : `radial-gradient(circle at ${o.x.toFixed(1)}px ${o.y.toFixed(1)}px, transparent ${Math.max(0, rs[i] - 3).toFixed(1)}px, rgba(230,255,255,.95) ${rs[i].toFixed(1)}px, rgba(60,220,255,.9) ${(rs[i] + 4).toFixed(1)}px, rgba(10,50,110,.65) ${(rs[i] + 11).toFixed(1)}px, rgba(4,10,24,.35) ${(rs[i] + 22).toFixed(1)}px, transparent ${(rs[i] + 34).toFixed(1)}px)`).join(',');
     holes.forEach((o, i) => { if (rs[i] <= 0) return; for (let k = 0; k < 3; k++) { const a = Math.random() * Math.PI * 2, x = o.x + Math.cos(a) * rs[i], y = o.y + Math.sin(a) * rs[i]; if (x < 0 || y < 0 || x > w || y > h) continue;
-      FX.embers({ x: r.left + x, y: r.top + y }, 1, { sp0: 10, sp1: 70, g: -150, l0: 0.4, l1: 1, r0: 1, r1: 2.4 }); if (Math.random() < 0.3) FX.ash({ x: r.left + x, y: r.top + y }, 1, {}); } });
+      FX.embers({ x: r.left + x, y: r.top + y }, 1, { pal: 'frost', sp0: 10, sp1: 70, g: -150, l0: 0.4, l1: 1, r0: 1, r1: 2.4 }); if (Math.random() < 0.3) FX.ash({ x: r.left + x, y: r.top + y }, 1, {}); } });
     if (done || t > 2.6) { g.remove(); FX.smoke(mid, 6, { box: { w: w * 0.6, h: h * 0.6 }, r0: 10, r1: 22, a0: 0.6 }); FX.ash(mid, 14, { box: { w, h } }); return; }
     requestAnimationFrame(frame);
   })(t0);
@@ -2021,6 +2371,54 @@ function sfxElder() {
   { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(130, land); o.frequency.exponentialRampToValueAtTime(28, land + 1); const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, land); g.gain.exponentialRampToValueAtTime(1, land + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, land + 1.3); o.connect(g); g.connect(out); o.start(land); o.stop(land + 1.4);
     const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 1.2); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(5000, land); f.frequency.exponentialRampToValueAtTime(300, land + 0.9); const ng = ctx.createGain(); ng.gain.setValueAtTime(0.0001, land); ng.gain.exponentialRampToValueAtTime(0.85, land + 0.008); ng.gain.exponentialRampToValueAtTime(0.0001, land + 1); n.connect(f); f.connect(ng); ng.connect(out); n.start(land); n.stop(land + 1.1);
     crackle(ctx, out, land + 0.1, 1.6, 0.35); }
+}
+// a Dragon swooping in (original synth): three wingbeats, a short growl pitched to its size, a thump as it lands
+function sfxDragon(P) {
+  const ctx = audio(); if (!ctx) return;
+  const t0 = ctx.currentTime + 0.03, land = t0 + 1.62, out = sfxOut(ctx, 0.4), pitch = P && P.big ? 0.75 : P && P.small ? 1.4 : 1;
+  for (let k = 0; k < 3; k++) {
+    const t = t0 + 0.12 + k * 0.32, n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 0.4, true); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(260 * pitch, t); f.frequency.exponentialRampToValueAtTime(90, t + 0.3);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.07); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32); n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + 0.4);
+  }
+  { const r0 = t0 + 0.55, g = ctx.createGain(); g.gain.setValueAtTime(0.0001, r0); g.gain.exponentialRampToValueAtTime(0.22, r0 + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, r0 + 0.6);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(800 * pitch, r0); f.frequency.linearRampToValueAtTime(500 * pitch, r0 + 0.5); f.Q.value = 4;
+    for (const d of [0, 11]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = d; o.frequency.setValueAtTime(170 * pitch, r0); o.frequency.exponentialRampToValueAtTime(95 * pitch, r0 + 0.55); o.connect(f); o.start(r0); o.stop(r0 + 0.62); }
+    f.connect(g); g.connect(out); }
+  { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(110 * pitch, land); o.frequency.exponentialRampToValueAtTime(35, land + 0.45); const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, land); g.gain.exponentialRampToValueAtTime(0.9, land + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, land + 0.5); o.connect(g); g.connect(out); o.start(land); o.stop(land + 0.55);
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 0.4); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(2400, land); f.frequency.exponentialRampToValueAtTime(200, land + 0.35); const ng = ctx.createGain(); ng.gain.setValueAtTime(0.35, land); ng.gain.exponentialRampToValueAtTime(0.0001, land + 0.38); n.connect(f); f.connect(ng); ng.connect(out); n.start(land); n.stop(land + 0.4); }
+}
+// scoring: a crystal tower breaking (original synth): a sharp crack, a falling energy zap, glass shards raining down and
+// a low rumble; the winning point adds a rising rush, a deeper second blast and a long ringing tail
+function sfxScore(big) {
+  const ctx = audio(); if (!ctx) return;
+  const now = ctx.currentTime; if (S.scoreSfxAt && now - S.scoreSfxAt < 0.25) return; S.scoreSfxAt = now; // several points at once share one sound
+  const out = sfxOut(ctx, big ? 0.6 : 0.48), t0 = now + 0.03 + (big ? 0.45 : 0);
+  const eg = (g, t, a, peak, dec) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); };
+  if (big) { // the rush before the nexus goes
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 0.6); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2; f.frequency.setValueAtTime(300, now); f.frequency.exponentialRampToValueAtTime(3200, t0); const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.5, t0 - 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05); n.connect(f); f.connect(g); g.connect(out); n.start(now); n.stop(t0 + 0.1);
+  }
+  // crack: a bright snap of noise and a few glassy pings
+  { const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 0.15); const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2500; const g = ctx.createGain(); eg(g, t0, 0.003, 0.9, 0.09); n.connect(f); f.connect(g); g.connect(out); n.start(t0); n.stop(t0 + 0.15);
+    for (const fq of [2093, 3371, 5179, 6950]) { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = fq * (0.98 + Math.random() * 0.04); const g2 = ctx.createGain(); eg(g2, t0, 0.002, 0.16, 0.35 + Math.random() * 0.3); o.connect(g2); g2.connect(out); o.start(t0); o.stop(t0 + 0.8); } }
+  // energy zap falling away
+  { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(big ? 900 : 1200, t0 + 0.02); o.frequency.exponentialRampToValueAtTime(70, t0 + 0.6); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 8; f.frequency.setValueAtTime(3000, t0); f.frequency.exponentialRampToValueAtTime(160, t0 + 0.6);
+    const g = ctx.createGain(); eg(g, t0 + 0.02, 0.01, 0.22, 0.6); o.connect(f); f.connect(g); g.connect(out); o.start(t0); o.stop(t0 + 0.75); }
+  // shards: many tiny bright ticks, thick at first then thinning out
+  const nShards = big ? 46 : 26;
+  for (let k = 0; k < nShards; k++) { const tt = t0 + 0.04 + Math.pow(Math.random(), 1.8) * (big ? 1.1 : 0.7), p = ctx.createBufferSource(); p.buffer = noiseBuf(ctx, 0.04); const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 9; bp.frequency.value = 3000 + Math.random() * 5000;
+    const g = ctx.createGain(); eg(g, tt, 0.002, 0.25 + Math.random() * 0.35, 0.03 + Math.random() * 0.05); p.connect(bp); bp.connect(g); g.connect(out); p.start(tt); p.stop(tt + 0.1);
+    if (k % 4 === 0) { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 2500 + Math.random() * 4000; const g2 = ctx.createGain(); eg(g2, tt, 0.002, 0.05, 0.25); o.connect(g2); g2.connect(out); o.start(tt); o.stop(tt + 0.3); } }
+  // rumble: a low boom and falling rubble
+  const boom = (t, f0, vol, dur) => { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(30, t + dur); const g = ctx.createGain(); eg(g, t, 0.015, vol, dur); o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.1);
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, dur + 0.2, true); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(600, t); f.frequency.exponentialRampToValueAtTime(90, t + dur); const ng = ctx.createGain(); eg(ng, t, 0.02, vol * 0.9, dur); n.connect(f); f.connect(ng); ng.connect(out); n.start(t); n.stop(t + dur + 0.2); };
+  boom(t0 + 0.01, 110, big ? 0.9 : 0.7, big ? 1.1 : 0.8);
+  if (big) {
+    boom(t0 + 0.3, 80, 1, 1.8);
+    const g = ctx.createGain(), s0 = t0 + 0.35; g.gain.setValueAtTime(0.0001, s0); g.gain.exponentialRampToValueAtTime(0.1, s0 + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, s0 + 2.6);
+    for (const fq of [220, 261.6, 329.6, 440, 523.3]) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = fq; o.detune.value = (Math.random() - .5) * 12; o.connect(g); o.start(s0); o.stop(s0 + 2.7); }
+    g.connect(out);
+  }
 }
 // fire crackle: a hiss with random sharp pops
 function crackle(ctx, out, t, dur, vol) {
@@ -2463,7 +2861,7 @@ function lnRun(L, st, tgt) {
         const r = { left: pt.x - L.w * .2, right: pt.x + L.w * .2, top: pt.y - L.w * .2, bottom: pt.y + L.w * .12, width: L.w * .4, height: L.w * .32 };
         pImpact(r, L.oc, big ? 1.8 : 1); pSparks(pt, L.oc, big ? 30 : 12, { speed: big ? 9 : 5, g: .2 });
         if (big) { pAdd({ shape: 'ring', x: pt.x, y: pt.y, r0: 8, r1: L.w * 1.1, size: 5, life: 800, color: L.oc }); pShake(6); }
-        lnSnd(big);
+        try { sfxScore(big && S.G && S.G.win !== null); } catch (er) { lnSnd(big); }
         st.shown = k + 1; st.active = false; L.minion.classList.remove('hit');
         setTimeout(() => lnRun(L, st, tgt), 260);
       }, 220);
@@ -2493,6 +2891,7 @@ function boardEvents() {
   const pts = G.P.map(p => p.pts);
   if (S.evGame !== G) { S.evGame = G; S.evPts = pts; S.evTn = G.tn; S.evLog = G.log.length; return; }
   { const nw = G.log.length >= (S.evLog || 0) ? G.log.slice(S.evLog || 0) : []; const nt = nw.filter(l => l.note && l.pi === me).pop(); if (nt) toast(nt.t, 5200); } // a battlefield effect that didn't apply says why
+  { const up = pts.some((v, pi) => S.evPts && v > S.evPts[pi]); if (up && !document.querySelector('.mlane')) try { sfxScore(G.win !== null); } catch (er) { /* sound is optional */ } } // the minion lane plays it as each structure falls
   if (RM()) { S.evPts = pts; S.evTn = G.tn; S.evLog = G.log.length; return; }
   if (G.tn !== S.evTn && G.phase === 'main' && G.win === null) banner(G.turn === me && !(S.mode === 'watch' && !S.net) ? 'Your turn' : poss(G.names[G.turn]) + ' turn', G.turn === me, seatColor(G, G.turn, me));
   const fresh = G.log.length >= (S.evLog || 0) ? G.log.slice(S.evLog || 0).slice(-12) : [];
@@ -2579,6 +2978,7 @@ function barHtml() {
   }
   else if (P && P.kind === 'predict') { msg = esc(P.label); }
   else if (P && P.kind === 'showoff') { msg = esc(P.label); btns.push(['soNone', "Don't show off"], ['soAuto', 'Choose for me']); }
+  else if (P && P.kind === 'handpick') { msg = esc(P.label); }
   else if (P && P.kind === 'dest') { msg = `${esc(P.label)} <small>Tap a place below or a glowing battlefield</small>`; for (const d of P.dests) btns.push(['destc', esc(destLabel(G, d, P.uid)), '', false, d]); btns.push(['destauto', 'Choose for me']); }
   else if (P && P.kind === 'equip') { msg = esc(P.label); btns.push(['confirm', 'Attach', 'pri']); }
   else if (P && P.kind === 'choice') { msg = esc(P.label); (P.options || []).forEach((o, i) => btns.push(['choice', esc(o), i ? '' : 'pri', false, i])); }
@@ -2660,6 +3060,21 @@ function predictOverlay() {
     <div class="ptiles" style="--cw:clamp(84px,17vw,140px);--ch:calc(var(--cw) * 1.396)">${S.pred.keep.map((u, k) => tile(u, k, true)).join('')}${S.pred.rec.map((u, k) => tile(u, k, false)).join('')}</div>
     <div class="row" style="justify-content:center;margin-top:12px"><button class="btn pri" data-act="predok">Done${S.pred.rec.length ? ` · recycle ${S.pred.rec.length}` : ''}</button><button class="btn" data-act="predauto">Choose for me</button></div></div></div>`;
 }
+/* Sabotage, Mindsplitter and the like: the chosen opponent's hand, shown only to the caster, to pick a card from */
+function handPickOverlay() {
+  const G = S.G, P = G.pend, src = G.O[P.src], sc = src && card(src.c), opp = G.names[P.opp];
+  const verb = { recycle: 'Recycle', discard: 'Discard', discardDraw: `Pay ${P.xp} XP`, banishHold: 'Banish', playStun: 'Choose' }[P.act] || 'Choose';
+  const tile = u => { const o = G.O[u], ok = P.ok.includes(u);
+    return `<div class="ptile ${ok ? '' : 'rec'}">${cardHtml(o, 'big').replace('data-u=', 'data-pu=')}${ok ? `<button class="btn sm pri" data-act="hpPick" data-u="${u}" style="margin-top:6px">${esc(verb)}</button>` : `<small class="muted" style="margin-top:6px">Can't choose</small>`}</div>`; };
+  const whose = opp === 'You' ? 'Your' : esc(opp) + "'s";
+  const what = P.filter === 'nonUnit' ? 'a non-unit card' : P.filter === 'unit' ? 'a unit' : (P.filter || '').startsWith('dom:') ? `a ${esc(P.filter.slice(4))} card` : 'a card';
+  const how = !P.cards.length ? 'Their hand is empty.' : !P.ok.length ? `There's no ${what.replace(/^an? /, '')} here to choose.` : P.act === 'recycle' ? `Choose ${what}. It goes to the bottom of ${esc(opp)}'s deck.` : P.act === 'discard' ? `Choose ${what}. ${esc(opp)} discards it.` : P.act === 'discardDraw' ? `You may pay ${P.xp} XP (you have ${G.P[P.pi].xp}) to choose a card. ${esc(opp)} discards it and draws ${P.n || 1}.` : P.act === 'banishHold' ? `Choose ${what} to banish. It goes back to ${esc(opp)}'s hand when they hold a battlefield.` : P.act === 'playStun' ? `You may choose a unit. ${esc(opp)} plays it to a battlefield for free, and it's stunned.` : `Choose ${what}.`;
+  const skip = !P.ok.length ? ['hpNone', 'Done', 'pri'] : P.may ? ['hpNone', P.act === 'discardDraw' ? "Don't pay" : "Don't choose", ''] : null;
+  return `<div class="cover pred hp"><div style="max-width:1000px"><h2 class="cn">${whose} hand${sc ? ` <small class="muted">· ${esc(sc.name)}</small>` : ''}</h2>
+    <p class="muted" style="margin:0 0 10px">${how} Only you can see these cards.</p>
+    <div class="ptiles" style="--cw:clamp(84px,16vw,132px);--ch:calc(var(--cw) * 1.396)">${P.cards.filter(u => G.O[u]).map(tile).join('')}</div>
+    <div class="row" style="justify-content:center;margin-top:14px">${skip ? `<button class="btn ${skip[2]}" data-act="${skip[0]}">${skip[1]}</button>` : ''}${P.ok.length ? '<button class="btn" data-act="hpAuto">Choose for me</button>' : ''}</div></div></div>`;
+}
 /* [Show Off]: as a card is played, its player may reveal a matching card from hand or pick another friendly one on the board */
 function showOffOverlay() {
   const G = S.G, P = G.pend, src = G.O[P.src], sc = src && card(src.c);
@@ -2684,6 +3099,7 @@ function overlayHtml() {
   const G = S.G, me = humanSeat(), P = G.pend;
   if (P && P.kind === 'predict' && P.pi === me && myTurnUI(G, me) && P.cards && !S.cover) return predictOverlay();
   if (P && P.kind === 'showoff' && P.pi === me && myTurnUI(G, me) && !S.cover) return showOffOverlay();
+  if (P && P.kind === 'handpick' && P.pi === me && myTurnUI(G, me) && !S.cover) return handPickOverlay();
   if (G.phase === 'bfpick' && P && P.kind === 'bfpick' && !S.cover) return bfPickOverlay();
   if (G.roll && G.phase === 'roll' && !S.cover) return rollOverlay();
   if (S.cover) return `<div class="cover"><div><h2 class="cn">${esc(poss(G.names[me]))} turn to act</h2><p class="muted">Pass the device, then reveal.</p><button class="btn pri" data-act="uncover">Reveal my hand</button></div></div>`;
@@ -2831,12 +3247,13 @@ function openCard(uid) {
   if (back) h = `<button class="btn sm" data-act="${back.act}" ${back.p !== undefined ? `data-p="${back.p}"` : ''} style="margin-bottom:10px">‹ Back to ${esc(back.label)}</button>` + h;
   if (!hidden && c.type === 'U' && (o.zone === 'base' || o.zone === 'bf')) {
     const role = RB.combatRole(G, o), asl = role === 'att' ? RB.kwOf(G, o, 'assault') : 0;
-    h += `<p class="tl">Now: might ${RB.might(G, o, role)}${asl ? ` (Assault +${asl} while attacking)` : ''}${o.dmg ? ', damage ' + o.dmg : ''}${o.exh ? ', exhausted' : ', ready'}${o.emp ? ', Empowered' : ''}${o.buff ? ', buffed' : ''}${o.stun ? ', stunned' : ''}${Object.keys(o.grant).length ? ', has ' + Object.keys(o.grant).join(', ') : ''}</p>`;
+    const shl = RB.kwOf(G, o, 'shield'), prv = o.prevTn === G.tn && o.prevN > 0 ? o.prevN : 0;
+    h += `<p class="tl">Now: might ${RB.might(G, o, role)}${asl ? ` (Assault +${asl} while attacking)` : ''}${shl ? ` · Shield ${shl} (+${shl} might while defending)` : ''}${prv ? ` · the next ${prv} damage this turn is prevented` : o.prevent === G.tn ? ' · the next damage this turn is prevented' : ''}${o.dmg ? ', damage ' + o.dmg : ''}${o.exh ? ', exhausted' : ', ready'}${o.emp ? ', Empowered' : ''}${o.buff ? ', buffed' : ''}${o.stun ? ', stunned' : ''}${Object.keys(o.grant).length ? ', has ' + Object.keys(o.grant).join(', ') : ''}</p>`;
     const gear = Object.values(G.O).filter(g => g.att === uid);
-    if (gear.length) h += `<p class="tl">Equipped: ${gear.map(g => `<button class="linkb" data-act="gearcard" data-u="${g.uid}" data-of="${uid}">${esc(card(g.c).name)} (${(g.eqB || 0) >= 0 ? '+' : ''}${g.eqB || 0} might)</button>`).join(', ')}</p>`;
+    if (gear.length) h += `<p class="tl">Equipped: ${gear.map(g => `<button class="linkb" data-act="gearcard" data-u="${g.uid}" data-of="${uid}">${esc(card(g.c).name)} (${sgn(eqBon(g))} might${eqBon(g) !== (g.eqB || 0) ? ', +2 this turn from being attached' : ''})</button>`).join(', ')}</p>`;
   } else if (!hidden && o.emp) h += '<p class="tl">Now: Empowered</p>';
   if (!hidden && o.so && card(o.so.c)) h += `<p class="tl">Showed off: ${esc(card(o.so.c).name)}${o.so.hand ? ' from hand' : ''} (might ${o.so.m}, power cost ${o.so.p})</p>`;
-  if (!hidden && o.att && G.O[o.att]) h += `<p class="tl">Attached to <button class="linkb" data-act="gearcard" data-u="${o.att}">${esc(card(G.O[o.att].c).name)}</button>, giving ${(o.eqB || 0) >= 0 ? '+' : ''}${o.eqB || 0} might</p>`;
+  if (!hidden && o.att && G.O[o.att]) h += `<p class="tl">Attached to <button class="linkb" data-act="gearcard" data-u="${o.att}">${esc(card(G.O[o.att].c).name)}</button>, giving ${sgn(eqBon(o))} might${eqBon(o) !== (o.eqB || 0) ? ' (+2 this turn: attached this turn)' : ''}</p>`;
   const opts = []; S.sheetOpts = [];
   const canAct = !(S.net && S.net.role === 'spec');
   if (canAct && (o.own === me || o.ctl === me) && !hidden) {
@@ -2858,6 +3275,11 @@ function openCard(uid) {
       opts.push(ab && ab.emp ? `<button class="btn pri" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Empower: <span style="font-weight:400">${rt(txt)}</span></button>` : `<button class="btn" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Use: <span style="font-weight:400">${rt(txt)}</span></button>`);
     }
   }
+  // a [Hidden] card that can't be hidden right now: say why (hiding needs a battlefield you control and 1 power)
+  if (canAct && o.own === me && o.zone === 'hand' && !hidden && c.kw && c.kw.hidden && RB.actor(G) === me && !RB.playOptions(G, me, uid).some(p => p.hide)) {
+    const mine = G.bfs.some(b => b.ctrl === me);
+    opts.push(`<p class="muted" style="margin:6px 0 0">${mine ? 'To hide this face down you need 1 power (recycle a rune) on your own turn, outside a showdown.' : 'To hide this face down you need a battlefield you control. Conquer one first.'}</p>`);
+  }
   if (opts.length) h += `<div class="opts">${opts.join('')}</div>`;
   else if (canAct && o.own === me && (o.zone === 'hand' || o.zone === 'champ') && !hidden) h += `<p class="muted" style="margin-top:12px">${RB.actor(G) !== me ? 'Wait for your priority to play this.' : 'You can’t play this right now — not enough runes, or wrong timing (only Action cards in showdowns, only Reactions in response).'}</p>`;
   const inPlay = o.zone === 'base' || o.zone === 'bf';
@@ -2877,13 +3299,61 @@ function openCard(uid) {
   }
   openSheet(h + `<div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`);
 }
-function openTools() {
+/* Hand tools: a small panel that opens on the right over the card history and can be dragged anywhere by its header.
+   It doesn't block the board, so it stays open while you play; close it with its ✕, the Tools button or Esc. */
+function toolsHtml() {
   const T = (op, n, t) => `<button class="btn" data-act="man" data-op="${op}" data-n="${n}">${t}</button>`;
-  openSheet(`<h2 class="cn">Hand tools</h2><p class="muted">For card text the engine leaves to you. Changes apply to ${esc(S.G.names[humanSeat()])} and are logged. To pool energy or power, tap one of your runes.</p>
+  return `<div class="tf-hd" title="Drag to move"><span class="tf-grip" aria-hidden="true">⠿</span><h2 class="cn">Hand tools</h2><button class="btn sm tf-x" data-act="toolsx" aria-label="Close hand tools">✕</button></div>
+  <div class="tf-bd"><p class="muted">For card text the engine leaves to you. Changes apply to ${esc(S.G.names[humanSeat()])} and are logged. To pool energy or power, tap one of your runes.</p>
   <div class="tools">${T('draw', 1, 'Draw 1')}${T('point', 1, 'Score +1')}${T('point', -1, 'Score −1')}${T('channel', 1, 'Channel 1 rune')}${T('recycleRune', 1, 'Recycle 1 rune')}${T('readyRunes', 1, 'Ready 1 rune')}${T('readyRunes', 2, 'Ready 2 runes')}${T('readyRunes', 0, 'Ready all runes')}${T('energy', 1, 'Pool energy +1')}${T('energy', -1, 'Pool energy −1')}${T('token', 1, '1-might token')}${T('token', 2, '2-might token')}${T('xp', 1, 'XP +1')}${T('xp', -1, 'XP −1')}<button class="btn" data-act="eqmove">Move equipment</button></div>
-  <div class="row" style="margin-top:14px"><button class="btn" data-act="settings">Settings</button><button class="btn" data-act="lrnsheet">How to play</button><button class="btn" data-act="close">Close</button></div>`);
-  S.sheetKind = 'tools';
+  <div class="row" style="margin-top:10px"><button class="btn" data-act="settings">Settings</button><button class="btn" data-act="lrnsheet">How to play</button></div></div>`;
 }
+function closeTools() { const el = document.getElementById('toolsFloat'); if (el) el.remove(); }
+function openTools() {
+  hideZoom(); if (S.sheet) closeSheet();
+  if (document.getElementById('toolsFloat')) { closeTools(); return; }
+  if (!S.G) return;
+  const el = document.createElement('div');
+  el.id = 'toolsFloat'; el.className = 'tfloat'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Hand tools');
+  el.innerHTML = toolsHtml();
+  document.body.appendChild(el);
+  placeTools(el, store.get('toolspos', null));
+  dragTools(el);
+}
+function clampTools(el, x, y) {
+  const w = el.offsetWidth, h = el.offsetHeight, vw = innerWidth, vh = innerHeight;
+  return [Math.max(4, Math.min(vw - w - 4, x)), Math.max(4, Math.min(vh - Math.min(h, 60) - 4, y))];
+}
+function placeTools(el, pos) {
+  let x, y;
+  if (pos && typeof pos.x === 'number') { x = pos.x; y = pos.y; }
+  else {
+    // over the card history panel on the right when it's showing, otherwise the right edge under the header
+    const side = document.querySelector('.side-log'), r = side && side.getBoundingClientRect();
+    if (r && r.width > 120 && r.height > 120) { x = r.right - el.offsetWidth - 6; y = r.top + 6; }
+    else { x = innerWidth - el.offsetWidth - 8; y = Math.min(72, innerHeight * 0.1); }
+  }
+  [x, y] = clampTools(el, x, y);
+  el.style.left = x + 'px'; el.style.top = y + 'px';
+}
+function dragTools(el) {
+  const hd = el.querySelector('.tf-hd'); let st = null;
+  hd.addEventListener('pointerdown', e => {
+    if (e.target.closest('button') || e.button > 0) return;
+    const r = el.getBoundingClientRect(); st = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+    if (hd.setPointerCapture) hd.setPointerCapture(e.pointerId); el.classList.add('drag'); e.preventDefault();
+  });
+  hd.addEventListener('pointermove', e => {
+    if (!st || e.pointerId !== st.id) return;
+    const [x, y] = clampTools(el, e.clientX - st.dx, e.clientY - st.dy);
+    el.style.left = x + 'px'; el.style.top = y + 'px';
+  });
+  const end = e => { if (!st || e.pointerId !== st.id) return; st = null; el.classList.remove('drag'); store.set('toolspos', { x: parseFloat(el.style.left), y: parseFloat(el.style.top) }); };
+  hd.addEventListener('pointerup', end); hd.addEventListener('pointercancel', end);
+  // double-tap the header to put it back over the card history
+  hd.addEventListener('dblclick', e => { if (e.target.closest('button')) return; store.set('toolspos', null); placeTools(el, null); });
+}
+addEventListener('resize', () => { const el = document.getElementById('toolsFloat'); if (el) placeTools(el, { x: parseFloat(el.style.left), y: parseFloat(el.style.top) }); });
 /* Settings: everything saved on this device, reachable from the header, the setup screen and the bar in a game */
 const LAY_SVG = {
   classic: '<svg viewBox="0 0 120 80" aria-hidden="true"><rect x="6" y="4" width="108" height="16" rx="3" class="ls-op"/><rect x="10" y="25" width="48" height="30" rx="4" class="ls-bf"/><rect x="62" y="25" width="48" height="30" rx="4" class="ls-bf"/><rect x="6" y="60" width="108" height="16" rx="3" class="ls-me"/></svg>',
@@ -3015,7 +3485,7 @@ function zoomStatus(t) {
     const role = RB.combatRole(S.G, o), m = RB.might(S.G, o, role), base = o.mb !== undefined ? o.mb : c.m, asl = role === 'att' ? RB.kwOf(S.G, o, 'assault') : 0;
     bits.push(`Might ${m}${m !== base ? ` (printed ${base})` : ''}`);
     if (asl) bits.push(`Assault +${asl} while attacking`);
-    for (const g of Object.values(S.G.O)) if (g.att === o.uid) bits.push(`Equipped: ${card(g.c).name} (${(g.eqB || 0) >= 0 ? '+' : ''}${g.eqB || 0})`);
+    for (const g of Object.values(S.G.O)) if (g.att === o.uid) bits.push(`Equipped: ${card(g.c).name} (${sgn(eqBon(g))})`);
     if (o.dmg) bits.push(`${o.dmg} damage`);
     if (o.buff) bits.push('Buffed'); if (o.stun) bits.push('Stunned');
     for (const k of Object.keys(o.grant || {})) bits.push(k[0].toUpperCase() + k.slice(1) + ' this turn');
@@ -3023,7 +3493,7 @@ function zoomStatus(t) {
   if (o && (o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend')) bits.push(o.exh ? 'Exhausted' : 'Ready');
   if (o && o.fd) bits.push('Face down');
   if (o && o.emp) bits.push('Empowered');
-  if (o && o.att && S.G.O[o.att]) bits.push(`Attached to ${card(S.G.O[o.att].c).name}: ${(o.eqB || 0) >= 0 ? '+' : ''}${o.eqB || 0} might`);
+  if (o && o.att && S.G.O[o.att]) bits.push(`Attached to ${card(S.G.O[o.att].c).name}: ${sgn(eqBon(o))} might`);
   if (!c.fx.auto && c.text) bits.push('Part resolved by hand');
   return bits;
 }
@@ -3073,6 +3543,7 @@ function dragPlan(d, dest) {
   if (d.moves.length) return d.moves.map(String).includes(String(dest)) ? { t: 'move', uids: [d.uid], dest } : null;
   const fit = d.plays.filter(p => String(p.dest) === String(dest) || p.dest === -1);
   const plain = fit.find(p => !p.accel && !p.addl && !p.repeat && !p.hide) || (fit.length === 1 ? fit[0] : null);
+  if (plain && fit.some(p => p.hide)) return 'sheet'; // a [Hidden] card dropped on your battlefield: ask whether to play it or hide it
   return plain ? Object.assign({ t: 'play', uid: d.uid }, plain) : fit.length ? 'sheet' : null;
 }
 document.addEventListener('pointerdown', e => {
@@ -3144,6 +3615,7 @@ document.addEventListener('click', async e => {
   const act = t.dataset.act;
   switch (act) {
     case 'close': closeSheet(); return;
+    case 'toolsx': closeTools(); return;
     case 'bfuse': doAct({ t: 'bfAbility', bf: +t.dataset.v, uid: t.dataset.uid || undefined }); return;
     case 'lrnsheet': openLearn(null); return;
     case 'lrnhome': if (t.dataset.in) { openLearn(null); return; } S.lrn.page = null; S.lrn.quick = false; render(); window.scrollTo(0, 0); return;
@@ -3196,7 +3668,7 @@ document.addEventListener('click', async e => {
     case 'selstart': closeSheet(); S.selMode = true; S.sel = [t.dataset.u]; renderGame(); return;
     case 'mvsel': { const dest = t.dataset.dest === 'base' ? 'base' : +t.dataset.dest; const uids = S.sel.slice(); S.selMode = false; S.sel = []; doAct({ t: 'move', uids, dest }); return; }
     case 'sopt': { const a = S.sheetOpts[+t.dataset.i]; if (a) doAct(a); return; }
-    case 'man': { const a = { t: 'manual', op: t.dataset.op, n: +t.dataset.n || 0, uid: t.dataset.u }; const tools = S.sheetKind === 'tools'; if (doAct(a) && tools) openTools(); return; } // the Tools menu stays open until you tap outside it or Close
+    case 'man': { const a = { t: 'manual', op: t.dataset.op, n: +t.dataset.n || 0, uid: t.dataset.u }; doAct(a); return; } // the floating Tools panel stays open
     case 'pooladj': openPool(); return;
     case 'padj': { const a = { t: 'manual', op: t.dataset.op, n: +t.dataset.n || 0 }; if (t.dataset.dom) a.dom = t.dataset.dom; if (doAct(a)) openPool(); return; }
     case 'undo': doAct({ t: 'undo' }); return;
@@ -3232,6 +3704,9 @@ document.addEventListener('click', async e => {
     case 'predtg': { const P = G.pend; if (!P || P.kind !== 'predict') return; predInit(P); const u = t.dataset.u; if (S.pred.rec.includes(u)) { S.pred.rec = S.pred.rec.filter(x => x !== u); S.pred.keep.push(u); } else { S.pred.keep = S.pred.keep.filter(x => x !== u); S.pred.rec.push(u); } renderGame(); return; }
     case 'predok': { const P = G.pend; if (!P || P.kind !== 'predict') return; predInit(P); doAct({ t: 'answer', recycle: S.pred.rec.slice(), order: S.pred.keep.slice() }); S.pred = null; return; }
     case 'predauto': doAct({ t: 'answer', auto: true }); S.pred = null; return;
+    case 'hpPick': { const P = G.pend; if (!P || P.kind !== 'handpick') return; doAct({ t: 'answer', uids: [t.dataset.u] }); return; }
+    case 'hpNone': { const P = G.pend; if (!P || P.kind !== 'handpick') return; doAct({ t: 'answer', uids: [] }); return; }
+    case 'hpAuto': { const P = G.pend; if (!P || P.kind !== 'handpick') return; doAct({ t: 'answer', auto: true }); return; }
     case 'soPick': { const P = G.pend; if (!P || P.kind !== 'showoff') return; doAct({ t: 'answer', uids: [t.dataset.u] }); return; }
     case 'soNone': { const P = G.pend; if (!P || P.kind !== 'showoff') return; doAct({ t: 'answer', uids: [] }); return; }
     case 'soAuto': { const P = G.pend; if (!P || P.kind !== 'showoff') return; doAct({ t: 'answer', auto: true }); return; }
@@ -3246,7 +3721,7 @@ document.addEventListener('click', async e => {
     case 'tools': openTools(); return;
     case 'settings': openSettings(); return;
     case 'csz': S.csz = +t.dataset.v || 1; store.set('csz', S.csz); rerenderForSettings(); refreshSettings(); return;
-    case 'sndtest': { if (!audio()) { toast('Sound is off or the volume is at 0'); return; } if (t.dataset.k === 'alert') chime('turn'); else sfxBurn(); return; }
+    case 'sndtest': { if (!audio()) { toast('Sound is off or the volume is at 0'); return; } if (t.dataset.k === 'alert') chime('turn'); else sfxScore(false); return; }
     case 'tipreset': S.tipSeen = []; store.set('tipseen', []); toast(S.coach ? 'Tips will show again as things come up' : 'Tips will show again once you turn on Tips while I play'); return;
     case 'score': S.score = ['rift', 'simple', 'lane'].includes(t.dataset.v) ? t.dataset.v : 'rift'; store.set('score', S.score); if (S.G && S.view === 'game') render(); refreshSettings(); return;
     case 'terrain': S.terrain = t.dataset.v === '1'; store.set('terrain', S.terrain); if (S.G && S.view === 'game') renderGame(); refreshSettings(); return;
@@ -3315,7 +3790,7 @@ document.addEventListener('change', e => {
   if (t.name === 'layout') { S.layout = t.value === 'lanes' ? 'lanes' : 'classic'; store.set('layout', S.layout); rerenderForSettings(); refreshSettings(); return; }
   if (t.id === 'tiltpref') { S.tilt = t.checked; store.set('tilt', S.tilt); rerenderForSettings(); return; }
   if (t.id === 'coachpref') { S.coach = t.checked; store.set('coach', S.coach); if (S.coach) { S.tipSeen = []; store.set('tipseen', []); } if (S.G && S.view === 'game') renderGame(); return; }
-  if (t.id === 'animpref') { S.anim = t.checked; store.set('anim', S.anim); document.querySelectorAll('.ghost,.burst,.ring,.turnban,.reveal').forEach(x => x.remove()); syncMotionPreference(); return; }
+  if (t.id === 'animpref') { S.anim = t.checked; store.set('anim', S.anim); document.documentElement.classList.toggle('noanim', S.anim === false); document.querySelectorAll('.ghost,.burst,.ring,.turnban,.reveal').forEach(x => x.remove()); syncMotionPreference(); return; }
   if (t.id === 'soundpref') { S.sound = t.checked; store.set('sound', S.sound); if (S.sound) audio(); refreshSettings(); return; }
   if (t.id === 'artpref') { S.artPref = t.checked; store.set('art', S.artPref); S.art = S.artPref && S.artOk; render(); }
 });
@@ -3329,7 +3804,7 @@ document.addEventListener('input', e => {
   if (t.id === 'cq') { S.commFilter.q = t.value; const pos = t.selectionStart; render(); const el = $('#cq'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (S.sheet) closeSheet(); else if (S.G && S.view === 'game') cancelLocal(); }
+  if (e.key === 'Escape') { if (S.sheet) closeSheet(); else if (document.getElementById('toolsFloat')) closeTools(); else if (S.G && S.view === 'game') cancelLocal(); }
   if (e.key === 'Enter' && e.target.id === 'chatin') { sendChat(e.target.value); closeSheet(); }
   if (e.key === 'Enter' && e.target.id === 'jcode') { S.joinCode = e.target.value; joinRoom(); }
 });
@@ -3355,16 +3830,17 @@ if (/[?&]debug\b/.test(location.search) && /[?&]demo=baron\b/.test(location.sear
     renderGame(); toast('Demo: Baron Nashor added to your hand');
   }, 400);
 }
-// ?debug&demo=elder: Elder Dragon in your hand with runes to pay for him, and enemy units at their base and on the first battlefield
+// ?debug&demo=elder[&card=Name]: Elder Dragon (or another card) in your hand with runes to pay for him, and enemy units at their base and on the first battlefield
 if (/[?&]debug\b/.test(location.search) && /[?&]demo=elder\b/.test(location.search)) {
   const iv = setInterval(() => {
     const G = S.G; if (!G || G.phase !== 'main' || RB.actor(G) !== 0 || G.turn !== 0 || G.pend) return;
     clearInterval(iv);
-    const p = G.P[0], u = p.deck.pop(), o = G.O[u], ec = RB.cards().find(c => c.name === 'Elder Dragon'); o.c = ec.i; o.zone = 'hand'; p.hand.push(u);
-    const rc = RB.cards().find(c => c.type === 'R' && c.dom[0] === 'Body').i; p.runes = Array(12).fill(0).map(() => ({ c: rc, exh: false }));
+    const want = decodeURIComponent((/[?&]card=([^&]+)/.exec(location.search) || [])[1] || 'Elder Dragon').replace(/\+/g, ' ');
+    const p = G.P[0], u = p.deck.pop(), o = G.O[u], ec = RB.cards().find(c => c.name === want) || RB.cards().find(c => c.name === 'Elder Dragon'); o.c = ec.i; o.zone = 'hand'; p.hand.push(u);
+    const rc = RB.cards().find(c => c.type === 'R' && c.dom[0] === (ec.dom[0] || 'Body')).i; p.runes = Array(12).fill(0).map(() => ({ c: rc, exh: false }));
     const foe = 1, uc = RB.cards().find(c => c.name === 'Kadregrin the Infernal') || RB.cards().find(c => c.type === 'U');
     for (const where of ['base', 0]) { const q = G.P[foe], u2 = q.deck.pop(), o2 = G.O[u2]; o2.c = uc.i; o2.own = foe; o2.ctl = foe; o2.exh = false; if (where === 'base') o2.zone = 'base'; else { o2.zone = 'bf'; o2.bf = 0; G.bfs[0].ctrl = foe; } }
-    renderGame(); toast('Demo: Elder Dragon added to your hand');
+    renderGame(); toast(`Demo: ${ec.name} added to your hand`);
   }, 400);
 }
 // ?debug&demo=showoff: Show Off and Predict cards in your hand, a Strigian Oracle at your base, runes for all of it, an enemy unit
