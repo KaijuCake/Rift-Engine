@@ -1564,6 +1564,7 @@ function bfIntro(i, before) {
   const dst = bfEl.getBoundingClientRect(), D = center(dst);
   const layer = document.createElement('div'); layer.className = 'fxl'; document.body.appendChild(layer);
   const T_DIG = 700, T_RUN = 900, T_UP = T_DIG + T_RUN;
+  S.baronReveal = { uid: String(baron.uid), gid: G.gid, until: Date.now() + T_UP + 550 };
   setTimeout(() => layer.remove(), T_UP + 2900);
   S.rimHold = Date.now() + T_UP + 1500; S.fxHold = Math.max(S.fxHold || 0, Date.now() + T_UP + 1600); pitRims();
   for (const el of [bfEl, cardEl]) if (el && el.getAnimations) for (const a of el.getAnimations()) a.cancel();
@@ -2210,7 +2211,7 @@ function pShake(px) {
   const a = px || 4; el.animate([{ translate: '0 0' }, { translate: `${a}px ${-a * .5}px` }, { translate: `${-a * .8}px ${a * .4}px` }, { translate: `${a * .4}px ${a * .3}px` }, { translate: '0 0' }], { duration: 260, easing: 'ease-out' });
 }
 
-/* ------------------------------------------------------------ 3D champions */
+/* ------------------------------------------------------------ 3D unit models */
 // Full-size model names in /models, with spaces and punctuation removed from the card's champion name.
 const CHAMPION_MODELS = new Set(`
   ahri akali akshan ambessa anivia annie aphelios ashe azir bard blitzcrank caitlyn darius diana draven drmundo
@@ -2228,11 +2229,27 @@ const CHAMPION_ANIMATIONS = {
   jinx: { fx: 'rocket', atk: ['spell4'], ranged: true },
   yasuo: { fx: 'tempest', atk: ['Spell1A'] },
 };
+const JUNGLE_MODELS = new Map([
+  ['Atakhan', 'atakhan'],
+  ['Baron Nashor', 'baron-nashor'],
+  ['Blue Sentinel', 'blue-sentinel'],
+  ['Elder Dragon', 'elder-dragon'],
+  ['Gustwalker', 'gustwalker'],
+  ['Mosstomper', 'mosstomper'],
+  ['Red Brambleback', 'red-brambleback'],
+  ['Rift Herald', 'rift-herald'],
+  ['Scorchclaw', 'scorchclaw'],
+  ['Scuttle Crab', 'scuttle-crab'],
+  ['Voracious Gromp', 'voracious-gromp'],
+]);
 const M3DX = { p: null, mod: null, fail: false, test: /[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search) };
 const m3dOn = () => S.m3d !== false && !M3DX.fail && !/jsdom/i.test(navigator.userAgent);
 const m3dMotion = () => m3dOn() && !RM();
 function m3dSpec(o) {
-  const c = o && C_(o); if (!c || c.type !== 'U' || c.sup !== 'Champion' || o.fd) return null;
+  const c = o && C_(o); if (!c || c.type !== 'U' || o.fd) return null;
+  const model = JUNGLE_MODELS.get(c.name);
+  if (model) return { url: 'models/units/' + model + '.glb', spec: { w: 1.16 } };
+  if (c.sup !== 'Champion') return null;
   const name = c.name.split(',')[0].normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!CHAMPION_MODELS.has(name)) return null;
   return { url: 'models/' + name + '.glb', spec: CHAMPION_ANIMATIONS[name] || {} };
@@ -2243,13 +2260,16 @@ function m3dSync() {
   const G = S.G;
   if (!G || S.view !== 'game' || !m3dOn()) { if (M3DX.mod) M3DX.mod.clearChampions(); return; }
   const list = [];
+  const now = Date.now();
+  const reveals = [S.elderHide, S.baronReveal].filter(reveal => reveal && reveal.gid === G.gid && reveal.until > now);
   for (const i of G.bfs.keys()) {
     const units = RB.unitsAt(G, i);
     for (const o of units) {
       const m = m3dSpec(o); if (!m) continue;
       const friendly = o.ctl === S.me || isAlly(G, o.ctl, S.me);
       const enemies = units.filter(u => u.ctl !== o.ctl && !isAlly(G, u.ctl, o.ctl)).map(u => u.uid);
-      list.push({ uid: o.uid, url: m.url, spec: m.spec, arena: i, friendly, enemies });
+      const visibleAfter = reveals.find(reveal => reveal.uid === String(o.uid))?.until;
+      list.push({ ...m, uid: o.uid, arena: i, friendly, enemies, visibleAfter });
     }
   }
   if (!list.length && !M3DX.mod) return;
@@ -2891,7 +2911,7 @@ function settingsHtml() {
   <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
   <div class="setrow"><span>Score display <small class="muted">${S.score === 'lane' ? 'In 1v1 on a wide screen, each side sends a minion down a lane in the space beside the board, taking a tower, inhibitor or the nexus for every point. Elsewhere it shows inhibitors.' : S.score === 'simple' ? 'A plain row of points.' : 'Each point is an inhibitor, and the last one is the nexus.'}</small></span><span class="chips" role="group" aria-label="Score display">${[['rift', 'Inhibitors'], ['simple', 'Simple'], ['lane', 'Minion lane']].map(([v, t]) => `<button class="chip" data-act="score" data-v="${v}" aria-pressed="${S.score === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>Battlefield look <small class="muted">Terrain draws each battlefield as an arena floor in the colors of its card. Tap a battlefield to see its card either way.</small></span><span class="chips" role="group" aria-label="Battlefield look">${[[true, 'Terrain'], [false, 'Card art']].map(([v, t]) => `<button class="chip" data-act="terrain" data-v="${v ? 1 : 0}" aria-pressed="${(S.terrain !== false) === v}">${t}</button>`).join('')}</span></div>
-  <div class="setrow"><span>3D champions${M3DX.nogl ? '<small class="muted">3D is unavailable in this browser.</small>' : ''}</span><span class="chips" role="group" aria-label="3D champions">${[[true, 'On'], [false, 'Off']].map(([v, t]) => `<button class="chip" data-act="m3d" data-v="${v ? 1 : 0}" aria-pressed="${(S.m3d !== false) === v}">${t}</button>`).join('')}</span></div>
+  <div class="setrow"><span>3D unit models${M3DX.nogl ? '<small class="muted">3D is unavailable in this browser.</small>' : ''}</span><span class="chips" role="group" aria-label="3D unit models">${[[true, 'On'], [false, 'Off']].map(([v, t]) => `<button class="chip" data-act="m3d" data-v="${v ? 1 : 0}" aria-pressed="${(S.m3d !== false) === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>Cards others play pop up <small class="muted">${S.revpos === 'side' ? 'Shown above the buttons, under the log on wide screens.' : 'Shown big in the middle of the screen.'}</small></span><span class="chips" role="group" aria-label="Where played cards pop up">${[['middle', 'In the middle'], ['side', 'Above the buttons']].map(([v, t]) => `<button class="chip" data-act="revpos" data-v="${v}" aria-pressed="${(S.revpos || 'middle') === v}">${t}</button>`).join('')}</span></div>
   <h3 class="set-h">Gameplay</h3>
   <label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>

@@ -1,4 +1,4 @@
-/* The battlefield champions and score lane share a transparent WebGL overlay.
+/* Battlefield unit models and the score lane share a transparent WebGL overlay.
    The module loads when the board first needs a 3D piece. */
 import * as T from './vendor/three-lite.js';
 import { MeshoptDecoder } from './vendor/meshopt_decoder.mjs';
@@ -116,11 +116,13 @@ function build(inst, g) {
   obj.traverse(o => { o.frustumCulled = false; if (o.material) o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); });
   obj.position.set(-g.fit.x, -g.fit.y, -g.fit.z);
   const root = new T.Group(), view = new T.Group(), facing = new T.Group();
+  root.visible = false;
   root.add(view);
   view.rotation.x = ARENA_TILT;
   view.add(facing);
   facing.add(obj);
   const marker = st.feet.appendChild(document.createElement('i'));
+  marker.hidden = true;
   marker.classList.toggle('friendly', inst.friendly);
   st.scene.add(root);
   const mixer = new T.AnimationMixer(obj), a = inst.spec;
@@ -203,7 +205,7 @@ export function sync(list, animate = true) {
     if (inst && (inst.url !== x.url || inst.leaving || inst.dying)) { drop(inst); inst = null; }
     if (inst) {
       if (inst.marker && x.friendly !== inst.friendly) inst.marker.classList.toggle('friendly', x.friendly);
-      Object.assign(inst, { enemies: x.enemies, friendly: x.friendly, arena: x.arena });
+      Object.assign(inst, { enemies: x.enemies, friendly: x.friendly, arena: x.arena, visibleAfter: x.visibleAfter });
       continue;
     }
     if (st.insts.size >= MAX()) continue;
@@ -423,7 +425,7 @@ function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
     }
   }
 
-  const scale = Math.min(r.height * (inst.spec.h || 1.10) / inst.fit.h, r.width * 1.38 / Math.max(inst.fit.w, inst.fit.d));
+  const scale = Math.min(r.height * (inst.spec.h || 1.10) / inst.fit.h, r.width * (inst.spec.w || 1.38) / Math.max(inst.fit.w, inst.fit.d));
   if (target) {
     const dx = target.x - from.x, dy = target.y - from.y;
     const distance = Math.hypot(dx, dy);
@@ -501,11 +503,15 @@ function frame(now) {
   };
   for (const inst of [...st.insts.values()]) {
     if (!inst.obj) continue;
+    const held = st.animateChampions && inst.visibleAfter > Date.now();
+    inst.root.visible = !held;
+    inst.marker.hidden = held;
     const arena = inst.replay && arenaFor(inst.arena);
     const live = arena ? replayRect(inst, arena) : rectFor(inst.uid);
     if (live) inst.last = live;
     const r = live || ((inst.dying || inst.leaving) && inst.last);
     if (!r) { if (!inst.dying) drop(inst); continue; }
+    if (held) continue;
     if (inst.replay && inst.retireAt <= now && !inst.motion && !inst.dying && !inst.leaving) {
       if (inst.fallen) die(inst.uid, r);
       else { inst.leaving = true; fade(inst, 260, () => drop(inst)); }
