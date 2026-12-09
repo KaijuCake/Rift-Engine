@@ -2121,10 +2121,10 @@ const CHAMPION_MODELS = new Set(`
   viktor volibear warwick xerath xinzhao yasuo yone yuumi zed ziggs zilean
 `.trim().split(/\s+/));
 const CHAMPION_ANIMATIONS = {
-  ahri: { fx: 'charm', atk: ['Spell3_south'] },
+  ahri: { fx: 'charm', atk: ['Spell3_south'], ranged: true },
   darius: { fx: 'guillotine', atk: ['spell4'] },
   garen: { fx: 'strike', atk: ['spell1'] },
-  jinx: { fx: 'rocket', atk: ['spell4'] },
+  jinx: { fx: 'rocket', atk: ['spell4'], ranged: true },
   yasuo: { fx: 'tempest', atk: ['Spell1A'] },
 };
 const M3DX = { p: null, mod: null, fail: false, test: /[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search) };
@@ -2141,12 +2141,19 @@ function m3dSync() {
   const G = S.G;
   if (!G || S.view !== 'game' || !m3dOn()) { if (M3DX.mod) M3DX.mod.clearChampions(); return; }
   const list = [];
-  for (const o of Object.values(G.O)) if (o && o.zone === 'bf') { const m = m3dSpec(o); if (m) list.push({ uid: o.uid, url: m.url, spec: m.spec }); }
+  for (const i of G.bfs.keys()) {
+    const units = RB.unitsAt(G, i);
+    for (const o of units) {
+      const m = m3dSpec(o); if (!m) continue;
+      const friendly = o.ctl === S.me || isAlly(G, o.ctl, S.me);
+      const enemies = units.filter(u => u.ctl !== o.ctl && !isAlly(G, u.ctl, o.ctl)).map(u => u.uid);
+      list.push({ uid: o.uid, url: m.url, spec: m.spec, arena: i, friendly, enemies });
+    }
+  }
   if (!list.length && !M3DX.mod) return;
   m3dLoad().then(m => { if (m && S.G === G && S.view === 'game' && m3dOn() && m.sync(list) === false) m3dNoGL(); if (M3DX.test) setTimeout(() => { const st = m ? m.stat() : { fail: M3DX.fail }; const el = $('#m3ddbg') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'm3ddbg', role: 'status', style: 'position:fixed;left:4px;bottom:4px;z-index:99;font:11px monospace;background:#000a;color:#fff;padding:2px 6px;pointer-events:none' })); el.textContent = '3D ' + JSON.stringify(st) + ' want ' + list.length; }, 1500); });
 }
 const cdAt = r => [...document.querySelectorAll('#app .cd[data-u]')].find(e => { const q = e.getBoundingClientRect(); return Math.abs(q.left - r.left) < 3 && Math.abs(q.top - r.top) < 3; }); // the card now at a spot
-const cdRect = uid => { const el = document.querySelector(`#app .cd[data-u="${uid}"]`); return el ? el.getBoundingClientRect() : null; };
 // a fight begins at battlefield i: attackers use their ability first, then defenders answer
 function m3dFight(i) {
   if (!m3dOn()) return;
@@ -2155,18 +2162,17 @@ function m3dFight(i) {
   let k = 0;
   for (const u of order) {
     const m = m3dSpec(u); if (!m) continue;
-    const foe = us.find(v => v.ctl !== u.ctl), fuid = foe && foe.uid;
     setTimeout(() => m3dLoad().then(mod => {
-      if (!mod || !mod.has(u.uid)) return;
-      const tr = (fuid !== undefined && cdRect(fuid)) || bfRect(card(S.G.bfs[i].c).name); if (!tr) return;
-      mod.attack(u.uid, mid(tr), () => { const sr = cdRect(u.uid), tr2 = (fuid !== undefined && cdRect(fuid)) || tr; abilityFx(m.spec.fx, sr, tr2); });
-    }), 260 + k++ * 560);
+      if (!mod || S.view !== 'game' || S.G?.gid !== G.gid || !m3dOn()) return;
+      const target = mod.opponent(u.uid);
+      if (target) mod.attack(u.uid, target, origin => abilityFx(m.spec.fx, origin, target.rect));
+    }), 140 + k++ * 320);
   }
 }
-/* each champion's ability, drawn over the table when its attack lands: from the model's chest (src card rect) to the target rect */
-function abilityFx(kind, sr, tr) {
+/* Draw the ability from the attacking model to its target's position. */
+function abilityFx(kind, origin, tr) {
   if (RM() || !tr) return;
-  const t = mid(tr), a = sr ? { x: sr.left + sr.width / 2, y: sr.top + sr.height * .1 } : { x: t.x, y: t.y - 80 };
+  const t = mid(tr), a = origin || { x: t.x, y: t.y - 80 };
   switch (kind) {
     case 'charm': { // a heart flies out and wraps the target in pink
       pAdd({ shape: 'glyph', ch: '♥', x: a.x, y: a.y, path: [a, { x: (a.x + t.x) / 2, y: Math.min(a.y, t.y) - 40 }, t], ease: k => k, trail: true, size: 30, life: 520, color: '#ff6fb5', hold: 8, end: () => {
@@ -2195,7 +2201,7 @@ function abilityFx(kind, sr, tr) {
       pAdd({ shape: 'slash', x1: t.x - tr.width * .1, y1: tr.top - tr.height * .6, x2: t.x + tr.width * .05, y2: tr.bottom, x: 0, y: 0, size: 14, life: 460, color: '#e0182e' });
       setTimeout(() => { pAdd({ x: t.x, y: t.y, size: tr.width * .35, life: 260, color: '#ff2a3a', a: .8 }); pSparks(t, '#b0101e', 22, { speed: 8, g: .25 }); pShake(7); }, 160);
       break;
-    default: pSlash(tr, '#ffb347', 8);
+    default: pSlash(tr, '#ffca78', 8); pSparks(t, '#ffdf9e', 8, { speed: 4, g: .12 });
   }
 }
 
