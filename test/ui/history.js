@@ -14,7 +14,7 @@ const click = el => { if (typeof el === 'string') { const x = doc.querySelector(
   for (let i = 0; i < 50 && !w.__rift; i++) await wait(100);
   await wait(400);
   const R = w.__rift, S = R.S, RB = w.RB;
-  ok(S.revpos === 'middle' && !S.histOpen, 'defaults: cards pop up in the middle, history folded');
+  ok(S.revpos === 'middle' && !S.logOpen, 'defaults: cards pop up in the middle, game log folded away');
   click('.nav .gear'); await wait(10);
   ok(doc.querySelectorAll('#sheetPn [data-act="revpos"]').length === 2 && doc.querySelector('#sheetPn [data-act="revpos"][data-v="middle"]').getAttribute('aria-pressed') === 'true', 'Settings offers middle or above the buttons');
   click('#sheetPn [data-act="revpos"][data-v="side"]'); await wait(5);
@@ -23,24 +23,26 @@ const click = el => { if (typeof el === 'string') { const x = doc.querySelector(
   const L = RB.cards().filter(c => c.type === 'L');
   S.speed = 5; R.startGame([RB.buildStarter(L[0].i, 1), RB.buildStarter(L[3].i, 2)], ['You', 'Bot'], [false, true], 'duel', { first: 1, pickBfs: false });
   await wait(50); R.doAct({ t: 'answer', uids: [] }); for (let k = 0; k < 80 && S.G.phase !== 'main'; k++) await wait(20); R.renderGame();
-  ok(!!doc.querySelector('.side-log .chist') && /No cards played yet/.test(doc.querySelector('.side-log .chist').textContent), 'the log shows the card history box before anything is played');
+  ok(!!doc.querySelector('.side-log .chist') && /No cards played yet/.test(doc.querySelector('.side-log .chist').textContent) && !doc.querySelector('.side-log .log-mini'), 'the side panel shows card history (no log) before anything is played');
   // let the bot play until a card shows up
   const G = S.G; let seen = null;
   for (let k = 0; k < 2000 && G.win === null && !seen; k++) { const a = RB.actor(G); if (a >= 0) { const x = RB.botAction(G, a); if (x) R.doAct(x); } R.renderGame(); seen = doc.querySelector('.playrev'); await wait(1); }
   ok(!!seen && seen.classList.contains('side') && /px/.test(seen.style.getPropertyValue('--rb')), 'an opponent\'s card pops up above the buttons');
   const last = G.plays[G.plays.length - 1];
   const lb = doc.querySelector('.side-log .chist .ch-last');
-  ok(!!lb && lb.textContent.includes(RB.cards()[last.c] ? '' : '') && lb.dataset.ci === String(last.c) && /Last played/.test(lb.textContent), 'the top right of the log shows the last played card');
-  ok(!doc.querySelector('.side-log .ch-list'), 'history list folded by default');
-  click('.side-log .ch-tog'); await wait(5);
-  ok(S.histOpen && doc.querySelectorAll('.side-log .ch-list .prow').length === G.plays.length && w.localStorage.getItem('rift.histopen') === 'true', 'Card history opens a list of every play, newest first');
-  click('.side-log .ch-list .prow'); await wait(5);
-  ok(doc.querySelector('#sheet').classList.contains('on') && /Back to plays/.test(doc.querySelector('#sheetPn').textContent), 'tapping a card in the history opens it');
+  ok(!!lb && lb.dataset.ci === String(last.c) && /Last played/.test(lb.textContent), 'the side panel shows the last played card big');
+  ok(doc.querySelectorAll('.side-log .ch-list .prow').length === Math.min(59, G.plays.length - 1), 'and every earlier play under it, newest first');
+  click('.side-log .ch-list .prow, .side-log .ch-last'); await wait(5);
+  ok(doc.querySelector('#sheet').classList.contains('on'), 'tapping a card in the history opens it');
   click('#sheetPn [data-act="close"]'); await wait(5);
+  click('.side-log .ch-tog'); await wait(5);
+  ok(S.logOpen && !!doc.querySelector('.side-log .log-mini p') && w.localStorage.getItem('rift.logopen') === 'true', 'the Log button opens the game log under the history');
   R.renderGame();
-  ok(!!doc.querySelector('.side-log .ch-list'), 'the list stays open across turns');
+  ok(!!doc.querySelector('.side-log .log-mini'), 'the log stays open across turns');
+  click('.side-log .ch-tog'); await wait(5);
+  ok(!S.logOpen && !doc.querySelector('.side-log .log-mini'), 'and closes again');
   click('.bar [data-act="logsheet"]'); await wait(5);
-  ok(!!doc.querySelector('#sheetPn .chist .ch-last'), 'the Log sheet (phones) has the card history too');
+  ok(!!doc.querySelector('#sheetPn .chist .ch-last') && /History/.test(doc.querySelector('.bar [data-act="logsheet"]').textContent), 'the History sheet (phones) shows the card history');
   click('#sheetPn [data-act="close"]'); await wait(5);
   // back to the middle
   click('.bar [data-act="settings"]'); await wait(5); click('#sheetPn [data-act="revpos"][data-v="middle"]'); await wait(5); click('#sheetPn [data-act="close"]'); await wait(5);

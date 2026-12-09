@@ -7,7 +7,7 @@ const RB = window.RB, NET = window.RiftNet;
 const IN_CLAUDE = !!(window.claude && window.claude.use);
 const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rift.' + k, JSON.stringify(v)); } catch (e) {} } };
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), m3d: store.get('m3d', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   preview: null, previewName: '', importText: '', tempDeck: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
@@ -1062,19 +1062,19 @@ function renderGame() {
     <div class="ln-stage"><section class="arena ln-arena n${cols}" style="--nb:${cols}">${bfs}</section></div>
     <section class="side me${sideCls(me)}" style="--sc:var(--acc)">${moveBase}${laneRow(me, objs, withGear, 'me')}</section>
     <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
-  </div><aside class="side-log log" aria-label="Game log">${histHtml()}${logHtml(160)}</aside></div>
+  </div><aside class="side-log" aria-label="Card history and game log">${sideHtml()}</aside></div>
   ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   else $('#app').innerHTML = `<div class="game"><div class="${tableCls}"${tableStyle}>
     ${turnbarHtml()}${match}${duel ? oppSide(op) : `<div class="opps" style="--k:${opps.length}">${opps.map(oppSide).join('')}</div>`}
     <section class="arena n${cols}" style="--nb:${cols}">${bfs}</section>
     <section class="side me${sideCls(me)}" style="--sc:var(--acc)">${matHtml(me, objs, withGear)}${canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : ''}${runeRowHtml(me)}${hudHtml(me, 'me')}</section>
     <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
-  </div><aside class="side-log log" aria-label="Game log">${histHtml()}${logHtml(160)}</aside></div>
+  </div><aside class="side-log" aria-label="Card history and game log">${sideHtml()}</aside></div>
   ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   const ph = performance.now(); document.documentElement.style.setProperty('--ph12', `-${(ph % 1200).toFixed(0)}ms`); document.documentElement.style.setProperty('--ph14', `-${(ph % 1400).toFixed(0)}ms`);
   restoreScrolls(scrolls);
   fixBfArt();
-  const sl = document.querySelector('.side-log'); if (sl) sl.scrollTop = sl.scrollHeight;
+  logBottom();
   const fresh = freshVfx(G), burned = new Set(fresh.filter(e => e.k === 'burn').map(e => String(e.uid)));
   if (before && before.gid === S.G.gid) runAnim(before, burned);
   S.prevCounts = { gid: G.gid, nrunes: G.P.map(p => p.runes.length), hands: G.P.map(p => p.hand.length), xp: G.P.map(p => p.xp || 0) }; // what this frame showed, for the next frame's comparison // a new game (rematch, next game, rewind) reuses card ids: don't animate across games
@@ -2291,7 +2291,7 @@ function lnSnd(big) {
   src.buffer = b; f.type = 'lowpass'; f.frequency.setValueAtTime(big ? 900 : 1400, t); f.frequency.exponentialRampToValueAtTime(big ? 120 : 260, t + len);
   g.gain.value = big ? 0.5 : 0.28; src.connect(f); f.connect(g); g.connect(BUS.fx); src.start(t);
 }
-addEventListener('resize', () => { if (S.view === 'game') laneSync(); });
+addEventListener('resize', () => { if (S.view === 'game') { logBottom(); laneSync(); } });
 
 /* table-wide moments: new turn banner, scoring pops, combat and conquer flashes */
 function boardEvents() {
@@ -2404,7 +2404,7 @@ function barHtml() {
   }
   if (S.net) btns.push(['chat', 'Chat']);
   btns.push(['settings', 'Settings']);
-  if (G.win === null) btns.push(['logsheet', 'Log'], ['leave', 'Leave']);
+  if (G.win === null) btns.push(['logsheet', 'History'], ['leave', 'Leave']);
   return `<div class="bar"><div class="msgl">${netp}${msg}</div><div class="row">${btns.map(([k, t, c, dis, v, tip]) => `<button class="btn sm ${c || ''}" data-act="${k}" ${v !== undefined ? `data-v="${v}"` : ''} ${tip ? `title="${esc(tip)}"` : ''} ${dis ? 'disabled' : ''}>${t}</button>`).join('')}</div></div>`;
 }
 const DIE = (n, cls, id) => `<svg viewBox="0 0 100 100" aria-hidden="true"><path class="face" d="M50 3 93 27.5v45L50 97 7 72.5v-45z" fill="#163f42" stroke="#5fe0d3" stroke-width="3"/><path d="M50 3 27 40h46zM27 40 7 72.5M73 40l20 32.5M27 40 50 97l23-57" fill="none" stroke="#5fe0d3" stroke-opacity=".35" stroke-width="2"/><text class="num" ${id ? `id="${id}"` : ''} x="50" y="66" text-anchor="middle" fill="#fff">${n}</text></svg>`;
@@ -2534,7 +2534,7 @@ function endScreen(G) {
   return `<div class="cover endc ${side}">${confetti}<div class="endcard"><div class="etag">${tag}</div><h2 class="cn">${winText(G)}</h2>
     <p class="muted emeta">${M ? `Game ${M.game} of 3 · ` : ''}${G.format === 'ffa' ? G.P.length + '-player free-for-all' : G.format === '2v2' ? '2v2' : '1v1'} · ${G.tn} turn${G.tn === 1 ? '' : 's'}</p>
     <div class="erows">${rows}</div>${series}
-    <div class="eacts">${main}<button class="btn" data-act="leave">Back to menu</button><button class="btn" data-act="logsheet">Game log</button></div></div></div>`;
+    <div class="eacts">${main}<button class="btn" data-act="leave">Back to menu</button><button class="btn" data-act="logsheet" data-v="log">Game log</button></div></div></div>`;
 }
 
 /* ------------------------------------------------------------ how to play: guide, keyword taps, coach tips */
@@ -2711,7 +2711,11 @@ function openRune(i) {
     <button class="btn" data-act="rpool" data-i="${i}" data-m="rec">Recycle it: add 1 <span class="rn" style="--d:var(--${d})"></span> ${esc(d)} power</button></div>
     <div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`);
 }
-function openLog() { openSheet(`<h2 class="cn">Game log</h2>${histHtml()}<div class="log" style="margin-top:10px;font-size:14px">${logHtml(220)}</div><div class="row" style="margin-top:14px"><button class="btn" data-act="copylog">Copy log</button><button class="btn" data-act="close">Close</button></div>`); const pn = $('#sheetPn'); pn.scrollTop = pn.scrollHeight; }
+function openLog(showLog) {
+  if (showLog) { S.logOpen = true; store.set('logopen', true); }
+  openSheet(`<h2 class="cn">Card history</h2>${sideHtml(true)}<div class="row" style="margin-top:14px">${S.logOpen ? '<button class="btn" data-act="copylog">Copy log</button>' : ''}<button class="btn" data-act="close">Close</button></div>`);
+  S.sheetKind = 'log'; logBottom();
+}
 function recycleNames(G, pi, idx) { const n = {}; for (const i of idx) { const r = G.P[pi].runes[i]; const d = r ? card(r.c).dom[0] : '?'; n[d] = (n[d] || 0) + 1; } return Object.entries(n).map(([d, k]) => `${k > 1 ? k + ' ' : ''}${d}`).join(', '); }
 /* trash is public: every player's, newest first, with full cards */
 function openTrash(pi) {
@@ -2726,15 +2730,23 @@ function openTrash(pi) {
     <div class="row" style="margin-top:14px"><button class="btn" data-act="plays">Recent plays</button><button class="btn" data-act="close">Close</button></div>`);
   S.sheetKind = 'trash';
 }
-/* the top right of the game log: the last card played, and the whole history of plays one tap away */
-function histHtml() {
+/* the side panel (and the History sheet on phones): every card played, the newest one big; the game log folds open under it */
+function sideHtml(sheet) {
   const G = S.G; if (!G) return '';
   const me = humanSeat(), list = (G.plays || []).slice().reverse(), last = list[0], lc = last && card(last.c);
   const who = p => `${esc(G.names[p.pi])}${p.so !== undefined && card(p.so) ? ' showed it off' : ''} · turn ${p.tn}`;
-  const head = lc ? `<button class="ch-last" data-act="pcard" data-ci="${last.c}" style="--sc:${seatColor(G, last.pi, me)}" title="Read ${esc(lc.name)}"><span class="pth" style="${domStyle(lc)}">${S.art && lc.img ? img(lc, 120) : ''}</span><span><small>Last played</small><b>${esc(lc.name)}</b><small>${who(last)}</small></span></button>` : '<span class="ch-none">No cards played yet</span>';
-  const tog = list.length ? `<button class="btn sm ch-tog" data-act="histtog" aria-expanded="${!!S.histOpen}">Card history <b>${list.length}</b> ${S.histOpen ? '▴' : '▾'}</button>` : '';
-  const rows = S.histOpen && list.length ? `<div class="ch-list">${list.slice(0, 60).map((p, k) => { const c = card(p.c); return `<button class="prow" data-act="pcard" data-ci="${p.c}" style="--sc:${seatColor(G, p.pi, me)}"><span class="pth" style="${domStyle(c)}">${S.art && c.img ? img(c, 120) : ''}</span><span><b>${esc(c.name)}</b><small>${who(p)}${k === 0 ? ' · newest' : ''}</small></span></button>`; }).join('')}</div>` : '';
-  return `<div class="chist" aria-label="Card history"><div class="ch-top">${tog}${head}</div>${rows}</div>`;
+  const art = (c, w) => `<span class="pth" style="${domStyle(c)}">${S.art && c.img ? img(c, w) : `<b class="pth-n">${esc(c.name)}</b>`}</span>`;
+  const hero = lc ? `<button class="ch-last" data-act="pcard" data-ci="${last.c}" style="--sc:${seatColor(G, last.pi, me)}" title="Read ${esc(lc.name)}">${art(lc, 300)}<span><small>Last played</small><b>${esc(lc.name)}</b><small>${who(last)}</small><small class="ch-read">Tap to read</small></span></button>` : '<p class="ch-none">No cards played yet. Every card played shows up here, newest first.</p>';
+  const rows = list.slice(1, 60).map(p => { const c = card(p.c); return `<button class="prow" data-act="pcard" data-ci="${p.c}" style="--sc:${seatColor(G, p.pi, me)}">${art(c, 120)}<span><b>${esc(c.name)}</b><small>${who(p)}</small></span></button>`; }).join('');
+  const tog = `<button class="btn sm ch-tog" data-act="logtog" aria-expanded="${!!S.logOpen}">Log ${S.logOpen ? '▴' : '▾'}</button>`;
+  return `<div class="chist${sheet ? ' insheet' : ''}" aria-label="Card history"><div class="ch-top"><h3>Card history <b>${list.length}</b></h3>${tog}</div>${hero}${rows ? `<div class="ch-list">${rows}</div>` : ''}</div>`
+    + (S.logOpen ? `<div class="log log-mini" aria-label="Game log">${logHtml(sheet ? 220 : 120)}</div>` : '');
+}
+const histHtml = () => sideHtml();
+function logBottom() {
+  const sl = document.querySelector('#app .side-log'), bar = document.querySelector('.bar');
+  if (sl && sl.offsetWidth) sl.style.setProperty('padding-bottom', (bar && bar.offsetWidth && bar.getBoundingClientRect().left >= sl.getBoundingClientRect().left - 2 ? Math.ceil(bar.offsetHeight) + 10 : 10) + 'px', 'important'); // keep the panel clear of the buttons under it
+  document.querySelectorAll('.log-mini').forEach(l => { l.scrollTop = l.scrollHeight; });
 }
 /* every card played face up, newest first; tap one to read it */
 function openPlays() {
@@ -3016,7 +3028,7 @@ document.addEventListener('click', async e => {
     case 'score': S.score = ['rift', 'simple', 'lane'].includes(t.dataset.v) ? t.dataset.v : 'rift'; store.set('score', S.score); if (S.G && S.view === 'game') render(); refreshSettings(); return;
     case 'm3d': S.m3d = t.dataset.v === '1'; store.set('m3d', S.m3d); if (S.G && S.view === 'game') m3dSync(); refreshSettings(); return;
     case 'revpos': S.revpos = t.dataset.v === 'side' ? 'side' : 'middle'; store.set('revpos', S.revpos); document.querySelectorAll('.playrev').forEach(x => x.remove()); refreshSettings(); return;
-    case 'histtog': { S.histOpen = !S.histOpen; store.set('histopen', S.histOpen); document.querySelectorAll('.chist').forEach(x => { x.outerHTML = histHtml(); }); return; }
+    case 'logtog': { S.logOpen = !S.logOpen; store.set('logopen', S.logOpen); document.querySelectorAll('.side-log').forEach(x => { x.innerHTML = sideHtml(); }); if (S.sheet && S.sheetKind === 'log') openLog(); logBottom(); return; }
     case 'setreset': {
       if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
       Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: 650 });
@@ -3024,7 +3036,7 @@ document.addEventListener('click', async e => {
       [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', 650]].forEach(([k, v]) => store.set(k, v));
       setVolumes(); render(); refreshSettings(); toast('Settings restored'); return;
     }
-    case 'logsheet': openLog(); return;
+    case 'logsheet': openLog(t.dataset.v === 'log'); return;
     case 'copylog': copy(G.log.map(l => youFix(l.t)).join('\n')); return;
     case 'trash': openTrash(t.dataset.p !== undefined ? +t.dataset.p : undefined); return;
     case 'chat': openChat(); return;

@@ -315,6 +315,8 @@ function parseCard(c) {
     [/^(?:Other friendly|Your) units enter ready\.?$/i, () => ({ k: 'enterReady' })],
     [/^Units you play to battlefields you control enter ready\.?$/i, () => ({ k: 'enterReadyBf' })],
     [/^I enter ready\.?$/i, () => ({ k: 'selfReady' })],
+    [/^Your \[Deathknell\] effects trigger an additional time\.?$/i, () => ({ k: 'dkExtra' })],
+    [/^Friendly \[Deathknell\] effects here trigger an additional time\.?$/i, () => ({ k: 'dkExtraHere' })],
     [/^I must be assigned combat damage last\.?$/i, () => ({ k: 'backline' })],
     [/^I can't be chosen by enemy spells and abilities\.?$/i, () => ({ k: 'untargetable' })],
     [/^Units can move here from anywhere\.?$/i, () => ({ k: 'moveAnywhere' })],
@@ -325,6 +327,15 @@ function parseCard(c) {
   const ABIL = /^(?:\[(Reaction|Action)\](?:, \[Legion\])? (?:\[>\] )?)?((?:(?:Discard \d+|Kill this|Spend \d+ XP|Exhaust me|Disempower (?:me|this)|\{[^}]+\})(?:, | )?)+): (?:\[(Reaction|Action)\](?:, \[Legion\])? — )?(.+)$/;
   let sents = body.split(/(?<=[.!])\s+(?=[A-Z\[{])/).map(x => x.trim()).filter(Boolean);
   sents = parseAddl(c, fx, sents);
+  // a [Deathknell] effect can run over several sentences ("Draw 1. If it's your Beginning Phase, draw 2 instead."): join them when that reads
+  for (let i = 0; i < sents.length; i++) {
+    const dk = sents[i].match(/\[Deathknell\] (?:\[>\] |— )?(.+)$/); if (!dk) continue;
+    if (!parseDeath(fx, dk[1]).manual.length && !(sents[i + 1] && / instead\.$/.test(sents[i + 1]))) continue;
+    for (let j = i + 1; j < Math.min(sents.length, i + 4) && !/^\[|^When |^At /.test(sents[j]); j++) {
+      const joined = dk[1] + ' ' + sents.slice(i + 1, j + 1).join(' ');
+      if (!parseDeath(fx, joined).manual.length) { sents.splice(i, j - i + 1, sents.slice(i, j + 1).join(' ')); break; }
+    }
+  }
   const spellBody = [];
   let lastAbility = null, prevAbil = false;
   let skipNext = null, trigIdx = null;
@@ -363,7 +374,8 @@ function parseCard(c) {
           else left.push(pt);
         }
         if (left.length) fx.manual.push('While Empowered: ' + left.map(x => /^can/.test(x) ? 'I ' + x : 'I have ' + x).join(' and ') + '.');
-      } else { fx.manual.push('While Empowered: ' + em[1]); trigIdx = [fx.manual.length - 1]; }
+      } else if (/^\[Deathknell\]/.test(em[1])) { const r = parseDeath(fx, em[1].replace(/^\[Deathknell\] —? ?/, '')); fx.empDeath = r.ops; if (r.manual.length) { fx.manual.push('While Empowered: Deathknell: ' + r.manual.join(' ')); trigIdx = [fx.manual.length - 1]; } }
+      else { fx.manual.push('While Empowered: ' + em[1]); trigIdx = [fx.manual.length - 1]; }
       continue;
     }
     const be = s.match(/^When I become \[?Empowered\]?, (.+)$/i);
@@ -387,7 +399,7 @@ function parseCard(c) {
       const m = s.match(re); if (!m) continue;
       const eff = k === 'play' ? m[2] : m[1];
       if (k === 'play' && m[1]) fx.legion = true;
-      const r = parseOps(eff);
+      const r = k === 'death' ? parseDeath(fx, eff) : parseOps(eff);
       if (k === 'attackDefend') { fx.attack = (fx.attack || []).concat(r.ops); fx.defend = (fx.defend || []).concat(r.ops); }
       else if (k === 'playHold') { fx.play = (fx.play || []).concat(r.ops); fx.hold = (fx.hold || []).concat(r.ops); }
       else fx[k] = (fx[k] || []).concat(r.ops);
@@ -408,6 +420,29 @@ function parseCard(c) {
   }
   fx.auto = fx.manual.length === 0;
   return fx;
+}
+/* [Deathknell] text: conditions are checked as the unit dies ("if I died alone", "if I was [Mighty]",
+   "if it's your Beginning Phase ... instead"), so each op carries an `if` that die() tests */
+function parseDeath(fx, eff) {
+  const cap = x => x.charAt(0).toUpperCase() + x.slice(1).replace(/[.!]?$/, '.');
+  let e = eff.replace(/\([^()]*\)/g, '').replace(/\[>\]/g, '').replace(/\s+/g, ' ').trim().replace(/\bat my battlefield\b/gi, 'here');
+  let m;
+  for (const [re, k] of [[/^If I died alone, (.+)$/i, 'alone'], [/^If I didn't die alone, (.+)$/i, 'notAlone'], [/^If I was \[Mighty\], (.+)$/i, 'mighty']]) {
+    if ((m = e.match(re))) { const r = parseOps(cap(m[1])); r.ops.forEach(o => { o.if = k; }); return r; }
+  }
+  if ((m = e.match(/^(.+?[.!]) If it's your Beginning Phase, (.+?) instead\.?$/i))) {
+    const a = parseOps(m[1]), b = parseOps(cap(m[2]));
+    if (!a.manual.length && !b.manual.length) return { ops: a.ops.map(o => Object.assign(o, { if: 'notBegin' })).concat(b.ops.map(o => Object.assign(o, { if: 'begin' }))), manual: [] };
+  }
+  if (/^Recycle me to ready your runes\.?$/i.test(e)) return { ops: [{ op: 'recycleSelf', ops: [{ op: 'readyRunes', n: 99 }] }], manual: [] };
+  if (/^Repeat this gear's play effect\.?$/i.test(e) && fx.play && fx.play.length) return { ops: JSON.parse(JSON.stringify(fx.play)), manual: [] };
+  if ((m = e.match(/^You may play a unit with cost no more than \{(\d+)\} and no more than \{A\} from your trash, ignoring its cost\.?$/i))) return { ops: [{ op: 'freePlay', from: 'trash', maxE: +m[1], maxP: 1, free: 'all', may: true }], manual: [] };
+  if (/^Play a unit from your hand to your base, ignoring its Energy cost\.?$/i.test(e)) return { ops: [{ op: 'freePlay', from: 'hand', free: 'energy' }], manual: [] };
+  if (/^Banish the top card of your Main Deck\. You may play it, ignoring its Energy cost\.?$/i.test(e)) return { ops: [{ op: 'freePlay', from: 'top', free: 'energy', may: true }], manual: [] };
+  if (/^Choose an opponent\. They reveal their hand\. You can look at their facedown cards this turn\. Gain (\d+) XP\.?$/i.test(e)) return { ops: [{ op: 'revealHand' }, { op: 'xp', n: +e.match(/Gain (\d+) XP/i)[1] }], manual: [] };
+  const r = parseOps(e);
+  if (/^You may kill /i.test(e)) r.ops.forEach(o => { if (o.op === 'kill' && o.t) o.t.upTo = true; });
+  return r;
 }
 function labelTrig(k) { return ({ sdBegin: 'Showdown begins: ', play: 'On play: ', conquer: 'On conquer: ', hold: 'On hold: ', death: 'Deathknell: ', attack: 'On attack: ', move: 'On move: ', defend: 'On defend: ', begin: 'Beginning: ', end: 'End of turn: ', becomeEmp: 'When Empowered: ', bfConquer: 'Conquer here: ', bfHold: 'Hold here: ', youConquer: 'When you conquer: ', youHold: 'When you hold: ', exhausted: 'When exhausted: ' })[k] || ''; }
 

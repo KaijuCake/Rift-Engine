@@ -1031,7 +1031,7 @@ function combatFinish(G) {
   for (const [u, n] of Object.entries(c.toD || {})) { const o = G.O[u]; if (!o || !inPlay(o)) continue; o.dmg += n; if (n > 0) for (const q of aSeats) hitBy(o, q); }
   for (const [u, n] of Object.entries(c.toA || {})) { const o = G.O[u]; if (!o || !inPlay(o)) continue; o.dmg += n; if (n > 0) for (const q of dSeats0) hitBy(o, q); }
   const dead = [...A.filter(o => o.dmg > 0 && (o.dmg >= might(G, o, 'att') || executed(G, o))), ...D.filter(o => o.dmg > 0 && (o.dmg >= might(G, o, 'def') || executed(G, o)))];
-  for (const o of dead) { if (o.dmg < might(G, o, A.includes(o) ? 'att' : 'def')) burnLog(G, o); die(G, o); }
+  dieBatch(G, dead, o => (A.includes(o) ? 'att' : 'def'));
   for (const o of all(G, x => x.zone === 'bf' && x.bf === bf)) { o.dmg = 0; o.by = undefined; }
   const A2 = sideUnitsAt(G, bf, att), D2 = enemyUnitsAt(G, bf, att);
   if (A2.length && !D2.length) { log(G, `${G.names[att]} wins the combat.`, att); if (unitsAt(G, bf, att).length) conquer(G, att, bf); }
@@ -1094,14 +1094,32 @@ function trashObj(G, o) {
   if (o.tok) { o.zone = 'gone'; delete G.O[o.uid]; return; }
   o.zone = 'trash'; p.trash.push(o.uid);
 }
+/* G._batch: units dying at the same moment (combat damage, lethal damage checked together, "kill all"), with where they
+   stood and their Might then, so "if I died alone" counts the others that died beside me and "if I was [Mighty]" uses combat Might */
+function dieBatch(G, list, roleOf) {
+  G._batch = list.map(o => ({ uid: o.uid, ctl: o.ctl, zone: o.zone, bf: o.bf, m: might(G, o, roleOf ? roleOf(o) : undefined) }));
+  try { for (const o of list) { if (roleOf && o.dmg < might(G, o, roleOf(o))) burnLog(G, o); die(G, o); } } finally { G._batch = null; }
+}
 function die(G, o) {
   if (!inPlay(o)) return;
-  const c = C(o), ctl = o.ctl, at = o.bf;
+  const c = C(o), ctl = o.ctl, at = o.bf, zone = o.zone, emp = !!o.emp;
+  const B = G._batch || [], me = B.find(x => x.uid === o.uid);
+  const sameLoc = x => (zone === 'bf' ? x.zone === 'bf' && x.bf === at : x.zone === 'base' && x.ctl === ctl);
+  const others = all(G, x => x.uid !== o.uid && inPlay(x) && isUnit(x) && !x.fd && !isEnemy(G, x.ctl, ctl) && sameLoc(x)).length
+    + B.filter(x => x.uid !== o.uid && G.O[x.uid] && !inPlay(G.O[x.uid]) && isUnit(G.O[x.uid]) && !isEnemy(G, x.ctl, ctl) && sameLoc(x)).length;
+  const flags = { alone: others === 0, notAlone: others > 0, mighty: (me ? me.m : might(G, o)) >= 5, begin: G.inBegin === ctl, notBegin: G.inBegin !== ctl };
+  // extra triggers: "Your [Deathknell] effects trigger an additional time" and "Friendly [Deathknell] effects here ..."
+  const srcs = all(G, x => x.uid !== o.uid && inPlay(x) && !x.fd && !isEnemy(G, x.ctl, ctl));
+  const extra = srcs.filter(x => C(x).fx.statics.some(s => s.k === 'dkExtra')).length
+    + (zone === 'bf' ? srcs.filter(x => x.zone === 'bf' && x.bf === at && C(x).fx.statics.some(s => s.k === 'dkExtraHere')).length : 0);
   log(G, `${nm(o)} dies.`, ctl);
-  const deathOps = c.fx.death;
+  const all0 = (c.fx.death || []).concat(emp && c.fx.empDeath ? c.fx.empDeath : []);
+  const deathOps = all0.filter(x => !x.if || flags[x.if]);
   trashObj(G, o);
-  if (deathOps) queueOps(G, deathOps, o, ctl, at);
-  if (c.fx.manual.some(x => x.startsWith('Deathknell'))) { log(G, `✋ Resolve by hand — ${c.name}: ${c.fx.manual.filter(x => x.startsWith('Deathknell')).join(' ')}`, ctl); G.manualFlag = (G.manualFlag || 0) + 1; }
+  if (all0.length && !deathOps.length) log(G, `${c.name}'s Deathknell doesn't apply (${all0[0].if === 'alone' ? 'it wasn\'t alone' : all0[0].if === 'notAlone' ? 'it died alone' : all0[0].if === 'mighty' ? 'it wasn\'t Mighty' : 'condition not met'}).`, ctl);
+  if (deathOps.length) for (let k = 0; k <= extra; k++) { if (k) log(G, `${c.name}'s Deathknell triggers again.`, ctl); queueOps(G, deathOps, o, ctl, at); }
+  const man = c.fx.manual.filter(x => x.startsWith('Deathknell') || (emp && x.startsWith('While Empowered: Deathknell')));
+  if (man.length) { log(G, `✋ Resolve by hand — ${c.name}: ${man.join(' ')}`, ctl); G.manualFlag = (G.manualFlag || 0) + 1; }
 }
 
 /* ------------------------------------------------------------ effects queue */
@@ -1194,7 +1212,7 @@ function runOp(G, op) {
       break;
     }
     case 'dmg': for (const o of T) { o.dmg += op.n; hitBy(o, pi); log(G, `${sn} deals ${op.n} to ${nm(o)}.`, pi); } break;
-    case 'kill': for (const o of T) { log(G, `${sn} kills ${nm(o)}.`, pi); die(G, o); } break;
+    case 'kill': for (const o of T) log(G, `${sn} kills ${nm(o)}.`, pi); dieBatch(G, T); break;
     case 'might': for (const o of T) { o.tmp += op.n; log(G, `${nm(o)} gets ${op.n > 0 ? '+' : ''}${op.n} might this turn.`, pi); } break;
     case 'grant': for (const o of T) { o.grant[op.k] = op.n; log(G, `${nm(o)} gains ${op.k} this turn.`, pi); } break;
     case 'buff': for (const o of T) { if (!o.buff) { o.buff = 1; log(G, `${nm(o)} is buffed.`, pi); } } break;
@@ -1217,6 +1235,42 @@ function runOp(G, op) {
       if (!plan) { log(G, `${G.names[pi]} can't pay for ${sn}'s effect.`, pi); break; }
       G.pend = { pi, kind: 'choice', label: `${sn}: pay ${costText(op.cost)}?`, options: [`Pay ${costText(op.cost)}`, 'Don\'t pay'], what: 'mayPay', op };
       if (G.bots[pi]) { const P = G.pend; G.pend = null; resolveChoice(G, pi, P, botChoice(G, pi, P)); }
+      break;
+    }
+    case 'recycleSelf': {
+      // Ekko, Recurrent: "Recycle me to ready your runes" — optional: recycling puts me on the bottom of the Main Deck
+      if (!src || src.zone !== 'trash') break;
+      G.pend = { pi, kind: 'choice', label: `${C(src).name}: recycle it to ready your runes?`, options: ['Recycle and ready runes', 'Keep it in the trash'], what: 'recycleSelf', op };
+      if (G.bots[pi]) { const P = G.pend; G.pend = null; resolveChoice(G, pi, P, botChoice(G, pi, P)); }
+      break;
+    }
+    case 'freePlay': {
+      // Deathknell plays: a unit from hand (Rift Herald), a unit from trash (Glasc Mixologist), the banished top card (Clocktower Guardian)
+      let pool;
+      if (op.from === 'top') {
+        if (!p.deck.length) break;
+        const u = p.deck.shift(), b = G.O[u]; b.zone = 'banish'; (p.banish = p.banish || []).push(u);
+        log(G, `${sn} banishes ${C(b).name} from the top of ${G.names[pi] === 'You' ? 'your' : G.names[pi] + "'s"} Main Deck.`, pi);
+        if (C(b).type === 'S') { log(G, `✋ Resolve by hand — ${sn}: you may play ${C(b).name} without paying its Energy cost.`, pi); G.manualFlag = (G.manualFlag || 0) + 1; break; }
+        pool = [u];
+      } else pool = (op.from === 'trash' ? p.trash : p.hand).filter(u => C(G.O[u]).type === 'U');
+      const ok = pool.filter(u => { const c = C(G.O[u]);
+        if (op.maxE !== undefined && (c.e || 0) > op.maxE) return false;
+        if (op.maxP !== undefined && (c.p || 0) > op.maxP) return false;
+        return op.free === 'all' || !!planPay(G, pi, { e: 0, reqs: costReqs(c) }); });
+      if (!ok.length) { log(G, `${sn}: nothing to play.`, pi); break; }
+      ok.sort((x, y) => (C(G.O[y]).e || 0) - (C(G.O[x]).e || 0));
+      const opts = ok.slice(0, 8).map(u => `Play ${C(G.O[u]).name}`).concat(op.may || op.from === 'top' ? ['Don\'t play'] : []);
+      G.pend = { pi, kind: 'choice', label: `${sn}: play a ${op.from === 'top' ? 'card' : 'unit'} ${op.free === 'all' ? 'for free' : 'without paying its Energy cost'}`, options: opts, what: 'freePlay', uids: ok.slice(0, 8), op };
+      if (G.bots[pi] || (opts.length === 1)) { const P = G.pend; G.pend = null; resolveChoice(G, pi, P, 0); }
+      break;
+    }
+    case 'revealHand': {
+      // Scuttle Crab: an opponent reveals their hand (the one with the most cards when there's a choice)
+      const opp = seatsAfter(G, pi).filter(q => isEnemy(G, q, pi)).sort((a, b) => G.P[b].hand.length - G.P[a].hand.length)[0];
+      if (opp === undefined) break;
+      const h = G.P[opp].hand.map(u => C(G.O[u]).name);
+      log(G, `${G.names[opp]} reveals their hand${h.length ? ': ' + h.join(', ') : ' (it\'s empty)'}.`, pi);
       break;
     }
     case 'predict': {
@@ -1301,6 +1355,18 @@ function runOp(G, op) {
     case '_toTrash': { const o = G.O[op.src]; if (o && o.zone === 'resolving') { resetObj(o); o.zone = 'trash'; G.P[o.own].trash.push(o.uid); } break; }
   }
 }
+/* put a unit or gear into play from hand, trash or the banished pile without paying Energy (op.free 'all': no cost at all) */
+function freePut(G, pi, u, op) {
+  const p = G.P[pi], o = G.O[u], c = C(o);
+  if (op.free !== 'all') { const plan = planPay(G, pi, { e: 0, reqs: costReqs(c) }); if (!plan) { log(G, `${G.names[pi]} can't pay the Power for ${c.name}.`, pi); return; } doPay(G, pi, plan); }
+  for (const k of ['hand', 'trash', 'banish', 'deck']) { const a = p[k] || [], j = a.indexOf(u); if (j >= 0) a.splice(j, 1); }
+  resetObj(o); o.zone = 'base'; o.bf = -1; o.ctl = pi;
+  if (c.type === 'U') o.exh = !(selfEntersReady(G, pi, o)); else o.exh = !!c.fx.entersExh;
+  G.plays = G.plays || []; G.plays.push({ id: (G.playN = (G.playN || 0) + 1), c: o.c, pi, tn: G.tn }); if (G.plays.length > 24) G.plays.shift();
+  log(G, `${G.names[pi]} plays ${c.name} to base${op.free === 'all' ? ' for free' : ' without paying Energy'}.`, pi);
+  if (c.fx.play && !c.fx.legion) queueOps(G, c.fx.play, o, pi);
+  manualNote(G, o, 'play');
+}
 function costText(k) { return (k.e ? `{${k.e}}` : '') + Object.entries(k.p || {}).map(([d, n]) => `{${d}}`.repeat(n)).join('') + '{A}'.repeat(k.any || 0) || '{0}'; }
 function resolveChoice(G, pi, P, i) {
   const p = G.P[pi], op = P.op;
@@ -1310,6 +1376,15 @@ function resolveChoice(G, pi, P, i) {
     const paid = doPay(G, pi, plan); log(G, `${G.names[pi]} pays ${costText(op.cost)}${paid ? ' (' + paid + ')' : ''}.`, pi);
     const sub = op.ops.map(x => Object.assign(JSON.parse(JSON.stringify(x)), { src: op.src, ctl: op.ctl, here: op.here }));
     G.q.unshift(...sub);
+  } else if (P.what === 'recycleSelf') {
+    const o = G.O[op.src];
+    if (i !== 0 || !o || o.zone !== 'trash') { log(G, `${G.names[pi]} keeps ${o ? C(o).name : 'it'} in the trash.`, pi); return; }
+    p.trash.splice(p.trash.indexOf(o.uid), 1); o.zone = 'deck'; p.deck.push(o.uid);
+    log(G, `${G.names[pi]} recycles ${C(o).name}.`, pi);
+    G.q.unshift(...op.ops.map(x => Object.assign(JSON.parse(JSON.stringify(x)), { src: op.src, ctl: op.ctl, here: op.here })));
+  } else if (P.what === 'freePlay') {
+    const u = P.uids[i]; if (u === undefined) { log(G, `${G.names[pi]} doesn't play anything.`, pi); return; }
+    freePut(G, pi, u, op);
   } else if (P.what === 'predict') {
     if (i === 1 && p.deck.length) { const u = p.deck.shift(); p.deck.push(u); log(G, `${G.names[pi]} predicts and recycles the top card.`, pi); }
     else log(G, `${G.names[pi]} predicts and keeps the top card.`, pi);
@@ -1332,6 +1407,7 @@ function botPredict(G, pi, P) {
 }
 function botChoice(G, pi, P) {
   if (P.what === 'mayPay') return 0;
+  if (P.what === 'recycleSelf' || P.what === 'freePlay') return 0;
   if (P.what === 'predict') { const top = G.P[pi].deck[0]; const c = top !== undefined && C(G.O[top]); return c && (c.e > countReady(G, pi) + 2) ? 1 : 0; }
   return 0;
 }
@@ -1352,7 +1428,7 @@ function cleanup(G) {
     const role = o => G.sd && G.sd.bf === o.bf && o.zone === 'bf' ? (isFriend(G, o.ctl, G.sd.att) ? 'att' : 'def') : undefined;
     const dead = all(G, o => inPlay(o) && isUnit(o) && o.dmg > 0 && (o.dmg >= might(G, o, role(o)) || executed(G, o)));
     if (!dead.length) break;
-    for (const o of dead) { if (o.dmg < might(G, o, role(o))) burnLog(G, o); die(G, o); }
+    dieBatch(G, dead, role);
   }
   G.bfs.forEach((b, i) => {
     if (G.sd && G.sd.bf === i) return;
@@ -1364,7 +1440,7 @@ function cleanup(G) {
 /* ------------------------------------------------------------ turn flow */
 function startTurn(G, pi) {
   const p = G.P[pi];
-  G.turn = pi; G.phase = 'main';
+  G.turn = pi; G.phase = 'main'; G.inBegin = pi;
   log(G, `— Turn ${G.tn}: ${G.names[pi]} —`, pi);
   for (const r of p.runes) r.exh = false;
   for (const o of all(G, x => (inPlay(x) || x.zone === 'legend') && x.ctl === pi)) o.exh = false;
@@ -1391,6 +1467,7 @@ function startTurn(G, pi) {
   p.started = true;
   emptyPool(G, pi);
   processQ(G);
+  G.inBegin = null;
 }
 function endTurn(G, pi) {
   if (window_(G, pi) !== 'main') return { err: 'You can\'t end the turn right now.' };

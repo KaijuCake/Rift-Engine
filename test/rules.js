@@ -460,7 +460,7 @@ function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.ac
   const G = setup(); const cg = give(G, 0, 'Clocktower Guardian'); payFor(G, 0, cg); cast(G, 0, cg);
   check(G.pend && G.pend.kind === 'predict' && G.pend.n === 3, 'Clocktower Guardian predicts 3 when played');
   check(!G.log.some(l => /Resolve by hand/.test(l.t)), 'Clocktower Guardian\'s Deathknell is not flagged on play');
-  check(byName('Clocktower Guardian').fx.manual.length === 1 && /^Deathknell: .*You may play it/.test(byName('Clocktower Guardian').fx.manual[0]), 'Deathknell keeps its second sentence');
+  check(!byName('Clocktower Guardian').fx.manual.length && byName('Clocktower Guardian').fx.death[0].op === 'freePlay' && byName('Clocktower Guardian').fx.death[0].from === 'top', 'Clocktower Guardian\'s two-sentence Deathknell runs by itself');
   check(byName('Ornn, Blacksmith').fx.manual.every(x => /^On (play|hold): .*Then recycle the rest/.test(x)), 'play-or-hold follow-on sentences stay with their trigger');
 }
 {
@@ -491,6 +491,77 @@ function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.ac
 {
   const G = setup(); const d = byName('Diana, Lunari'); const op = d.fx.sdBegin[0];
   check(op.op === 'mayPay' && op.ops.some(x => x.op === 'revealDraw') && d.fx.sdBegin.length === 1, 'Diana: the reveal and draw happen only if you pay');
+}
+
+/* Deathknell: conditions checked as the unit dies, extra triggers, Empowered Deathknell, free plays */
+{
+  const kill = (G, o, pi) => RB.act(G, pi === undefined ? 0 : pi, { t: 'manual', op: 'kill', uid: o.uid });
+  const hand = (G, pi) => G.P[pi || 0].hand.length;
+  let G = setup(); let lp = give(G, 0, 'Lonely Poro', 'base'); let h = hand(G); kill(G, lp);
+  check(lp.zone === 'trash' && hand(G) === h + 1, 'Lonely Poro draws 1 when it dies alone (hand ' + h + ' to ' + hand(G) + ')');
+  G = setup(); lp = give(G, 0, 'Lonely Poro', 'base'); give(G, 0, 'Clockwork Keeper', 'base'); h = hand(G); kill(G, lp);
+  check(hand(G) === h, 'Lonely Poro draws nothing when another friendly unit is with it');
+  check(G.log.some(l => /Lonely Poro's Deathknell doesn't apply/.test(l.t)), 'the log says why Lonely Poro drew nothing');
+  G = setup(); lp = give(G, 0, 'Lonely Poro', 'base'); lp.zone = 'bf'; lp.bf = 0; const foe = give(G, 1, 'Clockwork Keeper', 'base'); foe.zone = 'bf'; foe.bf = 0; give(G, 0, 'Clockwork Keeper', 'base'); h = hand(G); kill(G, lp);
+  check(hand(G) === h + 1, 'enemy units and friendly units elsewhere do not stop Lonely Poro being alone');
+  G = setup(); let yp = give(G, 0, 'Loyal Poro', 'base'); h = hand(G); kill(G, yp);
+  check(hand(G) === h, 'Loyal Poro draws nothing when it dies alone');
+  G = setup(); yp = give(G, 0, 'Loyal Poro', 'base'); give(G, 0, 'Clockwork Keeper', 'base'); h = hand(G); kill(G, yp);
+  check(hand(G) === h + 1, 'Loyal Poro draws 1 when it does not die alone');
+  // dying together: Kog'Maw's 4 damage kills both poros at once, so neither died alone
+  G = setup(); const kg = give(G, 0, "Kog'Maw, Caustic", 'base'); lp = give(G, 0, 'Lonely Poro', 'base'); yp = give(G, 0, 'Loyal Poro', 'base'); h = hand(G); kill(G, kg);
+  check(lp.zone === 'trash' && yp.zone === 'trash' && hand(G) === h + 1, 'poros dying together count each other: only Loyal Poro draws (' + (hand(G) - h) + ' drawn)');
+  // Kog'Maw hits only its own location
+  G = setup(); const kg2 = give(G, 0, "Kog'Maw, Caustic", 'base'); kg2.zone = 'bf'; kg2.bf = 0;
+  const near = give(G, 1, 'Clockwork Keeper', 'base'); near.zone = 'bf'; near.bf = 0; const far = give(G, 1, 'Clockwork Keeper', 'base'); kill(G, kg2);
+  check(near.zone === 'trash' && far.zone === 'base', "Kog'Maw deals 4 only at its battlefield (" + near.zone + ', ' + far.zone + ')');
+  // Karthus: Deathknell effects trigger an additional time
+  G = setup(); give(G, 0, 'Karthus, Eternal', 'base'); const ws = give(G, 0, 'Watchful Sentry', 'base'); h = hand(G); kill(G, ws);
+  check(hand(G) === h + 2, 'with Karthus in play, Watchful Sentry draws twice (' + (hand(G) - h) + ')');
+  G = setup(); give(G, 1, 'Karthus, Eternal', 'base'); const ws2 = give(G, 0, 'Watchful Sentry', 'base'); h = hand(G); kill(G, ws2);
+  check(hand(G) === h + 1, "an opponent's Karthus doesn't double your Deathknell");
+  // Unsung Hero: only if it was Mighty
+  G = setup(); let uh = give(G, 0, 'Unsung Hero', 'base'); h = hand(G); kill(G, uh);
+  check(hand(G) === h, 'Unsung Hero below 5 Might draws nothing');
+  G = setup(); uh = give(G, 0, 'Unsung Hero', 'base'); uh.tmp = 10; h = hand(G); kill(G, uh);
+  check(hand(G) === h + 2, 'Mighty Unsung Hero draws 2');
+  // LeBlanc: draw 2 instead in your Beginning Phase
+  G = setup(); let lb = give(G, 0, 'LeBlanc, Fragmented', 'base'); h = hand(G); kill(G, lb);
+  check(hand(G) === h + 1, 'LeBlanc draws 1 in the main phase');
+  G = setup(); lb = give(G, 0, 'LeBlanc, Fragmented', 'base'); G.inBegin = 0; h = hand(G); kill(G, lb);
+  check(hand(G) === h + 2, 'LeBlanc draws 2 in your Beginning Phase');
+  // Ekko: recycle it to ready your runes (optional)
+  G = setup(); runes(G, 0, ['Mind', 'Mind', 'Mind']); G.P[0].runes.forEach(r => { r.exh = true; }); const ek = give(G, 0, 'Ekko, Recurrent', 'base'); kill(G, ek);
+  check(G.pend && G.pend.kind === 'choice' && G.pend.what === 'recycleSelf', 'Ekko asks whether to recycle it');
+  RB.act(G, 0, { t: 'answer', choice: 0 });
+  check(ek.zone === 'deck' && G.P[0].deck[G.P[0].deck.length - 1] === ek.uid && G.P[0].runes.every(r => !r.exh), 'Ekko goes to the bottom of the deck and the runes ready');
+  // Empowered Deathknell
+  G = setup(); let bw = give(G, 0, 'Baccai Witherclaw', 'base'); let r0 = G.P[0].runes.length; kill(G, bw);
+  check(G.P[0].runes.length === r0, 'Baccai Witherclaw not Empowered channels nothing');
+  G = setup(); bw = give(G, 0, 'Baccai Witherclaw', 'base'); bw.emp = true; r0 = G.P[0].runes.length; kill(G, bw);
+  check(G.P[0].runes.length === r0 + 2, 'Empowered Baccai Witherclaw channels 2 runes');
+  // Mournful Spirit: the kill is optional
+  G = setup(); const ms = give(G, 0, 'Mournful Spirit', 'base'); const keep = give(G, 0, 'Clockwork Keeper', 'base'); kill(G, ms);
+  check(G.pend && G.pend.kind === 'target' && G.pend.upTo, 'Mournful Spirit lets you choose no target');
+  RB.act(G, 0, { t: 'answer', uids: [] });
+  check(keep.zone === 'base' && !G.pend, 'skipping Mournful Spirit kills nothing');
+  // Rift Herald: play a unit from hand without paying Energy
+  G = setup(); const rh = give(G, 0, 'Rift Herald', 'base'); const inh = give(G, 0, 'Clockwork Keeper', 'hand'); runes(G, 0, Array(4).fill(RB.card(inh.c).dom[0])); kill(G, rh);
+  if (G.pend && G.pend.what === 'freePlay') RB.act(G, 0, { t: 'answer', choice: G.pend.uids.indexOf(inh.uid) });
+  check(inh.zone === 'base', 'Rift Herald puts a unit from hand into play (' + inh.zone + ')');
+  // Glasc Mixologist: a cheap unit from the trash, for free
+  G = setup(); const gm = give(G, 0, 'Glasc Mixologist', 'base'); const tr = give(G, 0, 'Watchful Sentry', 'hand'); G.P[0].hand.splice(G.P[0].hand.indexOf(tr.uid), 1); tr.zone = 'trash'; G.P[0].trash.push(tr.uid); kill(G, gm);
+  check(G.pend && G.pend.what === 'freePlay' && G.pend.options.includes("Don't play"), 'Glasc Mixologist offers a unit from the trash');
+  RB.act(G, 0, { t: 'answer', choice: G.pend.uids.indexOf(tr.uid) });
+  check(tr.zone === 'base', 'Glasc Mixologist plays it');
+  // Clocktower Guardian banishes the top card; Scuttle Crab reveals a hand and gains 1 XP
+  G = setup(); const cgd = give(G, 0, 'Clocktower Guardian', 'base'); const top = G.P[0].deck[0]; kill(G, cgd);
+  check(G.O[top].zone !== 'deck' || G.P[0].deck[0] !== top, 'Clocktower Guardian banishes the top card of the deck');
+  G = setup(); const sc = give(G, 0, 'Scuttle Crab', 'base'); const xp0 = G.P[0].xp; kill(G, sc);
+  check(G.P[0].xp === xp0 + 1 && G.log.some(l => /reveals their hand/.test(l.t)), 'Scuttle Crab reveals a hand and gains 1 XP');
+  // no Deathknell is left to resolve by hand
+  const left = [...new Set(RB.cards().filter(c => c.fx.manual.some(x => /Deathknell/.test(x))).map(c => c.name))];
+  check(!left.length, 'every Deathknell runs by itself (left: ' + left.join(', ') + ')');
 }
 
 if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }
