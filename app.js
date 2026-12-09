@@ -3024,7 +3024,7 @@ function showZoom(el) {
 function hideZoom() { clearTimeout(zoomTimer); zoomFor = null; zoomEl.classList.remove('on'); }
 document.addEventListener('pointerover', e => {
   if (!canHover.matches || e.pointerType === 'touch') return;
-  const el = e.target.closest('.cd[data-u],.cd[data-mu],.cd[data-pu],.cd[data-ci],.bf .band button[data-bf]');
+  const el = e.target.closest('.cd[data-u],.cd[data-pu],.cd[data-ci],.bf .band button[data-bf]');
   if (!el) { if (zoomFor) hideZoom(); return; }
   if (el === zoomFor) return;
   zoomFor = el; clearTimeout(zoomTimer);
