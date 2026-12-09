@@ -83,7 +83,7 @@ function drop(inst) {
 
 /* the champions that should be standing on the board now: [{ uid, url, spec }] */
 export function sync(list) {
-  if (!ensure()) return;
+  if (!ensure()) return false; // no WebGL here: app.js turns 3D off for this visit
   const want = new Set(list.map(x => String(x.uid)));
   for (const inst of [...st.insts.values()]) if (!want.has(inst.uid) && !inst.dying && !inst.leaving) {
     inst.leaving = true; // moved off the battlefield without dying: shrink away
@@ -156,6 +156,7 @@ function cardRect(inst) {
 function kick() { if (!st.raf && st.insts.size) { st.last = performance.now(); st.raf = requestAnimationFrame(frame); } }
 function frame(now) {
   st.raf = 0;
+  if (PHONE() && now - st.last < 30 && !document.hidden) { st.raf = requestAnimationFrame(frame); return; } // about 30 frames a second on phones, to save battery
   if (!document.querySelector('#app .bf')) { clear(); return; } // left the game screen
   const dt = Math.min(0.05, (now - st.last) / 1000); st.last = now;
   for (const inst of [...st.insts.values()]) {
