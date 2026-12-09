@@ -706,6 +706,26 @@ button.pool .pe{font-weight:800;color:var(--acc)}
   .lanes .ln-arena.n4 .bf .band button{font-size:13px}
 }
 @media (prefers-reduced-motion:reduce){.lanes.tilt .ln-arena{transform:none}}
+
+/* played cards docked above the action buttons instead of the middle of the screen */
+.playrev.side{left:auto;top:auto;right:10px;bottom:var(--rb,100px);width:min(160px,36vw);transform:none}
+.playrev.side .prh{font-size:14px;line-height:1.15;background:rgba(10,14,20,.78);border-radius:8px;padding:4px 8px;text-shadow:none;margin-bottom:5px}
+.playrev.side .prh small{display:block;font-size:11px}
+.playrev.side img,.playrev.side .zt{border-radius:10px}
+.playrev.side .zt{padding:10px}.playrev.side .zt b{font-size:16px}.playrev.side .rt{font-size:12px}
+@media(min-width:1100px){.playrev.side{right:0;width:320px;padding:0 20px;display:flex;flex-direction:column;align-items:center}.playrev.side .prh{align-self:stretch;text-align:center}.playrev.side img{width:min(200px,calc((100dvh - 470px) * .72));min-width:110px}.playrev.side .zt{width:100%}}
+/* card history in the top right of the game log */
+.chist{position:sticky;top:-10px;z-index:2;margin:-10px -10px 8px;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+.sheet .chist,#sheetPn .chist{top:-2px;margin:8px 0;border:1px solid var(--line);border-radius:12px}
+.ch-top{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap}
+.ch-last{display:flex;align-items:center;gap:8px;max-width:200px;padding:4px 8px 4px 4px;border-radius:9px;border:1px solid var(--line);border-left:4px solid var(--sc);background:var(--panel2);color:var(--ink);text-align:left;cursor:pointer}
+.ch-last .pth{width:30px;height:42px}
+.ch-last b{display:block;font-size:13px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px}
+.ch-last small{display:block;font-size:11px;color:var(--mute);line-height:1.2}
+.ch-tog{white-space:nowrap}.ch-tog b{font-weight:700}
+.ch-none{font-size:12px;color:var(--mute)}
+.ch-list{display:grid;gap:5px;max-height:min(46vh,340px);overflow:auto;margin-top:8px}
+.ch-list .prow{padding:4px;gap:8px}.ch-list .prow b{font-size:13px}.ch-list .prow small{font-size:11px}.ch-list .pth{width:28px;height:39px}
 </style>
 <script src="engine.js"></script>
 <script src="net.js"></script>

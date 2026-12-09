@@ -7,7 +7,7 @@ const RB = window.RB, NET = window.RiftNet;
 const IN_CLAUDE = !!(window.claude && window.claude.use);
 const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rift.' + k, JSON.stringify(v)); } catch (e) {} } };
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   preview: null, previewName: '', importText: '', tempDeck: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
@@ -1061,14 +1061,14 @@ function renderGame() {
     <div class="ln-stage"><section class="arena ln-arena n${cols}" style="--nb:${cols}">${bfs}</section></div>
     <section class="side me${sideCls(me)}" style="--sc:var(--acc)">${moveBase}${laneRow(me, objs, withGear, 'me')}</section>
     <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
-  </div><aside class="side-log log" aria-label="Game log">${logHtml(160)}</aside></div>
+  </div><aside class="side-log log" aria-label="Game log">${histHtml()}${logHtml(160)}</aside></div>
   ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   else $('#app').innerHTML = `<div class="game"><div class="${tableCls}"${tableStyle}>
     ${turnbarHtml()}${match}${duel ? oppSide(op) : `<div class="opps" style="--k:${opps.length}">${opps.map(oppSide).join('')}</div>`}
     <section class="arena n${cols}" style="--nb:${cols}">${bfs}</section>
     <section class="side me${sideCls(me)}" style="--sc:var(--acc)">${matHtml(me, objs, withGear)}${canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : ''}${runeRowHtml(me)}${hudHtml(me, 'me')}</section>
     <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
-  </div><aside class="side-log log" aria-label="Game log">${logHtml(160)}</aside></div>
+  </div><aside class="side-log log" aria-label="Game log">${histHtml()}${logHtml(160)}</aside></div>
   ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   const ph = performance.now(); document.documentElement.style.setProperty('--ph12', `-${(ph % 1200).toFixed(0)}ms`); document.documentElement.style.setProperty('--ph14', `-${(ph % 1400).toFixed(0)}ms`);
   restoreScrolls(scrolls);
@@ -1143,14 +1143,17 @@ function bigCardHtml(c) {
 function showPlay(p, n) {
   const G = S.G, c = card(p.c); if (!c) return;
   document.querySelectorAll('.playrev').forEach(x => x.remove());
-  const el = document.createElement('div'); el.className = 'playrev'; el.setAttribute('role', 'status');
+  const side = S.revpos === 'side';
+  const el = document.createElement('div'); el.className = 'playrev' + (side ? ' side' : ''); el.setAttribute('role', 'status');
+  if (side) { const bar = document.querySelector('.bar'); el.style.setProperty('--rb', ((bar ? bar.offsetHeight : 0) + 10) + 'px'); }
   el.style.setProperty('--sc', seatColor(G, p.pi, humanSeat()));
   const you = G.names[p.pi] === 'You', so = p.so !== undefined && card(p.so);
   const verb = so ? `${you ? 'show' : 'shows'} off${p.hand ? ' from hand' : ''} <small>for ${esc(so.name)}</small>` : you ? 'play' : 'plays';
   el.innerHTML = `<div class="prh">${esc(G.names[p.pi])} ${verb}${n > 1 ? ` <small>+${n - 1} more in Plays</small>` : ''}</div>${bigCardHtml(c)}`;
   el.addEventListener('click', () => { el.remove(); openPlays(); });
   document.body.appendChild(el);
-  const ms = RM() ? 2600 : 2400;
+  const ms = side ? 3400 : RM() ? 2600 : 2400;
+  if (side) { if (!RM()) el.animate([{ opacity: 0, transform: 'translateX(40px)' }, { opacity: 1, transform: 'none', offset: 0.08 }, { opacity: 1, transform: 'none', offset: 0.9 }, { opacity: 0, transform: 'translateX(20px)' }], { duration: ms, easing: 'ease-out', fill: 'forwards' }); setTimeout(() => el.remove(), ms + 50); return; }
   if (!RM()) revealHalo(el.getBoundingClientRect(), domCol(c));
   if (!RM()) el.animate([{ opacity: 0, transform: 'translate(-50%,-46%) scale(.86)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.12 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.85 }, { opacity: 0, transform: 'translate(-50%,-52%) scale(.97)' }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
   setTimeout(() => el.remove(), ms + 50);
@@ -2491,6 +2494,7 @@ function settingsHtml() {
   <div class="setrow"><span>Card size</span><span class="chips">${sz}</span></div>
   <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
   <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
+  <div class="setrow"><span>Cards others play pop up <small class="muted">${S.revpos === 'side' ? 'Shown above the buttons, under the log on wide screens.' : 'Shown big in the middle of the screen.'}</small></span><span class="chips" role="group" aria-label="Where played cards pop up">${[['middle', 'In the middle'], ['side', 'Above the buttons']].map(([v, t]) => `<button class="chip" data-act="revpos" data-v="${v}" aria-pressed="${(S.revpos || 'middle') === v}">${t}</button>`).join('')}</span></div>
   <h3 class="set-h">Gameplay</h3>
   <label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
   ${S.net ? '' : `<label class="chk" for="speed">Bot speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>`}
@@ -2510,7 +2514,7 @@ function openRune(i) {
     <button class="btn" data-act="rpool" data-i="${i}" data-m="rec">Recycle it: add 1 <span class="rn" style="--d:var(--${d})"></span> ${esc(d)} power</button></div>
     <div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`);
 }
-function openLog() { openSheet(`<h2 class="cn">Game log</h2><div class="log" style="margin-top:10px;font-size:14px">${logHtml(220)}</div><div class="row" style="margin-top:14px"><button class="btn" data-act="copylog">Copy log</button><button class="btn" data-act="close">Close</button></div>`); const pn = $('#sheetPn'); pn.scrollTop = pn.scrollHeight; }
+function openLog() { openSheet(`<h2 class="cn">Game log</h2>${histHtml()}<div class="log" style="margin-top:10px;font-size:14px">${logHtml(220)}</div><div class="row" style="margin-top:14px"><button class="btn" data-act="copylog">Copy log</button><button class="btn" data-act="close">Close</button></div>`); const pn = $('#sheetPn'); pn.scrollTop = pn.scrollHeight; }
 function recycleNames(G, pi, idx) { const n = {}; for (const i of idx) { const r = G.P[pi].runes[i]; const d = r ? card(r.c).dom[0] : '?'; n[d] = (n[d] || 0) + 1; } return Object.entries(n).map(([d, k]) => `${k > 1 ? k + ' ' : ''}${d}`).join(', '); }
 /* trash is public: every player's, newest first, with full cards */
 function openTrash(pi) {
@@ -2524,6 +2528,16 @@ function openTrash(pi) {
     <div class="tgrid">${cards || '<p class="muted">Empty</p>'}</div>
     <div class="row" style="margin-top:14px"><button class="btn" data-act="plays">Recent plays</button><button class="btn" data-act="close">Close</button></div>`);
   S.sheetKind = 'trash';
+}
+/* the top right of the game log: the last card played, and the whole history of plays one tap away */
+function histHtml() {
+  const G = S.G; if (!G) return '';
+  const me = humanSeat(), list = (G.plays || []).slice().reverse(), last = list[0], lc = last && card(last.c);
+  const who = p => `${esc(G.names[p.pi])}${p.so !== undefined && card(p.so) ? ' showed it off' : ''} · turn ${p.tn}`;
+  const head = lc ? `<button class="ch-last" data-act="pcard" data-ci="${last.c}" style="--sc:${seatColor(G, last.pi, me)}" title="Read ${esc(lc.name)}"><span class="pth" style="${domStyle(lc)}">${S.art && lc.img ? img(lc, 120) : ''}</span><span><small>Last played</small><b>${esc(lc.name)}</b><small>${who(last)}</small></span></button>` : '<span class="ch-none">No cards played yet</span>';
+  const tog = list.length ? `<button class="btn sm ch-tog" data-act="histtog" aria-expanded="${!!S.histOpen}">Card history <b>${list.length}</b> ${S.histOpen ? '▴' : '▾'}</button>` : '';
+  const rows = S.histOpen && list.length ? `<div class="ch-list">${list.slice(0, 60).map((p, k) => { const c = card(p.c); return `<button class="prow" data-act="pcard" data-ci="${p.c}" style="--sc:${seatColor(G, p.pi, me)}"><span class="pth" style="${domStyle(c)}">${S.art && c.img ? img(c, 120) : ''}</span><span><b>${esc(c.name)}</b><small>${who(p)}${k === 0 ? ' · newest' : ''}</small></span></button>`; }).join('')}</div>` : '';
+  return `<div class="chist" aria-label="Card history"><div class="ch-top">${tog}${head}</div>${rows}</div>`;
 }
 /* every card played face up, newest first; tap one to read it */
 function openPlays() {
@@ -2802,11 +2816,13 @@ document.addEventListener('click', async e => {
     case 'csz': S.csz = +t.dataset.v || 1; store.set('csz', S.csz); rerenderForSettings(); refreshSettings(); return;
     case 'sndtest': { if (!audio()) { toast('Sound is off or the volume is at 0'); return; } if (t.dataset.k === 'alert') chime('turn'); else sfxBurn(); return; }
     case 'tipreset': S.tipSeen = []; store.set('tipseen', []); toast(S.coach ? 'Tips will show again as things come up' : 'Tips will show again once you turn on Tips while I play'); return;
+    case 'revpos': S.revpos = t.dataset.v === 'side' ? 'side' : 'middle'; store.set('revpos', S.revpos); document.querySelectorAll('.playrev').forEach(x => x.remove()); refreshSettings(); return;
+    case 'histtog': { S.histOpen = !S.histOpen; store.set('histopen', S.histOpen); document.querySelectorAll('.chist').forEach(x => { x.outerHTML = histHtml(); }); return; }
     case 'setreset': {
       if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
-      Object.assign(S, { layout: 'classic', tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: 650 });
+      Object.assign(S, { layout: 'classic', revpos: 'middle', tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: 650 });
       S.art = S.artPref && S.artOk;
-      [['layout', 'classic'], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', 650]].forEach(([k, v]) => store.set(k, v));
+      [['layout', 'classic'], ['revpos', 'middle'], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', 650]].forEach(([k, v]) => store.set(k, v));
       setVolumes(); render(); refreshSettings(); toast('Settings restored'); return;
     }
     case 'logsheet': openLog(); return;

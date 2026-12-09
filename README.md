@@ -11,6 +11,7 @@ A browser table for the **Riftbound** trading card game that runs the rules for 
 - **Card images** on the standalone site.
 - **How to play:** an optional guide on its own tab (12 short chapters, each with a three-line summary and the fine print folded away), a keyword glossary with search, a Rules button at the table, tappable keywords on cards, and opt-in tips for practice games that explain each new thing once.
 - **Settings:** one menu (the gear in the top bar, or Settings at the table) for sound on/off, master, card-effect and alert volume, board layout, card size, card images, animations, response skipping, bot speed and tips. Saved on the device.
+- **Played cards and card history:** cards other players play pop up big in the middle of the screen, or (in Settings) above the action buttons, under the log. The top right of the game log shows the last played card, and Card history opens every play this game, newest first.
 - **Lanes layout:** an optional board where battlefields become tall lanes between the players, each player has a hero panel (score, runes, legend, champion, deck, trash) in a corner, and the lanes tilt toward you on wider screens. Classic stays the default.
 
 ## How it's built
