@@ -1691,19 +1691,21 @@ const ART_ORI = {};
 // the part of the card to keep, as fractions of the stored image: the art plus the copy that faces the viewer
 const ART_KEEP = { land: [0.04, 0.2, 0.96, 0.905], port: [0.2, 0.04, 0.905, 0.96] };
 function fixBfArt() {
-  document.querySelectorAll('.table:not(.lanes) .bf.hasart').forEach(el => { // the lanes layout shows each battlefield's art as the lane's floor instead
+  document.querySelectorAll('.table .bf.hasart').forEach(el => {
+    // the lanes layout shows each battlefield's art as the lane's floor instead, so only a portrait-stored one (Baron Pit) needs turning there
+    const lanes = !!el.closest('.table.lanes');
     const m = /url\('([^']+)'\)/.exec(el.getAttribute('style') || ''); if (!m) return;
     const u = m[1], k = ART_ORI[u];
     // until the image's size is known, crop it as the usual landscape battlefield so the raw card never shows
-    if (!k && k !== false) cropArt(el, { w: 1038, h: 744 }, el.clientWidth, el.clientHeight, ART_KEEP.land, true);
+    if (!k && k !== false && !lanes) cropArt(el, { w: 1038, h: 744 }, el.clientWidth, el.clientHeight, ART_KEEP.land, true);
     if (k === undefined) { ART_ORI[u] = null; const im = new Image(); im.onload = () => { ART_ORI[u] = { w: im.naturalWidth, h: im.naturalHeight, port: im.naturalHeight > im.naturalWidth }; fixBfArt(); }; im.onerror = () => { ART_ORI[u] = false; }; im.src = u; return; }
     if (!k) return;
     if (bfRO && !el.__ro) { el.__ro = 1; bfRO.observe(el); }
     if (k.port) {
       let d = el.querySelector('.bfrot');
       if (!d) { el.classList.add('rot'); d = document.createElement('div'); d.className = 'bfrot'; d.style.backgroundImage = `url('${u}')`; el.prepend(d); }
-      fitRot(el, k, u, d);
-    } else fitLand(el, k, u);
+      if (lanes) sizeRot(d, k); else fitRot(el, k, u, d);
+    } else if (!lanes) fitLand(el, k, u);
   });
   pitRims();
 }
@@ -3471,7 +3473,7 @@ function leaveConfirm() {
   openSheet(`<h2 class="cn">Leave this match?</h2><p>${line}</p>
     <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" data-act="close">Stay</button><button class="btn danger" data-act="leave" data-confirm="1">Leave match</button></div>`);
 }
-function openSheet(html) { hideZoom(); S.sheet = true; S.sheetKind = null; $('#sheetPn').innerHTML = html; $('#sheet').classList.add('on'); }
+function openSheet(html) { hideZoom(); S.sheet = true; S.sheetKind = null; $('#sheetPn').innerHTML = html; uprightIn($('#sheetPn')); $('#sheet').classList.add('on'); }
 function closeSheet() { S.sheet = null; S.sheetKind = null; $('#sheet').classList.remove('on'); }
 function cardInfo(c) {
   const tl = [({ U: 'Unit', S: 'Spell', G: 'Gear', L: 'Legend', B: 'Battlefield', R: 'Rune' })[c.type], c.sup, c.dom.join(' / '), c.tags.filter(t => !c.name.startsWith(t)).join(', ')].filter(Boolean).join(' · ');
@@ -3775,6 +3777,7 @@ function showZoom(el) {
     ? `<img src="${esc(RB.imgUrl(c, land ? 560 : 400))}" data-raw="${esc(RB.imgUrl(c))}" alt="">`
     : `<div class="zt" style="${domStyle(c)}"><div class="zh"><b class="cn">${esc(c.name)}</b>${cost ? `<span class="zc">${cost}</span>` : ''}</div><div class="zl">${esc([({ U: 'Unit', S: 'Spell', G: 'Gear', L: 'Legend', B: 'Battlefield', R: 'Rune' })[c.type], c.sup, c.dom.join(' / ')].filter(Boolean).join(' · '))}</div><div class="rt">${rt(c.text) || '<span class="muted">No text.</span>'}</div>${c.type === 'U' ? `<span class="zm">${c.m}</span>` : ''}</div>`)
     + (status.length ? `<div class="zs">${status.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : '');
+  uprightIn(zoomEl);
   const r = el.getBoundingClientRect(), W = land ? 380 : 270, vw = window.innerWidth, vh = window.innerHeight, gap = 12;
   zoomEl.style.width = W + 'px';
   const H = zoomEl.offsetHeight || W * 1.4;
@@ -4081,6 +4084,17 @@ document.addEventListener('error', e => {
   if (im.dataset.raw && im.src !== im.dataset.raw && !im.dataset.tried) { im.dataset.tried = 1; im.src = im.dataset.raw; return; }
   const cd = im.closest('.cd'); if (cd) cd.classList.remove('art'); im.remove();
 }, true);
+/* Baron Pit and other token battlefields are stored portrait: the card turned a quarter turn. Wherever a battlefield card
+   is shown whole (the hover zoom, the card sheet, the battlefield picker), draw it turned back so it reads upright. */
+function uprightLand(im) {
+  if (!(im instanceof HTMLImageElement) || !im.naturalWidth || im.naturalHeight <= im.naturalWidth || !im.closest('.zoom.land,.ci.land,.bftile')) return;
+  const cv = document.createElement('canvas'); cv.width = im.naturalHeight; cv.height = im.naturalWidth;
+  const x = cv.getContext('2d'); x.translate(cv.width, 0); x.rotate(Math.PI / 2); x.drawImage(im, 0, 0); // a quarter turn clockwise
+  cv.className = (im.className + ' upr').trim(); cv.setAttribute('role', 'img'); if (im.alt) cv.setAttribute('aria-label', im.alt);
+  im.replaceWith(cv);
+}
+function uprightIn(root) { if (root) root.querySelectorAll('img').forEach(im => { if (im.complete) uprightLand(im); }); }
+document.addEventListener('load', e => uprightLand(e.target), true);
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (['play', 'decks', 'community', 'learn'].includes(h) && S.view !== 'game') nav(h); });
 // the browser's own "leave this page?" warning while a match is going (it can't show custom text)
 window.addEventListener('beforeunload', e => { if (S.G && S.G.win === null && S.view === 'game' && !(S.mode === 'watch' && !S.net)) { e.preventDefault(); e.returnValue = ''; } });
