@@ -979,8 +979,8 @@ function runeRowHtml(pi) {
   const ready = p.runes.filter(r => !r.exh).length;
   const mine = pi === S.me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) && !S.G.bots[pi];
   const runes = p.runes.map((r, i) => [r, i]).sort((a, b) => (a[0].exh - b[0].exh)).map(([r, i]) => { const d = card(r.c).dom[0];
-    return mine ? `<button class="rn ${r.exh ? 'x' : ''}" data-ri="${i}" data-rx="${pi}:${i}" style="--d:var(--${d})" title="${d} rune${r.exh ? ', exhausted' : ''}: tap to pool energy or power" aria-label="${d} rune${r.exh ? ', exhausted' : ''}"></button>`
-      : `<span class="rn ${r.exh ? 'x' : ''}" data-rx="${pi}:${i}" style="--d:var(--${d})" title="${d} rune${r.exh ? ', exhausted' : ''}"></span>`; }).join('');
+    return mine ? `<button class="rn ${r.exh ? 'x' : ''}" data-ri="${i}" data-rx="${pi}:${i}" data-rd="${d}" style="--d:var(--${d})" title="${d} rune${r.exh ? ', exhausted' : ''}: tap to pool energy or power" aria-label="${d} rune${r.exh ? ', exhausted' : ''}"></button>`
+      : `<span class="rn ${r.exh ? 'x' : ''}" data-rx="${pi}:${i}" data-rd="${d}" style="--d:var(--${d})" title="${d} rune${r.exh ? ', exhausted' : ''}"></span>`; }).join('');
   return `<div class="runerow"><span class="rlab">Runes <b>${ready}</b>/${p.runes.length}</span><span class="runes">${runes || '<span class="rlab">none yet</span>'}</span><span class="rlab" style="margin-left:auto" data-pile="rdeck${pi}">Rune deck <b>${p.runeDeck.length}</b></span></div>`;
 }
 function matParts(pi, objs, withGear) {
