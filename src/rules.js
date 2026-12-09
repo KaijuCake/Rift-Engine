@@ -1001,6 +1001,7 @@ function resolveTop(G) {
   if (!o || o.zone !== 'chain') { afterChain(G); return; }
   log(G, `${C(o).name} resolves.`, it.ctl);
   const c = C(o);
+  if (c.type === 'S') { G.spRes = o.uid; G.spFired = false; } // screens play this spell's own animation as its effects land
   o.zone = 'resolving';
   const A = c.fx.addl;
   const times = it.repeat ? 2 : 1;
@@ -1383,6 +1384,12 @@ function runOp(G, op) {
   const pi = op.ctl, p = G.P[pi], src = op.src && G.O[op.src];
   const sn = src ? nm(src) : op.via || 'Effect';
   const T = (op.tg || []).map(u => G.O[u]).filter(o => o && inPlay(o));
+  if (src && op.src === G.spRes && (src.zone === 'resolving' || op.op === '_toTrash') && op.op !== 'xpKills') { // a spell's own animation: the cast on its first effect, a hit on each later one with targets
+    const tg = T.map(o => o.uid);
+    if (!G.spFired) { G.spFired = true; vfx(G, { k: 'spell', uid: src.uid, c: src.c, by: pi, op: op.op, n: op.n, tg }); }
+    else if (tg.length && op.op !== '_toTrash' && op.op !== 'split') vfx(G, { k: 'spell', uid: src.uid, c: src.c, by: pi, op: op.op, n: op.n, tg, hit: true });
+    if (op.op === '_toTrash') G.spRes = null;
+  }
   if (op.cond && !condOk(G, op)) {
     if (op.cond === 'tags4') log(G, `${sn}: your units don't have all 4 tags, so no stun.`, pi);
     else if (op.via && COND_WHY[op.cond]) log(G, `${sn}: ${COND_WHY[op.cond]}, so it does nothing this time.`, pi, true); // a battlefield's trigger that didn't apply says why
@@ -1449,6 +1456,23 @@ function runOp(G, op) {
       const n = might(G, f); for (const o of T) { const d = hurt(G, o, n, { sa: true, pi }); if (!d) continue; hitBy(o, f.ctl); log(G, `${nm(f)} deals ${d} to ${nm(o)}.`, pi); }
       break;
     }
+    case 'split': { // damage equal to a unit's Might, split among the chosen targets in order: lethal to each, the rest on the last
+      const f = G.O[pkGet(G, op, op.from)]; if (!f || !isUnit(f)) { log(G, `${sn}: the striking unit is gone.`, pi); break; }
+      let left = might(G, f); const hit = [];
+      const tg = T.slice(0, Math.max(1, left));
+      tg.forEach((o, i) => {
+        if (left <= 0) return;
+        const need = Math.max(1, might(G, o) - o.dmg + prevLeft(G, o));
+        const give = i === tg.length - 1 ? left : Math.min(left, need); left -= give;
+        const d = hurt(G, o, give, { sa: true, pi }); hit.push(o.uid);
+        if (d) { hitBy(o, f.ctl); log(G, `${nm(f)} deals ${d} to ${nm(o)}.`, pi); }
+      });
+      if (!tg.length) log(G, `${sn}: no enemy units to strike.`, pi);
+      if (op.xp && hit.length) G.q.unshift({ op: 'xpKills', uids: hit, n: op.xp, ctl: pi, src: op.src });
+      vfx(G, { k: 'strike', by: pi, from: f.uid, tg: hit, c: src ? src.c : undefined });
+      break;
+    }
+    case 'xpKills': { const k = op.uids.filter(u => G.O[u] && !inPlay(G.O[u])).length; if (k) { p.xp += k * op.n; log(G, `${sn}: ${k} unit${k === 1 ? '' : 's'} killed, ${G.names[pi]} gains ${k * op.n} XP.`, pi); } break; }
     case 'ifLevel': { if (p.xp >= op.lv) G.q.unshift(...op.ops.map(x => Object.assign(JSON.parse(JSON.stringify(x)), { src: op.src, ctl: op.ctl, here: op.here }))); else log(G, `${sn}: needs Level ${op.lv} (${p.xp} XP), so that part doesn't happen.`, pi); break; }
     case 'mayExhaust': {
       // "you may exhaust this to X" (Blast Cone, Solari Shrine)

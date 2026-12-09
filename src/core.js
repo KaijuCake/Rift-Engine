@@ -286,6 +286,13 @@ function parseOps(text) {
   if (!body) return { ops, manual };
   // fights: two units deal damage equal to their Might to each other (Rampage, Challenge, Clash of Giants, ...)
   { const fr = parseFight(body); if (fr) return { ops: fr, manual }; }
+  // "Choose a friendly unit. It deals damage equal to its Might split among enemy units at battlefields. Then for each unit this kills, gain 1 XP." (Alpha Strike):
+  // pick the striker, then the enemies in the order to hit them; each takes what kills it and the last takes the rest
+  if (/^Choose a friendly unit\. It deals damage equal to its Might split among enemy units at battlefields\.(?: Then for each unit this kills, do this: Gain (\d+) XP\.?)?$/i.test(body)) {
+    const xm = body.match(/Gain (\d+) XP/i);
+    return { ops: [{ op: 'pick', t: { side: 'friend', where: 'any', kinds: ['U'], all: false, n: 1, upTo: false }, key: 'A', harm: false, label: 'Choose the unit that strikes' },
+      { op: 'split', from: 'A', xp: xm ? +xm[1] : 0, t: { side: 'enemy', where: 'bf', kinds: ['U'], all: false, n: 8, upTo: true }, label: 'Choose enemy units in the order to strike them: each takes what kills it, the last takes the rest' }], manual };
+  }
   // hand reveal and pick: an opponent reveals their hand to you, you choose a card from it (Sabotage, Mindsplitter, ...)
   { const hp = parseHandPick(body); if (hp) return { ops: [hp], manual }; }
   // stun, or something else if it's already stunned (Solari Chief, Existential Dread)

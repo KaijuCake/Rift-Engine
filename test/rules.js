@@ -843,4 +843,33 @@ function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.ac
   check(hi.dmg === 1, 'with 6 runes it does take the damage');
 }
 
+/* Alpha Strike: pick a striker, hit enemies at battlefields in order; lethal to each, the rest on the last; XP per kill. Spells send their own animation event. */
+{
+  let G = setup(); const as = give(G, 0, 'Alpha Strike'); payFor(G, 0, as);
+  const me = give(G, 0, 'Clockwork Keeper', 'base'); me.tmp = 5; const M = RB.might(G, me);
+  const e1 = give(G, 1, 'Clockwork Keeper', 'base'); e1.zone = 'bf'; e1.bf = 0; const e2 = give(G, 1, 'Clockwork Keeper', 'base'); e2.zone = 'bf'; e2.bf = 1;
+  const eb = give(G, 1, 'Clockwork Keeper', 'base'); // at its base: not a valid target
+  const xp0 = G.P[0].xp, n0 = G.vfxN || 0;
+  check(cast(G, 0, as), 'Alpha Strike can be cast'); settleChain(G);
+  if (G.pend && G.pend.kind === 'target' && G.pend.cands.includes(me.uid)) RB.act(G, 0, { t: 'answer', uids: [me.uid] });
+  check(G.pend && G.pend.kind === 'target' && G.pend.upTo && G.pend.cands.includes(e1.uid) && G.pend.cands.includes(e2.uid) && !G.pend.cands.includes(eb.uid), 'Alpha Strike offers enemy units at battlefields only');
+  const m1 = RB.might(G, e1);
+  RB.act(G, 0, { t: 'answer', uids: [e1.uid, e2.uid] }); settleChain(G);
+  check(e1.zone === 'trash', 'the first enemy takes lethal damage (zone ' + e1.zone + ')');
+  check(M - m1 >= RB.might(G, e2) ? e2.zone === 'trash' : e2.dmg === M - m1, 'the rest goes to the second (dmg ' + e2.dmg + ', zone ' + e2.zone + ')');
+  const kills = [e1, e2].filter(o => o.zone === 'trash').length;
+  check(G.P[0].xp === xp0 + kills, 'gains 1 XP per kill (' + (G.P[0].xp - xp0) + ' for ' + kills + ')');
+  const ev = (G.vfx || []).filter(v => v.id > n0);
+  check(ev.some(v => v.k === 'spell' && v.c === as.c), 'casting it sends a spell animation event');
+  check(ev.some(v => v.k === 'strike' && v.from === me.uid && v.tg.includes(e1.uid)), 'the strike event names the striker and its targets');
+  // a plain damage spell sends one spell event with its target
+  G = setup(); const hr = give(G, 0, 'Hextech Ray'); payFor(G, 0, hr); const foe = give(G, 1, 'Clockwork Keeper', 'base'); foe.zone = 'bf'; foe.bf = 0; const k0 = G.vfxN || 0;
+  check(cast(G, 0, hr), 'Hextech Ray can be cast'); settleChain(G); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [foe.uid] }); settleChain(G);
+  const sp = (G.vfx || []).filter(v => v.id > k0 && v.k === 'spell');
+  check(sp.length === 1 && sp[0].tg.includes(foe.uid) && sp[0].op === 'dmg', 'Hextech Ray sends one spell event aimed at its target (' + JSON.stringify(sp) + ')');
+  // a spell with no effects the engine runs still animates
+  G = setup(); const ws = give(G, 0, 'Meditation'); payFor(G, 0, ws); const w0 = G.vfxN || 0;
+  if (cast(G, 0, ws)) { settleChain(G); check((G.vfx || []).some(v => v.id > w0 && v.k === 'spell' && v.c === ws.c), 'a hand-resolved spell still sends its animation event'); }
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }

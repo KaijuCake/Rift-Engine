@@ -845,6 +845,13 @@ function tickSound(hi) {
 }
 
 /* ------------------------------------------------------------ board rendering */
+// the order battlefields are laid out in: a battlefield that joins mid-game (Baron Nashor's Baron Pit) takes the middle spot
+function bfOrder(G) {
+  const ix = G.bfs.map((b, i) => i), pit = ix.filter(i => G.bfs[i].token);
+  if (!pit.length) return ix;
+  const rest = ix.filter(i => !G.bfs[i].token), at = Math.floor(rest.length / 2);
+  return rest.slice(0, at).concat(pit, rest.slice(at));
+}
 const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const RM = () => S.anim === false || !!motionPreference?.matches; // Animations off, or the device asks for less motion
 document.documentElement.classList.toggle('noanim', S.anim === false); // the terrain's moving layers and other loops stop when Animations are off
@@ -1052,7 +1059,7 @@ function renderGame() {
   const destHere = i => DP && DP.dests.some(d => String(d) === String(i)) ? `<button class="btn pri go" data-act="destc" data-v="${i}">Move ${esc(card(G.O[DP.uid].c).name.split(',')[0])} here</button>` : '';
   const lanes = S.layout === 'lanes', LS = lanes ? '<span class="lslot" aria-hidden="true"></span>' : '';
   const bfUse = RB.bfAbilOptions && myTurnUI(G, me) ? RB.bfAbilOptions(G, me).map(x => x.bf) : [];
-  const bfs = G.bfs.map((b, i) => {
+  const bfSecs = G.bfs.map((b, i) => {
     const bc = card(b.c);
     const cls = b.ctrl === null ? '' : b.ctrl === me ? 'me' : isAlly(G, b.ctrl, me) ? 'ally' : 'op';
     const sd = G.sd && G.sd.bf === i ? 'sd' : '';
@@ -1068,7 +1075,8 @@ function renderGame() {
       <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${bfUse.includes(i) ? `<button class="pill use" data-bf="${i}" aria-label="Use ${esc(bc.name)}">Use</button>` : ''}${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
       <div class="half my-side">${atBf(me, i).map(withGear).join('') || LS}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
       ${canGo ? `<button class="btn pri go" data-act="mvsel" data-dest="${i}">Move ${S.sel.length} here</button>` : ''}${destHere(i)}</section>`;
-  }).join('');
+  });
+  const bfs = bfOrder(G).map(i => bfSecs[i]).join('');
   const showOpHand = S.mode === 'watch' && !S.net;
   const spec = (S.net && S.net.role === 'spec') || showOpHand;
   const canGoBase = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).includes('base'));
@@ -1259,6 +1267,8 @@ function playVfx(list, before) {
   const busy = S.elderHide ? S.elderHide.until - Date.now() : 0; let k = 0;
   // Guardian Angel, Zhonya's, Highlander: the unit is saved and recalled; Counter Strike: damage prevented
   for (const e of list) if ((e.k === 'save' || e.k === 'shield') && S.anim !== false && !RM()) { setTimeout(() => { const el = document.querySelector(`#app .cd[data-u="${e.uid}"]`); if (el) { const r = el.getBoundingClientRect(); if (r.width) pSigil(mid(r), e.k === 'save' ? '#ffe7a3' : '#a8dcff', Math.max(30, r.width * .55), { ms: 1100 }); } }, 380); }
+  for (const e of list) if (e.k === 'spell') { try { spellFx(e, before); } catch (er) { console.warn(er); } }
+  for (const e of list) if (e.k === 'strike') { try { spellFx(Object.assign({}, e, { op: 'split' }), before, { style: 'blink', src: spRect(e.from, before), noCast: true }); } catch (er) { console.warn(er); } }
   for (const e of list) if (e.k === 'burn') { try { burnFx(e, before, busy + 200 + k++ * 170); } catch (er) { console.warn(er); } }
   for (const e of list) if (e.k === 'showoff' && !RM()) { const pile = e.hand && document.querySelector(`[data-pile="hand${e.by}"]`); if (pile) { const r = pile.getBoundingClientRect(); pSigil(mid(r), '#ffd76a', 40, { ms: 800 }); pMotes(r, '#ffd76a', 10, -1); } }
   for (const e of list) if (e.k === 'showoff' && !e.hand && S.anim !== false && !RM()) { const sr = document.querySelector(`[data-u="${e.uid}"]`); if (sr) { const r = sr.getBoundingClientRect(); pColumn(r, '#ffd76a', { n: 16, h: 1.4 }); pSparks(mid(r), '#ffd76a', 14, { speed: 5, g: 0 }); } const el = document.querySelector(`#board [data-u="${e.uid}"]`) || document.querySelector(`[data-u="${e.uid}"]`); if (el) el.animate([{ boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }, { boxShadow: '0 0 0 4px rgba(255,215,110,.95), 0 0 30px rgba(255,215,110,.8)', transform: 'scale(1.08)', offset: .35 }, { boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }], { duration: 1100, easing: 'ease-out' }); }
@@ -2497,6 +2507,8 @@ function pTick(now) {
       case 'glyph': { x.font = `800 ${s}px "Barlow Condensed","Arial Narrow",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.shadowColor = p.color; x.shadowBlur = 10; x.fillText(p.ch, p.x, p.y); x.shadowBlur = 0; break; }
       case 'slash': { const t = Math.min(1, k * 3.2), ax = p.x1 + (p.x2 - p.x1) * Math.max(0, t - .55), ay = p.y1 + (p.y2 - p.y1) * Math.max(0, t - .55), bx = p.x1 + (p.x2 - p.x1) * t, by = p.y1 + (p.y2 - p.y1) * t; x.lineCap = 'round'; x.shadowColor = p.color; x.shadowBlur = 16; x.lineWidth = p.size * (1 - k * .6); x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke(); x.strokeStyle = '#fff'; x.lineWidth = p.size * .35 * (1 - k); x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke(); x.shadowBlur = 0; break; }
       case 'sigil': { x.save(); x.translate(p.x, p.y); x.rotate(p.rot); const r = p.r0 * (0.6 + 0.4 * Math.min(1, k * 4)); x.lineWidth = 2; x.shadowColor = p.color; x.shadowBlur = 14; x.beginPath(); x.arc(0, 0, r, 0, Math.PI * 2); x.stroke(); x.lineWidth = 1.2; x.beginPath(); x.arc(0, 0, r * .72, 0, Math.PI * 2); x.stroke(); for (let i = 0; i < 6; i++) { const an = i * Math.PI / 3; x.beginPath(); x.moveTo(Math.cos(an) * r * .72, Math.sin(an) * r * .72); x.lineTo(Math.cos(an + Math.PI * 2 / 3) * r * .72, Math.sin(an + Math.PI * 2 / 3) * r * .72); x.stroke(); x.beginPath(); x.arc(Math.cos(an) * r, Math.sin(an) * r, 2.6, 0, Math.PI * 2); x.fill(); } x.shadowBlur = 0; x.restore(); break; }
+      case 'line': { const w = p.size * (1 - k * .7); x.lineCap = 'round'; x.shadowColor = p.color; x.shadowBlur = 18; x.lineWidth = w; x.beginPath(); x.moveTo(p.x1, p.y1); x.lineTo(p.x2, p.y2); x.stroke(); x.strokeStyle = '#fff'; x.lineWidth = w * .35; x.beginPath(); x.moveTo(p.x1, p.y1); x.lineTo(p.x2, p.y2); x.stroke(); x.shadowBlur = 0; break; }
+      case 'zap': { x.lineCap = 'round'; x.lineJoin = 'round'; x.shadowColor = p.color; x.shadowBlur = 14; for (const [lw, col] of [[p.size, p.color], [p.size * .35, '#fff']]) { x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); p.pts.forEach((q, i) => i ? x.lineTo(q.x, q.y) : x.moveTo(q.x, q.y)); x.stroke(); } x.shadowBlur = 0; break; }
       case 'beam': { const gr = x.createLinearGradient(p.x, p.y + p.h / 2, p.x, p.y - p.h / 2); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(.35, p.color); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(p.x - s / 2, p.y - p.h / 2, s, p.h); break; }
       default: { const gr = x.createRadialGradient(p.x, p.y, 0, p.x, p.y, s * 2.2); gr.addColorStop(0, '#fff'); gr.addColorStop(.25, p.color); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.beginPath(); x.arc(p.x, p.y, s * 2.2, 0, Math.PI * 2); x.fill(); }
     }
@@ -2607,6 +2619,260 @@ function pColumn(r, color, o) {
 function pShake(px) {
   if (RM()) return; const el = document.querySelector('#app .table') || document.querySelector('#app main'); if (!el) return;
   const a = px || 4; el.animate([{ translate: '0 0' }, { translate: `${a}px ${-a * .5}px` }, { translate: `${-a * .8}px ${a * .4}px` }, { translate: `${a * .4}px ${a * .3}px` }, { translate: '0 0' }], { duration: 260, easing: 'ease-out' });
+}
+
+/* ------------------------------------------------------------ spell animations
+   Every spell plays its own effect as it resolves: a style picked from its name and what it does (a meteor, a beam, a
+   slash, a ward ...), coloured by an element read from its name or by its domains. All of these are original effects made
+   for Rift Engine. They follow the Animations setting (pAdd draws nothing when it's off) and use fewer particles on phones. */
+const SP_EL = {
+  fire: ['#ff6a2a', '#ffd27a'], frost: ['#6fe3ff', '#e9fdff'], void: ['#9b5cff', '#e3ccff'], holy: ['#ffd24a', '#fff5cc'],
+  storm: ['#76a8ff', '#ffffff'], moon: ['#aebcff', '#f3f5ff'], wind: ['#a9f2dc', '#ffffff'], nature: ['#55dd85', '#e1ffd6'],
+  blood: ['#e8304c', '#ffa3b0'], tech: ['#ffae3c', '#fff0c6'], shadow: ['#5a4a7a', '#c9b8ff'], sand: ['#e8c27a', '#fff2cf'],
+};
+const SP_EL_RX = [
+  [/fire|flame|blaze|burn|incinerat|scorch|inferno|ember|thermo|dragon's rage|firestorm/i, 'fire'],
+  [/frost|ice|frigid|avalanche|freez|cold/i, 'frost'],
+  [/void|singularity|harrowing|ruination|demon|death|soul|curse|deathgrip|drag under|possession|morbid|realm of death|existential/i, 'void'],
+  [/light|star|divine|judg|radiant|glory|sanction|decree of|king's|imperial|for demacia|holy|piercing/i, 'holy'],
+  [/storm|thunder|lightning|shock|spark|zap/i, 'storm'],
+  [/moon|lunar|eclipse|twilight|crescent|night/i, 'moon'],
+  [/wind|gust|whirl|feather|ride the|breath/i, 'wind'],
+  [/prison|rune|meditat|center|ki |stone|lotus|spirit|nature|feral|primal|claw|roar/i, 'nature'],
+  [/blood|lacerat|bone|wages of pain|siphon|harvest/i, 'blood'],
+  [/hextech|rocket|cannon|grenade|satchel|mine|charge|gate|vault|factory|production|iterative|projectile|super mega/i, 'tech'],
+  [/shadow|smoke|shroud|hidden|dusk|mirror|phantom|ghost|step|dash/i, 'shadow'],
+  [/sand|desert|dust|emperor/i, 'sand'],
+];
+// hand-picked styles for named spells; anything not listed gets a style from its name, then from what it does
+const SP_NAMED = {
+  'Alpha Strike': 'blink', 'Shadow Dash': 'blink', 'Shuriken Flip': 'blink', 'Void Rush': 'blink', 'Lightning Rush': 'blink', 'Twilight Step': 'blink', 'Flash': 'blink', 'Zenith Blade': 'blink', 'Void Assault': 'blink',
+  'Icathian Rain': 'meteor', 'Falling Star': 'meteor', 'Falling Comet': 'meteor', 'Cannon Barrage': 'meteor', 'Rocket Barrage': 'meteor', 'Avalanche': 'meteor', 'Moonfall': 'meteor', 'Sky Splitter': 'meteor', 'Super Mega Death Rocket!': 'meteor', 'Firestorm': 'meteor', 'Cataclysm': 'meteor',
+  'Hextech Ray': 'beam', 'Thermo Beam': 'beam', 'Final Spark': 'beam', 'Piercing Light': 'beam', 'Disintegrate': 'beam', 'Void Seeker': 'beam', 'Siphoning Strike': 'beam', 'Shock Blast': 'beam', 'Unchecked Power': 'beam',
+  'Sudden Storm': 'storm', 'Stormbringer': 'storm', 'Thwonk!': 'storm', 'Facebreaker': 'storm', 'Ki Burst': 'storm', 'Back Off': 'storm', 'One-Two Punch': 'storm', 'Heroic Charge': 'storm',
+  'Noxian Guillotine': 'execute', "King's Edict": 'execute', 'Vengeance': 'execute', 'Hidden Blade': 'execute', 'Public Execution': 'execute', 'Brittle Steel': 'execute', 'Lost to the Sands': 'execute', 'Blast of Power': 'execute', 'Death from Below': 'execute', 'Decree of Unity': 'execute', 'Soul Harvest': 'execute', 'The Ruination': 'execute', 'Drag Under': 'execute', 'Deathgrip': 'execute', 'Blood Money': 'execute', 'An Offer You Can\'t Refuse': 'execute', 'Detonate': 'execute', 'Fox-Fire': 'execute', 'Salvage': 'execute',
+  'Flurry of Blades': 'slash', 'Cleave': 'slash', 'Crescent Strike': 'slash', 'Deadly Flourish': 'slash', 'Ruthless Strike': 'slash', 'Lacerate': 'slash', 'Riposte': 'slash', 'Wild Claw': 'slash', 'Strike Down': 'slash', 'Decisive Strike': 'slash', 'Resonating Strike': 'slash', 'Ntofo Strikes': 'slash', 'Last Breath': 'slash', 'Smite': 'slash', 'Monster Harpoon': 'bolt', 'Bone Skewer': 'bolt',
+  'Rune Prison': 'bind', 'Charm': 'bind', 'Temptation': 'bind', 'Mesmerize': 'bind', 'Siren\'s Song': 'bind', 'Lilting Lullaby': 'ward', 'Stupefy': 'bind', 'Hush': 'bind', 'Isolate': 'bind',
+  'Wind Wall': 'ward', 'Defy': 'ward', 'Not So Fast': 'ward', 'Abandon': 'ward', 'Rebuttal': 'ward', 'Mystic Reversal': 'ward',
+  'Block': 'shield', 'Ki Barrier': 'shield', 'Highlander': 'shield', 'Counter Strike': 'shield', 'Unyielding Spirit': 'shield', 'Tactical Retreat': 'shield', 'Last Stand': 'shield', 'Hunker Down': 'shield', 'En Garde': 'shield', 'Twilight Shroud': 'shield', 'Smoke Screen': 'shield',
+  'Supernova': 'nova', 'Singularity': 'nova', 'Scorched Earth': 'nova', 'Whirlwind': 'nova', 'Hexplosive Minefield': 'nova', 'Satchel Charge': 'nova', 'Primordial Roar': 'nova', 'Guttural Roar': 'nova', 'Dominus': 'nova', 'Danger Zone': 'nova', 'Curtain Call': 'nova', 'Showstopper': 'nova',
+  'Time Warp': 'time', 'Chronobreak': 'time', 'Invert Timelines': 'time', 'Temporal Breach': 'time', 'Bullet Time': 'time', 'Promising Future': 'time', 'Consult the Past': 'time', 'Fading Memories': 'time',
+  'Gust': 'gust', 'Rebuke': 'gust', 'Retreat': 'gust', 'Factory Recall': 'gust', 'Downwell': 'gust', 'Star-Crossed': 'gust', 'Shadows of the Past': 'gust', 'Decree of Discord': 'gust', 'Fight or Flight': 'gust', 'Emperor\'s Divide': 'gust', 'Portal Rescue': 'gust',
+  'Challenge': 'duel', 'Gentlemen\'s Duel': 'duel', 'Clash of Giants': 'duel', 'Rampage': 'duel', 'Marching Orders': 'duel', 'Realm of Death': 'duel', 'Cataclysmic Duel': 'duel', 'Confront': 'duel', 'Stare Down': 'duel', 'Square Up': 'duel', 'Brawl': 'duel',
+  'Sabotage': 'eye', 'Decree of Strength': 'eye', 'Clairvoyance': 'eye', 'Premonition': 'eye', 'Consult the Heavens': 'eye', 'Eclipse': 'eye', 'Get Excited!': 'eye', 'Lunar Boon': 'eye', 'Stacked Deck': 'eye', 'Called Shot': 'eye',
+  'Sprite Call': 'summon', 'Sprite Burst': 'summon', 'Recruit the Vanguard': 'summon', 'Rally for War': 'summon', 'Guards!': 'summon', 'Desert\'s Call': 'summon', 'Flurry of Feathers': 'summon', 'Death Mark': 'summon', 'Iterative Design': 'summon', 'Arise!': 'summon', 'Heedless Resurrection': 'summon', 'Up from the Deep': 'summon', 'Conscription': 'summon', 'Mirror Image': 'summon', 'Remember the Fallen': 'summon', 'Morbid Return': 'summon', 'The Harrowing': 'summon',
+  'Call to Glory': 'rally', 'For Demacia!': 'rally', 'Stand United': 'rally', 'Rally the Troops': 'rally', 'Raucous Anthem': 'rally', 'Onslaught': 'rally', 'Grand Strategem': 'rally', 'Battle Preparations': 'rally', 'Rousing Display': 'rally', 'Fanfare': 'rally', 'High Note': 'rally', 'Encore': 'rally', 'Party Favors': 'rally', 'Command: Attack': 'rally', 'Undying Loyalty': 'rally', 'Imperial Decree': 'rally',
+  'Primal Strength': 'buff', 'Feral Strength': 'buff', 'Blood Rush': 'buff', 'Dragon Form': 'buff', 'Back to Back': 'buff', 'Bonds of Strength': 'buff', 'Hold \'Em': 'buff', 'Punch First': 'buff', 'Grim Resolve': 'buff', 'Combat Experience': 'buff', 'Discipline': 'buff', 'Defiant Dance': 'buff', 'Perfect Execution': 'buff', 'Forbidden Technique': 'buff',
+  'Improvised Projectile': 'bolt', 'Repulse': 'gust', 'Burn Away': 'execute', 'Possession': 'bind', 'Demon Shade': 'curse', 'Thrill of the Hunt': 'dash', 'Against the Odds': 'buff', 'Show of Strength': 'buff', 'Here to Help': 'summon', 'Reinforce': 'shield',
+  'Switcheroo': 'gust', 'Double Trouble': 'summon', 'Shakedown': 'eye', 'Hard Bargain': 'eye', 'Last Caress': 'curse', 'Blind Fury': 'nova', 'Acceptable Losses': 'execute', 'Right of Conquest': 'rally', 'Friendship': 'rally', 'Guerilla Warfare': 'summon', 'Convergent Mutation': 'buff', 'Sanction': 'bind', 'Meditation': 'runes',
+  'Frigid Touch': 'curse', 'Moonlight Affliction': 'curse', 'Consuming Curse': 'curse', 'Siphon Power': 'curse', 'Turn to Dust': 'curse', 'Crumbling Sands': 'curse', 'Existential Dread': 'curse',
+};
+const SP_NAME_RX = [
+  [/rain|barrage|meteor|comet|falling|avalanche|rocket/i, 'meteor'], [/beam|ray\b|disintegrat|final spark|laser/i, 'beam'],
+  [/storm|thunder|lightning/i, 'storm'], [/guillotine|execut|edict|verdict|judg|cull|doom/i, 'execute'],
+  [/strike|slash|blade|cleave|claw|flurry|cut/i, 'slash'], [/dash|rush|step|flip|blink/i, 'blink'], [/prison|charm|bind|trap|grip/i, 'bind'],
+  [/wall|ward|barrier|shield|block|guard|shroud/i, 'shield'], [/nova|blast|explo|detonat|bomb|quake|roar/i, 'nova'],
+  [/time|chrono|warp|past|future|memor/i, 'time'], [/gust|wind|recall|retreat|return/i, 'gust'], [/duel|challenge|clash|brawl/i, 'duel'],
+];
+const SP_OP = { dmg: 'bolt', dmgM: 'slash', split: 'blink', kill: 'execute', buff: 'buff', grant: 'buff', stun: 'storm', draw: 'draw', predict: 'eye', channel: 'runes',
+  token: 'summon', gearToken: 'forge', bounce: 'gust', recall: 'gust', moveU: 'dash', ready: 'ready', counter: 'ward', preventN: 'shield', preventNext: 'shield', saveNext: 'shield',
+  noSA: 'shield', discard: 'eye', handPick: 'eye', pick: 'duel', fight: 'duel', exhaust: 'curse', moveEq: 'forge', ifSo: 'rally', ifLevel: 'buff' };
+// the style and colours a spell plays with (the card's name decides first, then what its first effect does)
+function spellLook(c, op, n) {
+  const name = (c && c.name) || '';
+  let style = SP_NAMED[name] || (SP_NAME_RX.find(([rx]) => rx.test(name)) || [])[1];
+  const how = style ? (SP_NAMED[name] ? 'named' : 'name') : 'effect';
+  if (!style) style = op === 'might' ? (n < 0 ? 'curse' : 'buff') : SP_OP[op] || 'sigil';
+  const el = (SP_EL_RX.find(([rx]) => rx.test(name)) || [])[1];
+  const doms = (c && c.dom) || [];
+  const A = el ? SP_EL[el][0] : DOMC[doms[0]] || DOMC.Colorless, B = el ? SP_EL[el][1] : doms[1] ? DOMC[doms[1]] : '#ffffff';
+  return { style, el, A, B, how };
+}
+const spRect = (uid, before) => { const el = document.querySelector(`#app .cd[data-u="${uid}"]`); if (el) { const r = el.getBoundingClientRect(); if (r.width) return r; } const b = before && before.m && before.m.get(String(uid)); return b ? b.r : null; };
+const spAt = sel => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return r.width ? r : null; };
+function spSeat(by) { // where a player's magic comes from: their hand, else their side of the table
+  const r = spAt(`[data-pile="hand${by}"]`) || spAt(`[data-lane="base${by}"]`); if (r) return mid(r);
+  return { x: innerWidth / 2, y: by === S.me ? innerHeight - 40 : 60 };
+}
+const spCenter = () => { const r = spAt('#app .arena'); return r ? mid(r) : { x: innerWidth / 2, y: innerHeight / 2 }; };
+const ptRect = (p, w) => ({ left: p.x - w / 2, right: p.x + w / 2, top: p.y - w * .7, bottom: p.y + w * .7, width: w, height: w * 1.4 });
+// an impact in the spell's element
+function spHit(r, L, power) {
+  if (!r) return; const c = mid(r), p = power || 1, w = r.width;
+  pAdd({ x: c.x, y: c.y, size: w * .2 * p, life: 220, color: L.B, a: .9 });
+  pAdd({ shape: 'ring', x: c.x, y: c.y, r0: w * .15, r1: w * .7 * p, size: 4 * p, life: 420, color: L.A });
+  if (L.el === 'frost') for (let i = 0; i < 12 * lite(); i++) pAdd({ shape: 'shard', solid: true, x: c.x, y: c.y, vx: rnd(-5, 5), vy: rnd(-6, 2), g: .25, size: rnd(3, 6), rot: rnd(0, 6), vr: rnd(-.3, .3), life: rnd(500, 800), color: i % 3 ? L.A : '#ffffff' });
+  else if (L.el === 'void' || L.el === 'shadow') for (let i = 0; i < 9 * lite(); i++) pAdd({ shape: 'smoke', solid: true, x: c.x + rnd(-w * .3, w * .3), y: c.y + rnd(-w * .3, w * .3), vx: rnd(-1, 1), vy: rnd(-1.2, -.2), size: rnd(10, 18), grow: 1.3, life: rnd(600, 900), color: 'rgba(40,14,70,.5)' });
+  else if (L.el === 'storm') spZap({ x: c.x, y: r.top - 50 }, c, L.A, 3, 260);
+  pSparks(c, L.A, 16 * p, { speed: 7 * p, g: .14, white: .35 });
+}
+function spZap(a, b, color, size, ms, delay) {
+  const pts = [a], n = 7; for (let i = 1; i < n; i++) { const t = i / n; pts.push({ x: a.x + (b.x - a.x) * t + rnd(-16, 16), y: a.y + (b.y - a.y) * t + rnd(-8, 8) }); } pts.push(b);
+  pAdd({ shape: 'zap', pts, x: b.x, y: b.y, size: size || 4, life: ms || 300, color, delay: delay || 0, hold: 1 });
+}
+function spGlyphFly(a, b, ch, color, o) { o = o || {}; pAdd({ shape: 'glyph', ch, x: a.x, y: a.y, path: [a, { x: (a.x + b.x) / 2 + rnd(-40, 40), y: Math.min(a.y, b.y) - (o.lift || 80) }, b], ease: k => 1 - Math.pow(1 - k, 2), size: o.size || 18, life: o.ms || 620, color, delay: o.delay || 0, hold: 6, end: o.end }); }
+const SP_FX = {
+  // an orb flies from the caster to each target and bursts
+  bolt(x) { x.tg.forEach((r, i) => pFly(x.from, mid(r), x.L.A, { ms: 360, lift: 40, size: 7, delay: i * 110, end: () => spHit(r, x.L, 1) })); if (!x.tg.length) spHit(ptRect(x.center, 70), x.L, 1.2); },
+  // a charge, then a straight beam to each target
+  beam(x) {
+    pAdd({ x: x.from.x, y: x.from.y, size: 12, grow: 1.6, life: 300, color: x.L.A, fadeIn: .5 }); pSparks(x.from, x.L.B, 10, { speed: 3, g: 0, delay: 0 });
+    const ts = x.tg.length ? x.tg : [ptRect(x.center, 80)];
+    ts.forEach((r, i) => { const b = mid(r); pAdd({ shape: 'line', x1: x.from.x, y1: x.from.y, x2: b.x, y2: b.y, x: b.x, y: b.y, size: 14, life: 460, color: x.L.A, delay: 240 + i * 90, hold: 2.5 }); setTimeout(() => spHit(r, x.L, 1.2), (260 + i * 90) * FX_SLOW); });
+    setTimeout(() => pShake(3), 280 * FX_SLOW);
+  },
+  // something falls out of the sky onto each target
+  meteor(x) {
+    const ts = x.tg.length ? x.tg : [0, 1, 2].map(() => ptRect({ x: x.center.x + rnd(-120, 120), y: x.center.y + rnd(-40, 40) }, 60));
+    ts.forEach((r, i) => { const b = mid(r), a = { x: b.x + rnd(60, 140) * (i % 2 ? -1 : 1), y: -40 };
+      pAdd({ x: a.x, y: a.y, path: [a, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, b], ease: k => k * k, trail: true, size: 9, life: 520, color: x.L.A, delay: i * 140, hold: 8,
+        end: () => { spHit(r, x.L, 1.3); pImpact(r, x.L.A, 1.1); pShake(4); } }); });
+  },
+  // lightning from above
+  storm(x) {
+    const ts = x.tg.length ? x.tg : [ptRect(x.center, 70)];
+    ts.forEach((r, i) => { const b = mid(r); for (let k = 0; k < 2; k++) spZap({ x: b.x + rnd(-50, 50), y: -20 }, b, k ? '#ffffff' : x.L.A, k ? 2 : 5, 340, i * 120 + k * 70); setTimeout(() => { spHit(r, x.L, 1); pStun(r); }, (i * 120 + 60) * FX_SLOW); });
+    setTimeout(() => pShake(3), 80 * FX_SLOW);
+  },
+  // two fast crossing cuts on each target
+  slash(x) { const ts = x.tg.length ? x.tg : [ptRect(x.center, 80)]; ts.forEach((r, i) => { setTimeout(() => { pSlash(r, x.L.A, 8); setTimeout(() => { pSlash(r, x.L.B, 6); spHit(r, x.L, .8); }, 110 * FX_SLOW); }, i * 140 * FX_SLOW); }); },
+  // a glowing afterimage darts from the caster to every target in turn, cutting each, then snaps back
+  blink(x) {
+    const ts = x.tg.length ? x.tg : [ptRect(x.center, 80)];
+    const start = x.src ? mid(x.src) : x.from; let at = start, t = 0;
+    if (x.src) { pAdd({ shape: 'ring', x: start.x, y: start.y, r0: x.src.width * .6, r1: x.src.width * .2, size: 3, life: 260, color: x.L.B }); pSparks(start, x.L.A, 10, { speed: 4, g: 0 }); }
+    ts.forEach((r, i) => { const b = mid(r), a = at, d = t;
+      setTimeout(() => {
+        for (let k = 0; k < 5; k++) { const q = k / 5; pAdd({ x: a.x + (b.x - a.x) * q, y: a.y + (b.y - a.y) * q, size: 8 - k, life: 260, color: k % 2 ? x.L.B : x.L.A, a: .55 + q * .4 }); }
+        pAdd({ shape: 'line', x1: a.x, y1: a.y, x2: b.x, y2: b.y, x: b.x, y: b.y, size: 5, life: 220, color: x.L.A });
+        pSlash(r, x.L.A, 7); setTimeout(() => { pSlash(r, '#ffffff', 5); spHit(r, x.L, .9); }, 70 * FX_SLOW);
+      }, d * FX_SLOW);
+      at = b; t += 170; });
+    if (x.src && ts.length) setTimeout(() => { pAdd({ shape: 'line', x1: at.x, y1: at.y, x2: start.x, y2: start.y, x: start.x, y: start.y, size: 4, life: 220, color: x.L.B }); pAdd({ x: start.x, y: start.y, size: 14, life: 260, color: x.L.A }); }, t * FX_SLOW);
+  },
+  // a dark ring closes on the target and a blade comes down
+  execute(x) {
+    const ts = x.tg.length ? x.tg : [ptRect(x.center, 80)];
+    ts.forEach((r, i) => { const c = mid(r), d = i * 160;
+      pAdd({ shape: 'ring', x: c.x, y: c.y, r0: r.width * 1.3, r1: r.width * .25, size: 3, life: 420, color: x.L.A, delay: d });
+      pAdd({ shape: 'sigil', x: c.x, y: c.y, r0: r.width * .55, vr: -.08, life: 520, color: x.L.A, delay: d, fadeIn: .2, hold: 3 });
+      pAdd({ shape: 'line', x1: c.x, y1: r.top - 90, x2: c.x, y2: r.bottom, x: c.x, y: c.y, size: 10, life: 300, color: x.L.B, delay: d + 330 });
+      setTimeout(() => { spHit(r, x.L, 1.2); pShake(4); }, (d + 350) * FX_SLOW); });
+  },
+  // runes circle the target and lock it in place
+  bind(x) {
+    const ts = x.tg.length ? x.tg : [ptRect(x.center, 80)];
+    ts.forEach(r => { const c = mid(r); for (let i = 0; i < 6; i++) pAdd({ shape: 'glyph', ch: '◆', orbit: true, cx: c.x, cy: c.y, rad: r.width * 1.1, vrad: -r.width * .012, ang: i * Math.PI / 3, va: .09, size: 12, life: 900, color: i % 2 ? x.L.A : x.L.B, fadeIn: .15 });
+      pAdd({ shape: 'ring', x: c.x, y: c.y, r0: r.width * .8, r1: r.width * .6, size: 3, life: 1000, color: x.L.A, delay: 500, hold: 4 }); });
+  },
+  // a dome of light over the unit
+  shield(x) {
+    const ts = x.tg.length ? x.tg : [spAt(`[data-lane="base${x.by}"]`) || ptRect(x.center, 80)];
+    ts.forEach(r => { const c = mid(r), R = Math.max(r.width, r.height) * .62;
+      pAdd({ shape: 'ring', x: c.x, y: c.y, r0: R * .5, r1: R, size: 5, life: 650, color: x.L.A });
+      pAdd({ shape: 'ring', x: c.x, y: c.y, r0: R, r1: R * 1.02, size: 2, life: 900, color: x.L.B, delay: 200, hold: 3 });
+      for (let i = 0; i < 6; i++) { const an = i * Math.PI / 3 - Math.PI / 2; pAdd({ shape: 'glyph', ch: '⬡', x: c.x + Math.cos(an) * R * .8, y: c.y + Math.sin(an) * R * .8, size: 14, life: 700, color: x.L.B, delay: 120 + i * 40, fadeIn: .3 }); }
+      pMotes(r, x.L.B, 8, -1); });
+  },
+  // a wall of wind sweeps across and a spell is turned away
+  ward(x) {
+    const c = x.center, w = Math.min(320, innerWidth * .4), n = Math.round(26 * lite());
+    for (let i = 0; i < n; i++) pAdd({ x: c.x - w / 2, y: c.y + rnd(-60, 60), vx: rnd(9, 14), vy: rnd(-.4, .4), drag: .985, shape: 'spark', size: rnd(1.5, 3), len: 1.6, life: rnd(400, 600), color: i % 3 ? x.L.A : '#ffffff', delay: rnd(0, 180) });
+    pAdd({ shape: 'beam', x: c.x, y: c.y, h: 160, size: 26, life: 700, color: x.L.A, a: .5, fadeIn: .3 });
+    pAdd({ shape: 'ring', x: c.x, y: c.y, r0: 20, r1: 110, size: 4, life: 600, color: x.L.B, delay: 200 });
+  },
+  // a shockwave from the middle of the table
+  nova(x) {
+    const c = x.tg.length ? mid(x.tg[0]) : x.center;
+    pAdd({ x: c.x, y: c.y, size: 28, grow: 1.4, life: 300, color: x.L.B, fadeIn: .4 });
+    for (let k = 0; k < 3; k++) pAdd({ shape: 'ring', x: c.x, y: c.y, r0: 10, r1: 150 + k * 50, squash: .55, size: 6 - k, life: 650, color: k === 1 ? '#ffffff' : x.L.A, delay: 220 + k * 90 });
+    pSparks(c, x.L.A, 30, { speed: 10, g: .05, delay: 230, white: .3 });
+    setTimeout(() => { pShake(5); x.tg.forEach(r => spHit(r, x.L, .9)); }, 260 * FX_SLOW);
+  },
+  // a clock face turns: time bends
+  time(x) {
+    const c = x.center;
+    pAdd({ shape: 'sigil', x: c.x, y: c.y, r0: 70, vr: .22, life: 1000, color: x.L.A, fadeIn: .15, hold: 3 });
+    pAdd({ shape: 'sigil', x: c.x, y: c.y, r0: 40, vr: -.35, life: 900, color: x.L.B, delay: 100, fadeIn: .15, hold: 3 });
+    pAdd({ shape: 'glyph', ch: '⧗', x: c.x, y: c.y, size: 34, life: 900, color: x.L.B, fadeIn: .2 });
+    for (let i = 0; i < 12; i++) pAdd({ orbit: true, cx: c.x, cy: c.y, rad: 90, vrad: -1, ang: i * Math.PI / 6, va: -.1, size: 2.4, life: 800, color: x.L.A, fadeIn: .2 });
+  },
+  // a whirlwind lifts the unit away
+  gust(x) {
+    const ts = x.tg.length ? x.tg : [ptRect(x.center, 80)];
+    ts.forEach(r => { const c = mid(r), n = Math.round(22 * lite()); for (let i = 0; i < n; i++) pAdd({ orbit: true, cx: c.x, cy: c.y + r.height * .3 - i * 3, rad: r.width * rnd(.3, .7), vrad: .6, ang: rnd(0, 6.3), va: .25, squash: .3, size: rnd(1.5, 3), life: rnd(500, 750), color: i % 3 ? x.L.A : '#ffffff', fadeIn: .2 });
+      spGlyphFly(c, x.from, '✦', x.L.B, { delay: 420, ms: 520, size: 16 }); });
+  },
+  // two blades cross in the middle: a fight is called
+  duel(x) {
+    const ts = x.tg.length ? x.tg : [], c = ts.length >= 2 ? { x: (mid(ts[0]).x + mid(ts[1]).x) / 2, y: (mid(ts[0]).y + mid(ts[1]).y) / 2 } : ts.length ? mid(ts[0]) : x.center;
+    pAdd({ shape: 'glyph', ch: '⚔', x: c.x, y: c.y, size: 44, grow: .3, life: 800, color: x.L.A, fadeIn: .2 });
+    pAdd({ shape: 'ring', x: c.x, y: c.y, r0: 10, r1: 70, size: 4, life: 500, color: x.L.B });
+    ts.forEach(r => pAdd({ shape: 'ring', x: mid(r).x, y: mid(r).y, r0: r.width * .8, r1: r.width * .5, size: 3, life: 450, color: x.L.A }));
+  },
+  // an eye opens over the table: a hand is seen or the deck is read
+  eye(x) {
+    const c = x.center;
+    pAdd({ shape: 'glyph', ch: '◉', x: c.x, y: c.y, size: 40, grow: .2, life: 900, color: x.L.A, fadeIn: .25 });
+    pAdd({ shape: 'ring', x: c.x, y: c.y, r0: 12, r1: 60, squash: .45, size: 3, life: 700, color: x.L.B });
+    pSigil(c, x.L.A, 50, { ms: 900 });
+  },
+  // tokens step out of a portal
+  summon(x) { const r = spAt(`[data-lane="base${x.by}"]`) || ptRect(x.center, 90); pPortal(r, x.L.A); pColumn(r, x.L.B, { n: 10, h: 1.2 }); },
+  // gear forged: a hammer spark
+  forge(x) { const r = x.tg[0] || spAt(`[data-lane="base${x.by}"]`) || ptRect(x.center, 80); const c = mid(r); pSparks(c, '#ffd27a', 24, { speed: 8, g: .2, white: .5 }); pAdd({ shape: 'glyph', ch: '⚒', x: c.x, y: c.y, size: 30, life: 700, color: x.L.A, fadeIn: .2 }); spHit(r, x.L, .7); },
+  // power rises through the unit
+  buff(x) { const ts = x.tg.length ? x.tg : [ptRect(x.center, 80)]; ts.forEach((r, i) => setTimeout(() => { pColumn(r, x.L.A, { n: 14, h: 1.5 }); const c = mid(r); for (let k = 0; k < 10 * lite(); k++) pAdd({ orbit: true, cx: c.x, cy: r.bottom - k * r.height * .09, rad: r.width * .55, ang: k * .8, va: .14, squash: .3, size: 2.4, life: 700, color: k % 2 ? x.L.B : x.L.A, fadeIn: .2 }); }, i * 90 * FX_SLOW)); },
+  // a banner of light over every friendly unit
+  rally(x) {
+    const ts = x.tg.length ? x.tg : [...document.querySelectorAll(`#app .cd[data-zn="bf"],#app .cd[data-zn="base"]`)].filter(el => { const o = S.G && S.G.O[el.dataset.u]; return o && o.ctl === x.by; }).slice(0, 8).map(el => el.getBoundingClientRect()).filter(r => r.width);
+    pSigil(x.from, x.L.A, 40, { ms: 700 });
+    ts.forEach((r, i) => setTimeout(() => { pColumn(r, x.L.A, { n: 8, h: 1.2 }); pAdd({ shape: 'glyph', ch: '▲', x: mid(r).x, y: r.top, vy: -1.2, drag: .97, size: 16, life: 650, color: x.L.B }); }, (120 + i * 70) * FX_SLOW));
+  },
+  // power drains out of the unit
+  curse(x) { const ts = x.tg.length ? x.tg : [ptRect(x.center, 80)]; ts.forEach(r => { const c = mid(r); pAdd({ shape: 'ring', x: c.x, y: c.y, r0: r.width, r1: r.width * .2, size: 3, life: 600, color: x.L.A }); pMotes(r, x.L.A, 12, 1); for (let i = 0; i < 6 * lite(); i++) pAdd({ shape: 'smoke', solid: true, x: c.x + rnd(-r.width * .4, r.width * .4), y: r.top + rnd(0, r.height * .4), vy: rnd(.3, 1), size: rnd(8, 14), grow: 1, life: 700, color: 'rgba(30,10,50,.45)' }); }); },
+  // a speed trail behind a moving unit
+  dash(x) { x.tg.forEach(r => { const c = mid(r); for (let i = 0; i < 14 * lite(); i++) pAdd({ x: c.x + rnd(-r.width * .5, r.width * .5), y: c.y + rnd(-r.height * .5, r.height * .5), vx: rnd(-10, -6) * (Math.random() < .5 ? 1 : -1), drag: .9, shape: 'spark', size: 2, len: 1.5, life: 380, color: i % 3 ? x.L.A : '#ffffff', delay: 300 }); }); },
+  // a golden refresh ring
+  ready(x) { const ts = x.tg.length ? x.tg : [ptRect(x.center, 80)]; ts.forEach(r => { const c = mid(r); pAdd({ shape: 'ring', x: c.x, y: c.y, r0: 6, r1: r.width * .9, size: 4, life: 500, color: x.L.A }); pAdd({ shape: 'glyph', ch: '↻', x: c.x, y: c.y, size: 28, life: 650, color: x.L.B, fadeIn: .2 }); pSparks(c, x.L.A, 12, { speed: 5, g: 0 }); }); },
+  // cards fly from the deck to the hand
+  draw(x) { const a = spAt(`[data-pile="deck${x.by}"]`), b = spAt(`[data-pile="hand${x.by}"]`); const pa = a ? mid(a) : x.center, pb = b ? mid(b) : x.from; pSigil(pa, x.L.A, 26, { ms: 600 }); for (let i = 0; i < Math.min(3, x.e.n || 1); i++) spGlyphFly(pa, pb, '▮', i % 2 ? x.L.B : x.L.A, { delay: 120 + i * 120, ms: 560, size: 22 }); },
+  // rune stones rise and glow
+  runes(x) { const r = spAt(`[data-pile="rdeck${x.by}"]`) || spAt(`[data-lane="base${x.by}"]`) || ptRect(x.from, 80); pColumn(r, x.L.A, { n: 10, h: 1.2 }); pMotes(r, x.L.B, 10, -1, { ch: '◆' }); },
+  // a rune circle: the default
+  sigil(x) { const ts = x.tg.length ? x.tg : [ptRect(x.center, 90)]; ts.forEach(r => { pSigil(mid(r), x.L.A, Math.max(30, r.width * .55), { ms: 800 }); pMotes(r, x.L.B, 10, -1); }); },
+};
+const SP_WIDE = new Set(['duel', 'eye', 'time', 'ward', 'nova', 'summon', 'rally', 'draw', 'runes', 'forge']);
+// a short original sound per style family
+function sfxSpell(style, el, hit) {
+  const ctx = audio(); if (!ctx) return;
+  const now = ctx.currentTime; if (S.spellSfxAt && now - S.spellSfxAt < 0.09) return; S.spellSfxAt = now;
+  const t0 = now + 0.02, out = sfxOut(ctx, 0.32);
+  const whoosh = (t, f0, f1, dur, vol) => { const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, dur + .05); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.4; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur); const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * .3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + dur + .05); };
+  const tone = (t, type, f0, f1, dur, vol) => { const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + .02); };
+  const thump = (t, v) => { tone(t, 'sine', 120, 40, .3, v); whoosh(t, 1800, 300, .25, v * .6); };
+  switch (style) {
+    case 'beam': tone(t0, 'sawtooth', 220, 880, .25, .12); tone(t0 + .24, 'square', 660, 330, .35, .08); thump(t0 + .26, .5); break;
+    case 'meteor': whoosh(t0, 400, 2400, .45, .5); thump(t0 + .5, .9); break;
+    case 'storm': for (let k = 0; k < 3; k++) whoosh(t0 + k * .05, 4000, 900, .12, .5); thump(t0 + .08, .6); break;
+    case 'slash': case 'blink': case 'execute': for (let k = 0; k < (style === 'blink' ? 3 : 2); k++) whoosh(t0 + k * .12, 1200, 6000, .12, .45); if (style === 'execute') thump(t0 + .35, .8); break;
+    case 'nova': whoosh(t0, 200, 3000, .3, .4); thump(t0 + .25, 1); break;
+    case 'shield': case 'ward': case 'buff': case 'rally': case 'ready': case 'summon': case 'time': [523, 659, 784].forEach((f, k) => tone(t0 + k * .07, 'sine', f, f * 1.01, .45, .1)); break;
+    case 'curse': case 'bind': tone(t0, 'triangle', 330, 110, .5, .14); break;
+    case 'draw': case 'eye': case 'runes': whoosh(t0, 2000, 5000, .18, .25); tone(t0 + .1, 'sine', 880, 1320, .2, .06); break;
+    default: whoosh(t0, 600, 2400, .25, .35); thump(t0 + .3, .5);
+  }
+}
+function spellFx(e, before, extra) {
+  const c = e.c !== undefined ? card(e.c) : null;
+  const L = spellLook(c, e.op, e.n), style = (extra && extra.style) || L.style;
+  if (!e.hit && !(style === 'blink' && e.op === 'pick')) sfxSpell(style, L.el, e.hit); else if (extra && extra.src) sfxSpell(style, L.el);
+  if (RM()) return;
+  const x = { e, by: e.by, L, from: spSeat(e.by), center: spCenter(), tg: (e.tg || []).map(u => spRect(u, before)).filter(Boolean), src: extra && extra.src };
+  if (!e.hit && !(extra && extra.noCast)) pSigil(x.from, L.A, 26, { ms: 520 }); // the cast: a rune circle where it came from
+  if (style === 'blink' && e.op === 'pick') { x.tg.forEach(r => { const c0 = mid(r); pAdd({ shape: 'ring', x: c0.x, y: c0.y, r0: r.width * 1.1, r1: r.width * .3, size: 3, life: 380, color: L.A }); pMotes(r, L.B, 10, -1); }); return; } // choosing the striker: it gathers itself
+  if (e.hit && SP_WIDE.has(style)) { x.tg.forEach(r => spHit(r, L, .7)); return; } // a table-wide effect plays once; later effects just mark their targets
+  (SP_FX[style] || SP_FX.sigil)(x);
 }
 
 /* ------------------------------------------------------------ 3D unit models */
@@ -3820,7 +4086,7 @@ window.addEventListener('hashchange', () => { const h = location.hash.slice(1); 
 window.addEventListener('beforeunload', e => { if (S.G && S.G.win === null && S.view === 'game' && !(S.mode === 'watch' && !S.net)) { e.preventDefault(); e.returnValue = ''; } });
 
 // test hook: ?debug exposes the UI state for automated checks
-if (/[?&]debug\b/.test(location.search)) window.__rift = { S, LN, laneSync, M3DX, m3dFight, abilityFx, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
+if (/[?&]debug\b/.test(location.search)) window.__rift = { S, spellFx, LN, laneSync, M3DX, m3dFight, abilityFx, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
 // ?debug&demo=baron: once your first turn starts, put Baron Nashor in your hand with runes to pay for it (for checking its entrance)
 if (/[?&]debug\b/.test(location.search) && /[?&]demo=baron\b/.test(location.search)) {
   const iv = setInterval(() => {
