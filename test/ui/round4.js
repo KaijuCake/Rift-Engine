@@ -30,7 +30,9 @@ function fakeNet(w, label) {
   for (let i = 0; i < 80 && !L.__rift; i++) await wait(100);
   await wait(500);
   const R = L.__rift, S = R.S, RB = L.RB;
-  ok(!!L.document.querySelector('#animpref') && L.document.querySelector('#animpref').checked, 'Animations toggle sits with the other options, on by default');
+  click(L, '.setlink [data-act="settings"]'); await wait(20);
+  ok(!!L.document.querySelector('#sheetPn #animpref') && L.document.querySelector('#animpref').checked, 'Animations toggle is in Settings, on by default');
+  click(L, '#sheetPn [data-act="close"]'); await wait(10);
   // ---- animations
   S.mode = 'hot'; S.pickBfs = false; S.turnSec = 0;
   const ls = RB.cards().filter(c => c.type === 'L');
@@ -51,8 +53,8 @@ function fakeNet(w, label) {
   R.doAct({ t: 'manual', op: 'point', n: 1 }); S.cover = false; R.renderGame(); await wait(30);
   ok(L.__anims > 0, 'scoring a point animates (' + L.__anims + ' animations)');
   // turn animations off
-  click(L, '[data-act="tools"]'); await wait(30);
-  const tg = L.document.querySelector('#animpref'); ok(!!tg, 'the Animations toggle is in the in-game Tools too');
+  click(L, '.bar [data-act="settings"]'); await wait(30);
+  const tg = L.document.querySelector('#animpref'); ok(!!tg, 'the Animations toggle is in the in-game Settings too');
   tg.checked = false; tg.dispatchEvent(new L.Event('change', { bubbles: true })); R.renderGame();
   ok(S.anim === false && L.localStorage.getItem('rift.anim') === 'false', 'turning it off is saved');
   L.document.querySelectorAll('.burst,.ring,.ghost').forEach(x => x.remove()); L.__anims = 0;

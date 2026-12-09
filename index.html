@@ -102,6 +102,7 @@ body.ingame .top,body.ingame .foot{display:none}
     <button data-nav="decks">Decks</button>
     <button data-nav="community">Community</button>
     <button data-nav="learn"><span class="nl">How to play</span><span class="ns">Learn</span></button>
+    <button class="gear" data-act="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Zm8.2 4.6.1-1.2-.1-1.2 2-1.6-2-3.4-2.4 1a8 8 0 0 0-2-1.2L15.4 3h-3.8l-.4 2.6a8 8 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6-.1 1.2.1 1.2-2 1.6 2 3.4 2.4-1a8 8 0 0 0 2 1.2l.4 2.6h3.8l.4-2.6a8 8 0 0 0 2-1.2l2.4 1 2-3.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
   </nav>
 </header>
 <main id="app"><div class="loading" id="boot">Loading the card database…</div></main>
@@ -170,9 +171,9 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
    The battlefields sit on the centre line; your hand fans along the bottom. Card size scales with the viewport height. */
 .game{display:grid;grid-template-columns:minmax(0,1fr);min-height:100dvh;background:var(--felt);background-image:var(--hex)}
 @media(min-width:1100px){.game{grid-template-columns:minmax(0,1fr) 300px}}
-.table{--cw0:clamp(72px,calc((100dvh - 320px) / 6.3),136px);--cw:var(--cw0);--ch:calc(var(--cw) * 1.396);--hw:calc(var(--cw) * 1.22);--hh:calc(var(--hw) * 1.396);
+.table{--cw0:calc(clamp(72px,calc((100dvh - 320px) / 6.3),136px) * var(--csz,1));--cw:var(--cw0);--ch:calc(var(--cw) * 1.396);--hw:calc(var(--cw) * 1.22);--hh:calc(var(--hw) * 1.396);
   display:flex;flex-direction:column;gap:6px;padding:8px 10px 100px;max-width:1180px;width:100%;margin:0 auto}
-@media(max-width:700px){.table{--cw0:clamp(64px,19vw,84px);--hw:clamp(88px,25vw,112px);padding:6px 6px 120px}}
+@media(max-width:700px){.table{--cw0:calc(clamp(64px,19vw,84px) * var(--csz,1));--hw:calc(clamp(88px,25vw,112px) * var(--csz,1));padding:6px 6px 120px}}
 /* HUD rail */
 .hud{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:4px 4px}
 .who{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;font-size:21px;display:flex;align-items:center;gap:8px}
@@ -649,6 +650,62 @@ button.pool .pe{font-weight:800;color:var(--acc)}
 .coach p{margin:2px 0 0;font-size:15px;line-height:1.4}
 .coach .row{gap:6px}
 @media(min-width:1100px){.coach{left:calc(50% - 150px)}}
+
+/* Settings */
+.nav .gear{display:inline-flex;align-items:center;justify-content:center;padding:0 10px}.nav .gear svg{width:22px;height:22px}
+.set-h{font:700 19px "Barlow Condensed","Arial Narrow",sans-serif;margin:18px 0 6px;padding-top:12px;border-top:1px solid var(--line)}
+.setv{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,1.3fr) 3.2em;align-items:center;gap:10px;padding:7px 0;font-size:15px}
+.setv small{display:block;color:var(--mute);font-size:12.5px}.setv input{width:100%;accent-color:var(--acc)}.setv b{text-align:right;font-variant-numeric:tabular-nums;font-size:14px}
+.setv input:disabled{opacity:.4}
+.layopts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 8px}
+.layopt{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--line);border-radius:12px;cursor:pointer;background:color-mix(in srgb,var(--panel2) 50%,transparent)}
+.layopt:has(input:checked){border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.layopt input{position:absolute;opacity:0;pointer-events:none}.layopt:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
+.layopt svg{width:100%;height:auto;max-height:90px}.layopt b{display:block;font-size:16px}.layopt small{display:block;color:var(--mute);font-size:12.5px;line-height:1.35}
+.ls-op{fill:color-mix(in srgb,var(--warn) 35%,transparent);stroke:var(--warn)}.ls-me{fill:color-mix(in srgb,var(--acc) 35%,transparent);stroke:var(--acc)}.ls-bf{fill:color-mix(in srgb,var(--ink) 14%,transparent);stroke:var(--mute)}.ls-hero{stroke-width:2}.ls-line{stroke:var(--acc);stroke-width:1.5;opacity:.7}
+.setrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;font-size:15px}.setrow .chips{display:flex;gap:6px}
+.setlink{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 0}.setlink .muted{font-size:13px}
+@media(max-width:480px){.layopts{grid-template-columns:1fr}.layopt{flex-direction:row;align-items:center}.layopt svg{width:96px;flex:none}}
+
+/* Lanes layout: battlefields become tall lanes between the two sides, each player has a hero panel in a corner */
+.lanes .ln-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}
+.lanes .ln-row.me{grid-template-columns:auto minmax(0,1fr)}
+.lanes .ln-hero{display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:14px;min-width:min(330px,100%);
+  background:linear-gradient(160deg,color-mix(in srgb,var(--sc) 22%,var(--panel)),color-mix(in srgb,var(--panel) 85%,transparent));box-shadow:0 0 0 1.5px color-mix(in srgb,var(--sc) 55%,var(--line)),0 8px 22px rgba(0,0,0,.28)}
+.lanes .ln-hero .hud{padding:0 2px}.lanes .ln-hero .runerow{padding:0 2px}
+.lanes .ln-cards{display:flex;gap:6px}.lanes .ln-cards .slot{flex:1 1 auto}
+.lanes .ln-row .slot.base{min-height:calc(var(--ch) + 30px)}
+.lanes .ln-stage{position:relative;padding:4px 0}
+.lanes .ln-arena{grid-template-columns:repeat(var(--nb,2),minmax(0,1fr));gap:10px;padding:0;transform-origin:50% 100%}
+.lanes .ln-arena::before{top:50%}
+.lanes .bf,.lanes.multi .bf{aspect-ratio:auto;max-height:none;min-height:calc(var(--ch) * 2.3 + 64px);border-radius:16px;
+  grid-template-rows:minmax(calc(var(--ch) + 16px),1fr) auto minmax(calc(var(--ch) + 16px),1fr);
+  background:repeating-linear-gradient(0deg,transparent 0 22px,rgba(255,255,255,.025) 22px 23px),linear-gradient(180deg,#123033,#0c2225 50%,#123033)}
+.lanes .bf.hasart{background:linear-gradient(180deg,rgba(4,14,16,.6),rgba(4,14,16,.18) 30%,rgba(4,14,16,.18) 70%,rgba(4,14,16,.6)),var(--bfimg) center/cover no-repeat #0b1013}
+.lanes .bf .half{flex-direction:column;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:6px;padding:8px 6px;overflow:hidden}
+.lanes .bf .half.my-side{justify-content:flex-start}
+.lanes .bf .half>.cd,.lanes .bf .half>.grp{flex:none}
+.lanes .bf .half .grp{display:flex;flex-direction:column;align-items:center;gap:4px}
+.lanes .bf .band{justify-content:center;flex-wrap:wrap;text-align:center;padding:6px 8px;background:linear-gradient(90deg,rgba(6,22,24,.25),rgba(6,22,24,.85) 20%,rgba(6,22,24,.85) 80%,rgba(6,22,24,.25))}
+.lanes .bf .band button{flex:1 1 100%;text-align:center;font-size:16px}
+.lanes .lslot{width:var(--cw);height:var(--ch);border-radius:9px;border:2px dashed rgba(220,245,240,.22);background:rgba(0,0,0,.12);flex:none}
+.lanes .bf.me .my-side .lslot,.lanes .bf.op .op-side .lslot{border-color:color-mix(in srgb,var(--sc,var(--acc)) 50%,transparent)}
+.lanes .bf .tot{right:50%;transform:translateX(50%);white-space:nowrap}
+.lanes .bf .tot.t1{top:auto;bottom:4px}.lanes .bf .tot.t2{bottom:auto;top:4px}
+@media(min-width:901px){
+  .lanes.tilt .ln-stage{perspective:1300px}
+  .lanes.tilt .ln-arena{transform:rotateX(14deg);margin-top:-6px}
+  .lanes .bf{min-height:max(calc(var(--ch) * 2.3 + 64px),calc(100dvh - var(--ch) * 2.6 - var(--hh) - 250px))}
+}
+@media(max-width:700px){
+  .lanes .ln-row,.lanes .ln-row.me{grid-template-columns:minmax(0,1fr)}
+  .lanes .ln-row.op .ln-hero{order:-1}
+  .lanes .ln-hero{min-width:0}
+  .lanes .ln-arena{gap:6px}
+  .lanes .ln-arena.n3 .bf,.lanes .ln-arena.n4 .bf{--cw:calc(var(--cw0) * .82);--ch:calc(var(--cw) * 1.396)}
+  .lanes .ln-arena.n4 .bf .band button{font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){.lanes.tilt .ln-arena{transform:none}}
 </style>
 <script src="engine.js"></script>
 <script src="net.js"></script>

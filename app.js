@@ -7,7 +7,7 @@ const RB = window.RB, NET = window.RiftNet;
 const IN_CLAUDE = !!(window.claude && window.claude.use);
 const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rift.' + k, JSON.stringify(v)); } catch (e) {} } };
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   preview: null, previewName: '', importText: '', tempDeck: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
@@ -262,10 +262,7 @@ function localPanel(saved) {
 function commonOpts() {
   return `<label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
     ${S.mode !== 'online' ? `<label class="chk" for="speed">Bot speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>` : ''}
-    <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
-    <label class="chk"><input type="checkbox" id="soundpref" ${S.sound ? 'checked' : ''}> Sound effects</label>
-    <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
-    <label class="chk"><input type="checkbox" id="coachpref" ${S.coach ? 'checked' : ''}> Show tips while I play <span class="muted">(good for your first games)</span></label>`;
+    <p class="setlink"><button class="btn sm" data-act="settings">Settings</button> <span class="muted">Sound and volume, board layout, card images, animations and tips.</span></p>`;
 }
 function dbNote() { return `<p class="muted" style="font-size:13px;margin:12px 0 0">${RB.cards().length} cards through ${esc(RB.dbVersion())}.</p>`; }
 function onlinePanel() {
@@ -838,7 +835,7 @@ function tickSound(hi) {
   const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'sine'; o.frequency.value = hi ? 990 : 760;
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.1);
+  o.connect(g); g.connect(bus('alert')); o.start(t); o.stop(t + 0.1);
 }
 
 /* ------------------------------------------------------------ board rendering */
@@ -986,17 +983,31 @@ function runeRowHtml(pi) {
       : `<span class="rn ${r.exh ? 'x' : ''}" data-rx="${pi}:${i}" style="--d:var(--${d})" title="${d} rune${r.exh ? ', exhausted' : ''}"></span>`; }).join('');
   return `<div class="runerow"><span class="rlab">Runes <b>${ready}</b>/${p.runes.length}</span><span class="runes">${runes || '<span class="rlab">none yet</span>'}</span><span class="rlab" style="margin-left:auto" data-pile="rdeck${pi}">Rune deck <b>${p.runeDeck.length}</b></span></div>`;
 }
-function matHtml(pi, objs, withGear) {
+function matParts(pi, objs, withGear) {
   const G = S.G, p = G.P[pi], me = S.me;
   const L = p.legend && G.O[p.legend], ch = p.champ && G.O[p.champ];
   const base = objs.filter(o => o.zone === 'base' && o.ctl === pi && !o.att);
   const top = p.trash.length ? G.O[p.trash[p.trash.length - 1]] : null;
   const topImg = top && S.art && card(top.c) && card(top.c).img ? img(card(top.c), 160) : '';
+  return {
+    lc: `<div class="slot lc"><label>${ch && ch.zone === 'champ' ? 'Legend · Champion' : 'Legend'}</label>${L ? cardHtml(L, 'small ' + cardState(L)) : ''}${ch && ch.zone === 'champ' ? cardHtml(ch, 'small ' + cardState(ch)) : ''}</div>`,
+    base: `<div class="slot base" data-lane="base${pi}"${pi === me ? ' data-drop="base"' : ''}><label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>`,
+    piles: `<div class="slot piles"><label>Deck · Trash</label><span class="pile" data-pile="deck${pi}" title="${p.deck.length} cards in deck"><span class="n">${p.deck.length}</span><span class="t">Deck</span></span><button class="pile trash" data-pile="trash${pi}" data-act="trash" data-p="${pi}" title="${p.trash.length} cards in trash">${topImg}<span class="n">${p.trash.length}</span><span class="t">Trash</span></button></div>`,
+  };
+}
+function matHtml(pi, objs, withGear) {
+  const m = matParts(pi, objs, withGear);
   return `<div class="mat">
-    <div class="slot lc"><label>${ch && ch.zone === 'champ' ? 'Legend · Champion' : 'Legend'}</label>${L ? cardHtml(L, 'small ' + cardState(L)) : ''}${ch && ch.zone === 'champ' ? cardHtml(ch, 'small ' + cardState(ch)) : ''}</div>
-    <div class="slot base" data-lane="base${pi}"${pi === me ? ' data-drop="base"' : ''}><label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>
-    <div class="slot piles"><label>Deck · Trash</label><span class="pile" data-pile="deck${pi}" title="${p.deck.length} cards in deck"><span class="n">${p.deck.length}</span><span class="t">Deck</span></span><button class="pile trash" data-pile="trash${pi}" data-act="trash" data-p="${pi}" title="${p.trash.length} cards in trash">${topImg}<span class="n">${p.trash.length}</span><span class="t">Trash</span></button></div>
+    ${m.lc}
+    ${m.base}
+    ${m.piles}
   </div>`;
+}
+/* Lanes layout: a hero panel (name, score, runes, legend, champion, deck, trash) beside a base row */
+function laneRow(pi, objs, withGear, side) {
+  const m = matParts(pi, objs, withGear);
+  const hero = `<div class="ln-hero">${hudHtml(pi, side)}<div class="ln-cards">${m.lc}${m.piles}</div>${runeRowHtml(pi)}</div>`;
+  return `<div class="ln-row ${side}">${side === 'op' ? m.base + hero : hero + m.base}</div>`;
 }
 function renderGame() {
   const G = S.G; if (!G) { nav('play'); return; }
@@ -1014,6 +1025,7 @@ function renderGame() {
   const tot = (pi, i) => atBf(pi, i).filter(o => C_(o).type === 'U' && !o.fd).reduce((s, o) => s + RB.might(G, o, RB.combatRole(G, o)), 0);
   const DP = G.pend && G.pend.kind === 'dest' && G.pend.pi === me && myTurnUI(G, me) ? G.pend : null;
   const destHere = i => DP && DP.dests.some(d => String(d) === String(i)) ? `<button class="btn pri go" data-act="destc" data-v="${i}">Move ${esc(card(G.O[DP.uid].c).name.split(',')[0])} here</button>` : '';
+  const lanes = S.layout === 'lanes', LS = lanes ? '<span class="lslot" aria-hidden="true"></span>' : '';
   const bfs = G.bfs.map((b, i) => {
     const bc = card(b.c);
     const cls = b.ctrl === null ? '' : b.ctrl === me ? 'me' : isAlly(G, b.ctrl, me) ? 'ally' : 'op';
@@ -1025,9 +1037,9 @@ function renderGame() {
       return duel ? u.map(withGear).join('') : `<div class="grp" style="--sc:${seatColor(G, q, me)}"><span class="gl">${esc(G.names[q])}${t ? ' · ' + t : ''}</span>${u.map(withGear).join('')}</div>`; }).join('');
     const t1 = duel ? tot(op, i) : 0, t2 = tot(me, i);
     return `<section class="bf ${cls} ${sd} ${S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">
-      <div class="half op-side">${top}${t1 ? `<span class="tot t1">${t1} might</span>` : ''}</div>
+      <div class="half op-side">${top || LS}${t1 ? `<span class="tot t1">${t1} might</span>` : ''}</div>
       <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
-      <div class="half my-side">${atBf(me, i).map(withGear).join('')}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
+      <div class="half my-side">${atBf(me, i).map(withGear).join('') || LS}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
       ${canGo ? `<button class="btn pri go" data-act="mvsel" data-dest="${i}">Move ${S.sel.length} here</button>` : ''}${destHere(i)}</section>`;
   }).join('');
   const showOpHand = S.mode === 'watch' && !S.net;
@@ -1040,8 +1052,18 @@ function renderGame() {
   const oppSide = q => `<section class="side op${sideCls(q)}" style="--sc:${seatColor(G, q, me)}">${hudHtml(q, 'op')}${runeRowHtml(q)}${matHtml(q, objs, withGear)}
       ${showOpHand ? `<div class="ophand">${G.P[q].hand.map(u => cardHtml(G.O[u], '')).join('')}</div>` : ''}</section>`;
   const match = S.match ? `<div class="matchbar">Game ${S.match.game} of 3 · ${esc(G.names[0])} ${S.match.wins[0]} – ${S.match.wins[1]} ${esc(G.names[1])}</div>` : '';
-  const nb = G.bfs.length, cols = nb <= 3 ? nb : 2;
-  $('#app').innerHTML = `<div class="game"><div class="table ${duel ? 'duel' : 'multi'}">
+  const nb = G.bfs.length, cols = lanes ? nb : nb <= 3 ? nb : 2;
+  const moveBase = canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : '';
+  const tableCls = `table ${duel ? 'duel' : 'multi'}${lanes ? ' lanes' + (S.tilt !== false ? ' tilt' : '') : ''}`;
+  const tableStyle = S.csz && S.csz !== 1 ? ` style="--csz:${S.csz}"` : '';
+  if (lanes) $('#app').innerHTML = `<div class="game"><div class="${tableCls}"${tableStyle}>
+    ${turnbarHtml()}${match}${duel ? `<section class="side op${sideCls(op)}" style="--sc:${seatColor(G, op, me)}">${laneRow(op, objs, withGear, 'op')}${showOpHand ? `<div class="ophand">${G.P[op].hand.map(u => cardHtml(G.O[u], '')).join('')}</div>` : ''}</section>` : `<div class="opps" style="--k:${opps.length}">${opps.map(oppSide).join('')}</div>`}
+    <div class="ln-stage"><section class="arena ln-arena n${cols}" style="--nb:${cols}">${bfs}</section></div>
+    <section class="side me${sideCls(me)}" style="--sc:var(--acc)">${moveBase}${laneRow(me, objs, withGear, 'me')}</section>
+    <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
+  </div><aside class="side-log log" aria-label="Game log">${logHtml(160)}</aside></div>
+  ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
+  else $('#app').innerHTML = `<div class="game"><div class="${tableCls}"${tableStyle}>
     ${turnbarHtml()}${match}${duel ? oppSide(op) : `<div class="opps" style="--k:${opps.length}">${opps.map(oppSide).join('')}</div>`}
     <section class="arena n${cols}" style="--nb:${cols}">${bfs}</section>
     <section class="side me${sideCls(me)}" style="--sc:var(--acc)">${matHtml(me, objs, withGear)}${canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : ''}${runeRowHtml(me)}${hudHtml(me, 'me')}</section>
@@ -1087,7 +1109,7 @@ function chime(kind) {
     const t = t0 + i * 0.09, o = ctx.createOscillator(), g = ctx.createGain();
     o.type = 'triangle'; o.frequency.value = f;
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(kind === 'turn' ? 0.12 : 0.1, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
-    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.35);
+    o.connect(g); g.connect(bus('alert')); o.start(t); o.stop(t + 0.35);
   });
 }
 /* the strip at the top of the table: whose turn, the clock, who must answer, and the last few cards played */
@@ -1315,7 +1337,7 @@ const ART_ORI = {};
 // the part of the card to keep, as fractions of the stored image: the art plus the copy that faces the viewer
 const ART_KEEP = { land: [0.04, 0.2, 0.96, 0.905], port: [0.2, 0.04, 0.905, 0.96] };
 function fixBfArt() {
-  document.querySelectorAll('.bf.hasart').forEach(el => {
+  document.querySelectorAll('.table:not(.lanes) .bf.hasart').forEach(el => { // the lanes layout shows each battlefield's art as the lane's floor instead
     const m = /url\('([^']+)'\)/.exec(el.getAttribute('style') || ''); if (!m) return;
     const u = m[1], k = ART_ORI[u];
     // until the image's size is known, crop it as the usual landscape battlefield so the raw card never shows
@@ -1810,12 +1832,19 @@ function runBurn(g, r) {
   })(t0);
 }
 /* ------------------------------------------------------------ sound: synthesized with Web Audio (no audio files) */
-let AC = null;
+let AC = null, BUS = null;
 function audio() {
-  if (!S.sound) return null;
+  if (!S.sound || !(S.vol.master > 0)) return null;
   try { if (!AC) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; AC = new A(); } if (AC.state === 'suspended') AC.resume(); } catch (e) { return null; }
+  if (!BUS) { const m = AC.createGain(); m.connect(AC.destination); BUS = { master: m, fx: AC.createGain(), alert: AC.createGain() }; BUS.fx.connect(m); BUS.alert.connect(m); setVolumes(); }
   return AC;
 }
+/* volume sliders: master, card effects (Baron, Elder Dragon, burns) and alerts (your-turn chime, timer ticks); 0 to 1, squared so the slider feels even */
+function setVolumes() {
+  if (!BUS || !AC) return; const v = S.vol, t = AC.currentTime, sq = x => Math.max(0, Math.min(1, +x || 0)) ** 2;
+  BUS.master.gain.setTargetAtTime(sq(v.master) * 1.4, t, 0.02); BUS.fx.gain.setTargetAtTime(sq(v.fx), t, 0.02); BUS.alert.gain.setTargetAtTime(sq(v.alert), t, 0.02);
+}
+const bus = k => (BUS && BUS[k]) || AC.destination;
 document.addEventListener('pointerdown', () => { if (S.sound && (!AC || AC.state === 'suspended')) audio(); }, { capture: true, passive: true });
 function noiseBuf(ctx, sec, brown) {
   const b = ctx.createBuffer(1, ctx.sampleRate * sec, ctx.sampleRate), d = b.getChannelData(0); let last = 0;
@@ -1825,7 +1854,7 @@ function noiseBuf(ctx, sec, brown) {
 function sfxBaron() {
   const ctx = audio(); if (!ctx || ctx.state !== 'running' && ctx.state !== 'suspended') return;
   const t0 = ctx.currentTime + 0.03, up = t0 + 1.55;
-  const out = ctx.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 6; const master = ctx.createGain(); master.gain.value = 0.55; out.connect(master); master.connect(ctx.destination);
+  const out = ctx.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 6; const master = ctx.createGain(); master.gain.value = 0.55; out.connect(master); master.connect(bus('fx'));
   const env = (g, pts) => { g.gain.setValueAtTime(0.0001, t0); for (const [t, v] of pts) g.gain.exponentialRampToValueAtTime(Math.max(v, 0.0001), t); };
   // digging: gritty scrapes
   { const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 1); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.9; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0);
@@ -1851,7 +1880,7 @@ function sfxBaron() {
     for (const fq of [554, 831, 1109, 1175]) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(fq, s0); o.frequency.linearRampToValueAtTime(fq * 0.94, s0 + 2.2); o.connect(g); o.start(s0); o.stop(s0 + 2.3); }
     g.connect(out); trem.start(s0); trem.stop(s0 + 2.3); }
 }
-function sfxOut(ctx, vol) { const out = ctx.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 6; const m = ctx.createGain(); m.gain.value = vol; out.connect(m); m.connect(ctx.destination); return out; }
+function sfxOut(ctx, vol) { const out = ctx.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 6; const m = ctx.createGain(); m.gain.value = vol; out.connect(m); m.connect(bus('fx')); return out; }
 // Elder Dragon: a roar as he arrives, heavy wingbeats on each downstroke, a rising scream into the dive, then the crash and fire
 function sfxElder() {
   const ctx = audio(); if (!ctx) return;
@@ -2176,6 +2205,7 @@ function barHtml() {
     btns.push(['tools', 'Tools']);
   }
   if (S.net) btns.push(['chat', 'Chat']);
+  btns.push(['settings', 'Settings']);
   if (G.win === null) btns.push(['logsheet', 'Log'], ['leave', 'Leave']);
   return `<div class="bar"><div class="msgl">${netp}${msg}</div><div class="row">${btns.map(([k, t, c, dis, v, tip]) => `<button class="btn sm ${c || ''}" data-act="${k}" ${v !== undefined ? `data-v="${v}"` : ''} ${tip ? `title="${esc(tip)}"` : ''} ${dis ? 'disabled' : ''}>${t}</button>`).join('')}</div></div>`;
 }
@@ -2434,13 +2464,44 @@ function openTools() {
   const T = (op, n, t) => `<button class="btn" data-act="man" data-op="${op}" data-n="${n}">${t}</button>`;
   openSheet(`<h2 class="cn">Hand tools</h2><p class="muted">For card text the engine leaves to you. Changes apply to ${esc(S.G.names[humanSeat()])} and are logged. To pool energy or power, tap one of your runes.</p>
   <div class="tools">${T('draw', 1, 'Draw 1')}${T('point', 1, 'Score +1')}${T('point', -1, 'Score −1')}${T('channel', 1, 'Channel 1 rune')}${T('recycleRune', 1, 'Recycle 1 rune')}${T('readyRunes', 1, 'Ready 1 rune')}${T('readyRunes', 2, 'Ready 2 runes')}${T('readyRunes', 0, 'Ready all runes')}${T('energy', 1, 'Pool energy +1')}${T('energy', -1, 'Pool energy −1')}${T('token', 1, '1-might token')}${T('token', 2, '2-might token')}${T('xp', 1, 'XP +1')}${T('xp', -1, 'XP −1')}<button class="btn" data-act="eqmove">Move equipment</button></div>
-  <h3 class="cn" style="font-size:20px;margin-top:16px">Display</h3>
-  <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
-  <label class="chk"><input type="checkbox" id="soundpref" ${S.sound ? 'checked' : ''}> Sound effects</label>
-  <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
-  <label class="chk"><input type="checkbox" id="coachpref" ${S.coach ? 'checked' : ''}> Tips while I play</label>
-  <div class="row" style="margin-top:14px"><button class="btn" data-act="lrnsheet">How to play</button><button class="btn" data-act="close">Close</button></div>`);
+  <div class="row" style="margin-top:14px"><button class="btn" data-act="settings">Settings</button><button class="btn" data-act="lrnsheet">How to play</button><button class="btn" data-act="close">Close</button></div>`);
 }
+/* Settings: everything saved on this device, reachable from the header, the setup screen and the bar in a game */
+const LAY_SVG = {
+  classic: '<svg viewBox="0 0 120 80" aria-hidden="true"><rect x="6" y="4" width="108" height="16" rx="3" class="ls-op"/><rect x="10" y="25" width="48" height="30" rx="4" class="ls-bf"/><rect x="62" y="25" width="48" height="30" rx="4" class="ls-bf"/><rect x="6" y="60" width="108" height="16" rx="3" class="ls-me"/></svg>',
+  lanes: '<svg viewBox="0 0 120 80" aria-hidden="true"><rect x="6" y="4" width="78" height="12" rx="3" class="ls-op"/><rect x="88" y="4" width="26" height="18" rx="3" class="ls-op ls-hero"/><path d="M30 20h26l2 40H24z" class="ls-bf"/><path d="M64 20h26l6 40H62z" class="ls-bf"/><line x1="18" y1="40" x2="102" y2="40" class="ls-line"/><rect x="6" y="58" width="26" height="18" rx="3" class="ls-me ls-hero"/><rect x="36" y="64" width="78" height="12" rx="3" class="ls-me"/></svg>',
+};
+function settingsHtml() {
+  const vol = (id, label, v, note) => `<label class="setv" for="${id}"><span>${label}${note ? ` <small>${note}</small>` : ''}</span><input type="range" id="${id}" min="0" max="100" step="5" value="${Math.round(v * 100)}" ${S.sound ? '' : 'disabled'}><b data-out="${id}">${Math.round(v * 100)}%</b></label>`;
+  const lay = (k, name, note) => `<label class="layopt"><input type="radio" name="layout" value="${k}" ${S.layout === k ? 'checked' : ''}>${LAY_SVG[k]}<span><b>${name}</b><small>${note}</small></span></label>`;
+  const sz = [[0.86, 'Small'], [1, 'Normal'], [1.14, 'Large']].map(([v, t]) => `<button class="chip" data-act="csz" data-v="${v}" aria-pressed="${Math.abs((S.csz || 1) - v) < 0.01}">${t}</button>`).join('');
+  return `<h2 class="cn">Settings</h2><p class="muted" style="margin-top:0">Saved on this device. Changes apply right away, in a game too.</p>
+  <h3 class="set-h">Sound</h3>
+  <label class="chk"><input type="checkbox" id="soundpref" ${S.sound ? 'checked' : ''}> Sound on</label>
+  ${vol('vmaster', 'Master volume', S.vol.master)}
+  ${vol('vfx', 'Card effects', S.vol.fx, 'Baron Nashor, Elder Dragon, burns')}
+  ${vol('valert', 'Alerts', S.vol.alert, 'your-turn chime, timer ticks')}
+  <div class="row"><button class="btn sm" data-act="sndtest" data-k="fx" ${S.sound ? '' : 'disabled'}>Play an effect</button><button class="btn sm" data-act="sndtest" data-k="alert" ${S.sound ? '' : 'disabled'}>Play an alert</button></div>
+  <h3 class="set-h">Board</h3>
+  <div class="layopts" role="radiogroup" aria-label="Board layout">
+    ${lay('classic', 'Classic', 'Battlefields side by side, with each player’s cards across the table.')}
+    ${lay('lanes', 'Lanes', 'Battlefields as tall lanes running between you and your opponents, a hero panel in each corner, and the board tilted toward you.')}
+  </div>
+  <label class="chk"><input type="checkbox" id="tiltpref" ${S.tilt !== false ? 'checked' : ''} ${S.layout === 'lanes' ? '' : 'disabled'}> Tilt the lanes toward me <span class="muted">(Lanes, on wider screens)</span></label>
+  <div class="setrow"><span>Card size</span><span class="chips">${sz}</span></div>
+  <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
+  <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
+  <h3 class="set-h">Gameplay</h3>
+  <label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
+  ${S.net ? '' : `<label class="chk" for="speed">Bot speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>`}
+  <label class="chk"><input type="checkbox" id="coachpref" ${S.coach ? 'checked' : ''}> Tips while I play <span class="muted">(good for your first games)</span></label>
+  <h3 class="set-h">Help</h3>
+  <div class="row"><button class="btn sm" data-act="lrnsheet">How to play</button><button class="btn sm" data-act="tipreset">Show all tips again</button><button class="btn sm" data-act="setreset">Restore default settings</button></div>
+  <div class="row" style="margin-top:16px"><button class="btn pri" data-act="close">Done</button></div>`;
+}
+function openSettings() { openSheet(settingsHtml()); S.sheetKind = 'settings'; }
+function refreshSettings() { if (S.sheet && S.sheetKind === 'settings') { const pn = $('#sheetPn'), y = pn.scrollTop; pn.innerHTML = settingsHtml(); pn.scrollTop = y; } }
+function rerenderForSettings() { if (S.G && S.view === 'game') renderGame(); }
 function openRune(i) {
   const G = S.G, me = humanSeat(), r = G.P[me].runes[i]; if (!r || (S.net && S.net.role === 'spec')) return;
   const d = card(r.c).dom[0];
@@ -2737,6 +2798,17 @@ document.addEventListener('click', async e => {
       toast('Hint: ' + what, 3500); renderGame(); setTimeout(() => { S.hint = null; }, 3000); return; }
     case 'rewind': doAct({ t: 'undo' }); return;
     case 'tools': openTools(); return;
+    case 'settings': openSettings(); return;
+    case 'csz': S.csz = +t.dataset.v || 1; store.set('csz', S.csz); rerenderForSettings(); refreshSettings(); return;
+    case 'sndtest': { if (!audio()) { toast('Sound is off or the volume is at 0'); return; } if (t.dataset.k === 'alert') chime('turn'); else sfxBurn(); return; }
+    case 'tipreset': S.tipSeen = []; store.set('tipseen', []); toast(S.coach ? 'Tips will show again as things come up' : 'Tips will show again once you turn on Tips while I play'); return;
+    case 'setreset': {
+      if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
+      Object.assign(S, { layout: 'classic', tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: 650 });
+      S.art = S.artPref && S.artOk;
+      [['layout', 'classic'], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', 650]].forEach(([k, v]) => store.set(k, v));
+      setVolumes(); render(); refreshSettings(); toast('Settings restored'); return;
+    }
     case 'logsheet': openLog(); return;
     case 'copylog': copy(G.log.map(l => youFix(l.t)).join('\n')); return;
     case 'trash': openTrash(t.dataset.p !== undefined ? +t.dataset.p : undefined); return;
@@ -2789,14 +2861,17 @@ document.addEventListener('change', e => {
   if (t.id === 'pickbfs') { S.pickBfs = t.checked; store.set('pickbfs2', S.pickBfs); }
   if (t.id === 'turntimer') { S.turnSec = +t.value || 0; store.set('turnsec', S.turnSec); }
   if (t.id === 'bo3') { S.bo = t.checked ? 3 : 1; store.set('bo', S.bo); }
+  if (t.name === 'layout') { S.layout = t.value === 'lanes' ? 'lanes' : 'classic'; store.set('layout', S.layout); rerenderForSettings(); refreshSettings(); return; }
+  if (t.id === 'tiltpref') { S.tilt = t.checked; store.set('tilt', S.tilt); rerenderForSettings(); return; }
   if (t.id === 'coachpref') { S.coach = t.checked; store.set('coach', S.coach); if (S.coach) { S.tipSeen = []; store.set('tipseen', []); } if (S.G && S.view === 'game') renderGame(); return; }
   if (t.id === 'animpref') { S.anim = t.checked; store.set('anim', S.anim); document.querySelectorAll('.ghost,.burst,.ring,.turnban,.reveal').forEach(x => x.remove()); return; }
-  if (t.id === 'soundpref') { S.sound = t.checked; store.set('sound', S.sound); if (S.sound) audio(); return; }
+  if (t.id === 'soundpref') { S.sound = t.checked; store.set('sound', S.sound); if (S.sound) audio(); refreshSettings(); return; }
   if (t.id === 'artpref') { S.artPref = t.checked; store.set('art', S.artPref); S.art = S.artPref && S.artOk; render(); }
 });
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'speed') { S.speed = 1550 - +t.value; store.set('speed', S.speed); }
+  if (t.id === 'vmaster' || t.id === 'vfx' || t.id === 'valert') { const k = { vmaster: 'master', vfx: 'fx', valert: 'alert' }[t.id]; S.vol[k] = (+t.value || 0) / 100; store.set('vol', S.vol); if (k === 'master' && S.vol.master > 0) audio(); setVolumes(); const o = document.querySelector(`[data-out="${t.id}"]`); if (o) o.textContent = t.value + '%'; }
   if (t.id === 'pname') { S.name = t.value.trim().slice(0, 24); store.set('name', S.name); }
   if (t.id === 'jcode') S.joinCode = t.value;
   if (t.id === 'csort') { S.commFilter.sort = t.value; render(); return; }

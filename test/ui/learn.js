@@ -49,7 +49,8 @@ const click = el => { if (typeof el === 'string') { const x = doc.querySelector(
   S.speed = 5; R.startGame([RB.buildStarter(L[0].i, 1), RB.buildStarter(L[3].i, 2)], ['You', 'Bot'], [false, true], 'duel', { first: 0, pickBfs: false });
   await wait(50); R.doAct({ t: 'answer', uids: [] }); for (let k = 0; k < 80 && S.G.phase !== 'main'; k++) await wait(20); R.renderGame();
   ok(!doc.querySelector('.coach'), 'a normal game shows no tips');
-  click('.bar [data-act="tools"]'); await wait(5); ok(!!doc.querySelector('#sheetPn [data-act="lrnsheet"]') && !!doc.querySelector('#sheetPn #coachpref'), 'Tools has How to play and a tips switch');
+  click('.bar [data-act="tools"]'); await wait(5); ok(!!doc.querySelector('#sheetPn [data-act="lrnsheet"]') && !!doc.querySelector('#sheetPn [data-act="settings"]'), 'Tools has How to play and Settings');
+  click('#sheetPn [data-act="settings"]'); await wait(5); ok(!!doc.querySelector('#sheetPn #coachpref'), 'Settings has the tips switch');
   click('[data-act="lrnsheet"]'); await wait(5);
   ok(doc.querySelector('#sheet').classList.contains('on') && doc.querySelectorAll('#sheetPn .lrn-toc li').length === w.RiftLearn.CH.length, 'Rules opens the guide in a sheet without leaving the game');
   click('#sheetPn .lrn-toc [data-i="7"]'); await wait(5);
