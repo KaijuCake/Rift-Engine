@@ -2120,11 +2120,12 @@ function m3dSpec(o) {
 function m3dLoad() { if (!M3DX.p) M3DX.p = import('./m3d.js').then(m => (M3DX.mod = m)).catch(e => { console.warn('3D champions unavailable', e); M3DX.fail = true; return null; }); return M3DX.p; }
 function m3dSync() {
   const G = S.G;
+  if (M3DX.test) document.title = 'Rift Engine 3D ' + JSON.stringify({ on: m3dOn(), set: S.m3d, rm: RM(), fail: M3DX.fail, view: S.view, bf: G ? Object.values(G.O).filter(o => o && o.zone === 'bf').map(o => (C_(o) || {}).name + '|' + (C_(o) || {}).sup + '|' + !!m3dSpec(o)).join(';') : '' });
   if (!G || S.view !== 'game' || !m3dOn()) { if (M3DX.mod) M3DX.mod.clear(); return; }
   const list = [];
   for (const o of Object.values(G.O)) if (o && o.zone === 'bf') { const m = m3dSpec(o); if (m) list.push({ uid: o.uid, url: m.url, spec: m.spec }); }
   if (!list.length && !M3DX.mod) return;
-  m3dLoad().then(m => { if (m && S.view === 'game') m.sync(list); });
+  m3dLoad().then(m => { if (m && S.view === 'game') m.sync(list); if (M3DX.test) setTimeout(() => { const st = m ? m.stat() : { fail: M3DX.fail }; const el = $('#m3ddbg') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'm3ddbg', role: 'status', style: 'position:fixed;left:4px;bottom:4px;z-index:99;font:11px monospace;background:#000a;color:#fff;padding:2px 6px;pointer-events:none' })); el.textContent = '3D ' + JSON.stringify(st) + ' want ' + list.length; }, 1500); });
 }
 const cdAt = r => [...document.querySelectorAll('#app .cd[data-u]')].find(e => { const q = e.getBoundingClientRect(); return Math.abs(q.left - r.left) < 3 && Math.abs(q.top - r.top) < 3; }); // the card now at a spot
 const cdRect = uid => { const el = document.querySelector(`#app .cd[data-u="${uid}"]`); return el ? el.getBoundingClientRect() : null; };

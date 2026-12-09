@@ -10,7 +10,7 @@ const MAX = () => (PHONE() ? 6 : 12);
 function ensure() {
   if (st.r) { if (!st.cv.isConnected) document.body.appendChild(st.cv); return true; }
   let r;
-  try { r = new T.WebGLRenderer({ alpha: true, antialias: !PHONE(), powerPreference: 'low-power' }); } catch (e) { console.warn('3D off: no WebGL', e); return false; }
+  try { r = new T.WebGLRenderer({ alpha: true, antialias: !PHONE(), powerPreference: 'low-power' }); } catch (e) { console.warn('3D off: no WebGL', e); st.err = 'no WebGL'; return false; }
   r.setClearColor(0x000000, 0);
   r.outputColorSpace = T.SRGBColorSpace;
   st.r = r; st.cv = r.domElement; st.cv.className = 'm3d'; st.cv.setAttribute('aria-hidden', 'true');
@@ -38,7 +38,7 @@ function load(url) {
       const box = new T.Box3().setFromObject(g.scene, true), sz = box.getSize(new T.Vector3()), c = box.getCenter(new T.Vector3());
       g.fit = { h: sz.y || 1, x: c.x, z: c.z, y: box.min.y };
       res(g);
-    }, undefined, e => { console.warn('3D model failed to load', url, e); res(null); });
+    }, undefined, e => { console.warn('3D model failed to load', url, e); st.err = 'load ' + url + ' ' + (e && e.message || e); res(null); });
   }));
   return st.tpl.get(url);
 }
@@ -143,6 +143,7 @@ export function die(uid, rect) {
   return true;
 }
 
+export function stat() { let built = 0, err = 0; for (const i of st.insts.values()) { if (i.obj) built++; } return { gl: !!st.r, n: st.insts.size, built, raf: !!st.raf, w: st.w, h: st.h, err: st.err || '' }; }
 export function has(uid) { const i = st.insts.get(String(uid)); return !!(i && !i.dying && !i.leaving); }
 export function clear() { for (const inst of [...st.insts.values()]) drop(inst); if (st.r) { st.r.clear(); } }
 
