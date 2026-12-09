@@ -188,7 +188,8 @@ function nav(v) {
 }
 function render() {
   if (S.view === 'game') return renderGame();
-  if (LN.el) { LN.el.hidden = true; document.body.classList.remove('mlane-on'); }
+  laneHide();
+  if (M3DX.mod) M3DX.mod.clear();
   const app = $('#app');
   if (S.view === 'decks') app.innerHTML = viewDecks();
   else if (S.view === 'community') app.innerHTML = viewComm();
@@ -868,7 +869,6 @@ function cardHtml(o, extra, xs) {
   // Empowered: a glowing ring in the card's domain colors swirls around it, with sparks rising off the edges
   const aura = o.emp && !o.fd && o.zone !== 'hand' ? `<span class="aura${RM() ? ' still' : ''}" aria-hidden="true"></span>${RM() ? '' : `<span class="sparks" aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(i => `<i style="--k:${i}"></i>`).join('')}</span>`}` : '';
   if (aura) cls.push('empd');
-  if (o.zone === 'bf' && M3DX.mod && M3DX.mod.built && M3DX.mod.built(o.uid) && m3dOn()) cls.push('fig3d');
   const cost = (c.type === 'U' || c.type === 'S' || c.type === 'G') ? `<span class="co">${c.e}${c.p ? `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(Math.min(c.p, 3)) : ''}</span>` : '';
   const asl = role === 'att' ? RB.kwOf(G, o, 'assault') : 0;
   const bd = [o.buff ? '<span class="buff">+1</span>' : '', o.stun ? '<span class="stun">Stun</span>' : '', o.emp ? '<span class="emp">Empowered</span>' : '', asl ? `<span class="asl">Assault +${asl}</span>` : '',
@@ -969,9 +969,15 @@ function seatColor(G, pi, me) {
   return ['var(--warn)', 'var(--Order)', 'var(--Chaos)'][Math.max(0, foes.indexOf(pi))];
 }
 function scoreOf(G, pi) { return RB.teamScore ? RB.teamScore(G, pi) : G.P[pi].pts; }
+const scoreTeam = (G, pi, me) => pi === me || isAlly(G, pi, me) ? 'blue' : 'red';
 function hudHtml(pi, side) {
   const G = S.G, p = G.P[pi], name = G.names[pi], me = S.me, tgt = G.target || RB.WIN, sc = scoreOf(G, pi);
-  const pts = Array.from({ length: tgt }, (_, i) => `<i class="${i < sc ? 'on' : ''}${S.score !== 'simple' && i === tgt - 1 ? ' nx' : ''}"></i>`).join('');
+  const pts = Array.from({ length: tgt }, (_, i) => {
+    const on = i < sc ? 'on' : '';
+    if (S.score === 'simple') return `<i class="${on}"></i>`;
+    const kind = i === tgt - 1 ? 'nexus' : 'inhibitor';
+    return `<img class="${kind} ${on}" src="models/score/${scoreTeam(G, pi, me)}-${kind}.webp" alt="">`;
+  }).join('');
   const hasPool = p.pool.e || p.pool.any || Object.values(p.pool.p).some(Boolean);
   const poolIn = `Pool ${p.pool.e ? `<span class="en">${p.pool.e}</span>` : ''}${Object.entries(p.pool.p).filter(([d, n]) => n > 0).map(([d, n]) => `<span class="rn" style="--d:var(--${d})"></span>`.repeat(n)).join('')}${'<span class="rn any"></span>'.repeat(p.pool.any)}`;
   const canAdj = side === 'me' && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net);
@@ -1085,7 +1091,9 @@ function renderGame() {
   fixBfArt();
   logBottom();
   const fresh = freshVfx(G), burned = new Set(fresh.filter(e => e.k === 'burn').map(e => String(e.uid)));
-  if (before && before.gid === S.G.gid) runAnim(before, burned);
+  const clashes = fresh.filter(e => e.k === 'clash');
+  const replayDeaths = new Set(clashes.flatMap(e => e.fighters.map(u => String(u.uid))));
+  if (before && before.gid === S.G.gid) runAnim(before, burned, replayDeaths);
   S.prevCounts = { gid: G.gid, nrunes: G.P.map(p => p.runes.length), hands: G.P.map(p => p.hand.length), xp: G.P.map(p => p.xp || 0) }; // what this frame showed, for the next frame's comparison // a new game (rematch, next game, rewind) reuses card ids: don't animate across games
   // a battlefield joined the board mid-game (Baron Nashor's Baron Pit): play its entrance
   if (S.bfSeen && S.bfSeen.gid === G.gid && G.bfs.length > S.bfSeen.n && S.view === 'game') for (let i = S.bfSeen.n; i < G.bfs.length; i++) { try { bfIntro(i, before && before.gid === G.gid ? before : null); } catch (e) { console.warn(e); } }
@@ -1094,6 +1102,7 @@ function renderGame() {
   playVfx(fresh, before && before.gid === G.gid ? before : null);
   boardEvents();
   m3dSync();
+  for (const clash of clashes) m3dClash(clash);
   laneSync();
   playReveals();
   clockUI();
@@ -1240,7 +1249,7 @@ function playVfx(list, before) {
   for (const e of list) if (e.k === 'showoff' && !RM()) { const pile = e.hand && document.querySelector(`[data-pile="hand${e.by}"]`); if (pile) { const r = pile.getBoundingClientRect(); pSigil(mid(r), '#ffd76a', 40, { ms: 800 }); pMotes(r, '#ffd76a', 10, -1); } }
   for (const e of list) if (e.k === 'showoff' && !e.hand && S.anim !== false && !RM()) { const sr = document.querySelector(`[data-u="${e.uid}"]`); if (sr) { const r = sr.getBoundingClientRect(); pColumn(r, '#ffd76a', { n: 16, h: 1.4 }); pSparks(mid(r), '#ffd76a', 14, { speed: 5, g: 0 }); } const el = document.querySelector(`#board [data-u="${e.uid}"]`) || document.querySelector(`[data-u="${e.uid}"]`); if (el) el.animate([{ boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }, { boxShadow: '0 0 0 4px rgba(255,215,110,.95), 0 0 30px rgba(255,215,110,.8)', transform: 'scale(1.08)', offset: .35 }, { boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }], { duration: 1100, easing: 'ease-out' }); }
 }
-function runAnim(before, skip) {
+function runAnim(before, skip, replayDeaths = new Set()) {
   const G = S.G, me = S.me;
   const now = new Map();
   for (const el of document.querySelectorAll('#app .cd[data-u]')) now.set(el.dataset.u, el);
@@ -1299,7 +1308,7 @@ function runAnim(before, skip) {
     const o = G.O[u];
     if (!o) { ghost(b, null, { die: true }); continue; }
     if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); if (!RM() && !document.querySelector('.playrev, .reveal')) { const cc = C_(o), at = { x: innerWidth / 2, y: innerHeight * 0.42 }, sz = Math.min(150, innerWidth * .28); pSigil(at, domCol(cc), sz, { delay: 260, ms: 950 }); pSparks(at, domCol(cc), 26, { speed: 9, g: .05, delay: 1000, white: .4 }); } continue; }
-    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { burst(b.r, '#e0483e', 'Dies'); pShatter(b.r, domCol(C_(o))); if (M3DX.mod) M3DX.mod.die(u, b.r); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
+    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { burst(b.r, '#e0483e', 'Dies'); pShatter(b.r, domCol(C_(o))); if (M3DX.mod && !replayDeaths.has(String(u))) M3DX.mod.die(u, b.r); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
     else if (o.zone === 'deck') ghost(b, piles['deck' + o.own]);
     else if (o.zone === 'hand') ghost(b, piles['hand' + o.own]);
   }
@@ -2200,43 +2209,51 @@ function pShake(px) {
   const a = px || 4; el.animate([{ translate: '0 0' }, { translate: `${a}px ${-a * .5}px` }, { translate: `${-a * .8}px ${a * .4}px` }, { translate: `${a * .4}px ${a * .3}px` }, { translate: '0 0' }], { duration: 260, easing: 'ease-out' });
 }
 
-/* ------------------------------------------------------------ 3D champions (m3d.js and three.js load only when one is on a battlefield) */
-// champions with a model in /models: its file, the ability it uses when a fight begins, and words to find that animation by
-// champions that stand on their card as one of our own low-poly fighters (figs.js): which build, and the ability drawn when a fight begins
-const M3D = {
-  Ahri: { fig: 'caster', fx: 'charm' },
-  Jinx: { fig: 'gunner', fx: 'rocket' },
-  Yasuo: { fig: 'blade', fx: 'tempest' },
-  Garen: { fig: 'knight', fx: 'strike' },
-  Darius: { fig: 'warlord', fx: 'guillotine' },
+/* ------------------------------------------------------------ 3D champions */
+// Full-size model names in /models, with spaces and punctuation removed from the card's champion name.
+const CHAMPION_MODELS = new Set(`
+  ahri akali akshan ambessa anivia annie aphelios ashe azir bard blitzcrank caitlyn darius diana draven drmundo
+  ekko evelynn ezreal fiora fizz galio gangplank garen graves heimerdinger hwei illaoi irelia ivern janna
+  jarvaniv jax jayce jhin jinx kaisa karma karthus katarina kayle kayn kennen khazix kogmaw ksante leblanc
+  leesin leona lillia lucian lulu lux malzahar masteryi mel missfortune mordekaiser morgana nami nasus neeko
+  nidalee nilah nocturne orianna ornn poppy pyke qiyana reksai rell renataglasc renekton rengar riven rumble
+  seraphine sett shen sivir sona soraka swain syndra taric teemo tryndamere twistedfate udyr vayne vex vi
+  viktor volibear warwick xerath xinzhao yasuo yone yuumi zed ziggs zilean
+`.trim().split(/\s+/));
+const CHAMPION_ANIMATIONS = {
+  ahri: { fx: 'charm', atk: ['Spell3_south'], ranged: true },
+  darius: { fx: 'guillotine', atk: ['spell4'] },
+  garen: { fx: 'strike', atk: ['spell1'] },
+  jinx: { fx: 'rocket', atk: ['spell4'], ranged: true },
+  yasuo: { fx: 'tempest', atk: ['Spell1A'] },
 };
-const M3D_HAVE = Object.keys(M3D);
 const M3DX = { p: null, mod: null, fail: false, test: /[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search) };
 const m3dOn = () => S.m3d !== false && !RM() && !M3DX.fail && !/jsdom/i.test(navigator.userAgent);
 function m3dSpec(o) {
   const c = o && C_(o); if (!c || c.type !== 'U' || c.sup !== 'Champion' || o.fd) return null;
-  const n = c.name.split(',')[0], a = M3D[n]; if (!a) return null;
-  return { name: n, url: '', spec: a };
+  const name = c.name.split(',')[0].normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!CHAMPION_MODELS.has(name)) return null;
+  return { url: 'models/' + name + '.glb', spec: CHAMPION_ANIMATIONS[name] || {} };
 }
-function m3dLoad() { if (!M3DX.p) M3DX.p = import('./m3d.js').then(m => (M3DX.mod = m)).catch(e => { console.warn('3D champions unavailable', e); M3DX.fail = true; return null; }); return M3DX.p; }
-const DOMHEX = { Fury: '#ff5a48', Calm: '#4fd27f', Mind: '#4a9cff', Body: '#ff9a3a', Chaos: '#b56cff', Order: '#ffcc33', Colorless: '#d8e4e2' };
-/* a champion whose figure is standing on the board: its card shows as a game piece (no art), the figure on a round base over it */
-function m3dPieces(m) {
-  for (const el of document.querySelectorAll('#app .cd[data-u]')) {
-    const on = !!(m && m.built && el.dataset.zn === 'bf' && m.built(el.dataset.u));
-    if (el.classList.contains('fig3d') !== on) el.classList.toggle('fig3d', on);
-  }
-}
+function m3dLoad() { if (!M3DX.p) M3DX.p = import('./m3d.js').then(m => (M3DX.mod = m)).catch(e => { console.warn('3D renderer unavailable', e); M3DX.fail = true; return null; }); return M3DX.p; }
+function m3dNoGL() { M3DX.fail = true; M3DX.nogl = true; }
 function m3dSync() {
   const G = S.G;
-  if (!G || S.view !== 'game' || !m3dOn()) { if (M3DX.mod) M3DX.mod.clear(); m3dPieces(null); return; }
+  if (!G || S.view !== 'game' || !m3dOn()) { if (M3DX.mod) M3DX.mod.clearChampions(); return; }
   const list = [];
-  for (const o of Object.values(G.O)) if (o && o.zone === 'bf') { const m = m3dSpec(o); if (m) { const c = C_(o); list.push({ uid: o.uid, url: m.url, spec: m.spec, mine: o.ctl === S.me, emp: !!o.emp, col: DOMHEX[c.dom[0]] || DOMHEX.Colorless }); } }
-  if (!list.length && !M3DX.mod) { m3dPieces(null); return; }
-  m3dLoad().then(m => { if (m && S.view === 'game' && m.sync(list) === false) { M3DX.fail = true; M3DX.nogl = true; } m3dPieces(m); if (M3DX.test) setTimeout(() => { const st = m ? m.stat() : { fail: M3DX.fail }; const el = $('#m3ddbg') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'm3ddbg', role: 'status', style: 'position:fixed;left:4px;bottom:4px;z-index:99;font:11px monospace;background:#000a;color:#fff;padding:2px 6px;pointer-events:none' })); el.textContent = '3D ' + JSON.stringify(st) + ' want ' + list.length; }, 1500); });
+  for (const i of G.bfs.keys()) {
+    const units = RB.unitsAt(G, i);
+    for (const o of units) {
+      const m = m3dSpec(o); if (!m) continue;
+      const friendly = o.ctl === S.me || isAlly(G, o.ctl, S.me);
+      const enemies = units.filter(u => u.ctl !== o.ctl && !isAlly(G, u.ctl, o.ctl)).map(u => u.uid);
+      list.push({ uid: o.uid, url: m.url, spec: m.spec, arena: i, friendly, enemies });
+    }
+  }
+  if (!list.length && !M3DX.mod) return;
+  m3dLoad().then(m => { if (m && S.G === G && S.view === 'game' && m3dOn() && m.sync(list) === false) m3dNoGL(); if (M3DX.test) setTimeout(() => { const st = m ? m.stat() : { fail: M3DX.fail }; const el = $('#m3ddbg') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'm3ddbg', role: 'status', style: 'position:fixed;left:4px;bottom:4px;z-index:99;font:11px monospace;background:#000a;color:#fff;padding:2px 6px;pointer-events:none' })); el.textContent = '3D ' + JSON.stringify(st) + ' want ' + list.length; }, 1500); });
 }
 const cdAt = r => [...document.querySelectorAll('#app .cd[data-u]')].find(e => { const q = e.getBoundingClientRect(); return Math.abs(q.left - r.left) < 3 && Math.abs(q.top - r.top) < 3; }); // the card now at a spot
-const cdRect = uid => { const el = document.querySelector(`#app .cd[data-u="${uid}"]`); return el ? el.getBoundingClientRect() : null; };
 // a fight begins at battlefield i: attackers use their ability first, then defenders answer
 function m3dFight(i) {
   if (!m3dOn()) return;
@@ -2245,18 +2262,39 @@ function m3dFight(i) {
   let k = 0;
   for (const u of order) {
     const m = m3dSpec(u); if (!m) continue;
-    const foe = us.find(v => v.ctl !== u.ctl), fuid = foe && foe.uid;
     setTimeout(() => m3dLoad().then(mod => {
-      if (!mod || !mod.has(u.uid)) return;
-      const tr = (fuid !== undefined && cdRect(fuid)) || bfRect(card(S.G.bfs[i].c).name); if (!tr) return;
-      mod.attack(u.uid, mid(tr), () => { const sr = cdRect(u.uid), tr2 = (fuid !== undefined && cdRect(fuid)) || tr; abilityFx(m.spec.fx, sr, tr2); });
-    }), 260 + k++ * 560);
+      if (!mod || S.view !== 'game' || S.G?.gid !== G.gid || !m3dOn()) return;
+      const target = mod.opponent(u.uid);
+      if (target) mod.attack(u.uid, target, origin => abilityFx(m.spec.fx, origin, target.rect));
+    }), 140 + k++ * 320);
   }
 }
-/* each champion's ability, drawn over the table when its attack lands: from the model's chest (src card rect) to the target rect */
-function abilityFx(kind, sr, tr) {
+function m3dClash(event) {
+  if (!m3dOn()) return;
+  const G = S.G, { bf, att, fighters } = event;
+  const isHere = u => G.O[u.uid]?.zone === 'bf' && G.O[u.uid].bf === bf;
+  if (fighters.every(isHere)) { m3dFight(bf); return; }
+  const field = document.querySelector(`#app .bf[data-bfi="${bf}"]`);
+  if (!field) return;
+  const mine = u => u.ctl === S.me || isAlly(G, u.ctl, S.me);
+  const hasLocal = fighters.some(mine);
+  const near = u => hasLocal ? mine(u) : u.ctl === att;
+  const teams = [fighters.filter(u => !near(u)), fighters.filter(near)];
+  const list = fighters.map(u => {
+    const row = near(u) ? 1 : 0, side = teams[row];
+    const enemies = fighters.filter(v => v.ctl !== u.ctl && !isAlly(G, v.ctl, u.ctl)).map(v => v.uid);
+    return { ...u, ...m3dSpec(u), arena: bf, row, index: side.indexOf(u), count: side.length, enemies, friendly: mine(u), live: isHere(u), fallen: G.O[u.uid]?.zone === 'trash' };
+  });
+  if (!list.some(u => u.url)) return;
+  const active = () => S.view === 'game' && S.G?.gid === G.gid && m3dOn();
+  m3dLoad().then(m => {
+    if (m && active() && m.replayFight(event.id, list, active, abilityFx) === false) m3dNoGL();
+  });
+}
+/* Draw the ability from the attacking model to its target's position. */
+function abilityFx(kind, origin, tr) {
   if (RM() || !tr) return;
-  const t = mid(tr), a = sr ? { x: sr.left + sr.width / 2, y: sr.top + sr.height * .1 } : { x: t.x, y: t.y - 80 };
+  const t = mid(tr), a = origin || { x: t.x, y: t.y - 80 };
   switch (kind) {
     case 'charm': { // a heart flies out and wraps the target in pink
       pAdd({ shape: 'glyph', ch: '♥', x: a.x, y: a.y, path: [a, { x: (a.x + t.x) / 2, y: Math.min(a.y, t.y) - 40 }, t], ease: k => k, trail: true, size: 30, life: 520, color: '#ff6fb5', hold: 8, end: () => {
@@ -2285,7 +2323,7 @@ function abilityFx(kind, sr, tr) {
       pAdd({ shape: 'slash', x1: t.x - tr.width * .1, y1: tr.top - tr.height * .6, x2: t.x + tr.width * .05, y2: tr.bottom, x: 0, y: 0, size: 14, life: 460, color: '#e0182e' });
       setTimeout(() => { pAdd({ x: t.x, y: t.y, size: tr.width * .35, life: 260, color: '#ff2a3a', a: .8 }); pSparks(t, '#b0101e', 22, { speed: 8, g: .25 }); pShake(7); }, 160);
       break;
-    default: pSlash(tr, '#ffb347', 8);
+    default: pSlash(tr, '#ffca78', 8); pSparks(t, '#ffdf9e', 8, { speed: 4, g: .12 });
   }
 }
 
@@ -2296,29 +2334,48 @@ const lnCol = v => { const d = LN.cd || (LN.cd = document.body.appendChild(Objec
 function lnKinds(tgt) { const inh = Math.min(3, Math.max(0, tgt - 2)), tw = tgt - 1 - inh; return Array.from({ length: tgt }, (_, k) => k < tw ? 'tw' : k < tgt - 1 ? 'inh' : 'nx'); }
 const lnT = (k, tgt) => 0.15 + k * (0.8 / Math.max(1, tgt - 1)); // where objective k sits along the lane (0 top, 1 bottom)
 function lnPt(L, t) { const top = 78, bot = L.h - 26; return { x: L.w / 2 + Math.sin(t * Math.PI * 2.6 + L.ph) * L.w * 0.2, y: top + t * (bot - top) }; }
-function lnObSvg(kind, x, y, s, col, k) {
-  const ru = `<g class="ru"><path d="M${x - s * .32} ${y} l${s * .1} ${-s * .28} l${s * .14} ${s * .1} l${s * .12} ${-s * .16} l${s * .12} ${s * .2} l${s * .1} ${s * .14}z" fill="#3b4148"/><circle cx="${x - s * .4}" cy="${y + 1}" r="${s * .07}" fill="#565e66"/><circle cx="${x + s * .38}" cy="${y}" r="${s * .06}" fill="#4a5158"/><circle cx="${x + s * .1}" cy="${y + s * .05}" r="${s * .05}" fill="#6a727a"/></g>`;
-  let ok;
-  if (kind === 'tw') ok = `<g class="ok"><ellipse cx="${x}" cy="${y}" rx="${s * .36}" ry="${s * .12}" fill="#00000055"/><path d="M${x - s * .26} ${y} L${x - s * .17} ${y - s * .9} H${x + s * .17} L${x + s * .26} ${y}z" fill="#6b7480" stroke="#2b3036" stroke-width="1.2"/><path d="M${x - s * .24} ${y - s * .9} h${s * .48} l-${s * .05} ${-s * .12} h-${s * .38}z" fill="#8a94a0"/><path d="M${x} ${y - s * 1.42} l${s * .13} ${s * .22} l-${s * .13} ${s * .2} l-${s * .13} -${s * .2}z" fill="${col}" class="gl"/><path d="M${x - s * .1} ${y - s * .55} h${s * .2}" stroke="#2b3036" stroke-width="1.2"/></g>`;
-  else if (kind === 'inh') ok = `<g class="ok"><ellipse cx="${x}" cy="${y}" rx="${s * .4}" ry="${s * .14}" fill="#4b545e" stroke="#2b3036"/><ellipse cx="${x}" cy="${y - s * .05}" rx="${s * .3}" ry="${s * .09}" fill="${col}" opacity=".35"/><path d="M${x} ${y - s * 1.05} l${s * .22} ${s * .18} v${s * .3} l-${s * .22} ${s * .18} l-${s * .22} -${s * .18} v-${s * .3}z" fill="${col}" class="gl" stroke="#ffffff88" stroke-width=".8"/><path d="M${x} ${y - s * 1.05} l${s * .22} ${s * .18} l-${s * .22} ${s * .12}z" fill="#ffffff66"/></g>`;
-  else ok = `<g class="ok"><ellipse cx="${x}" cy="${y}" rx="${s * .62}" ry="${s * .2}" fill="#4b545e" stroke="#2b3036" stroke-width="1.4"/><ellipse cx="${x}" cy="${y - s * .04}" rx="${s * .5}" ry="${s * .15}" fill="none" stroke="${col}" stroke-width="2" opacity=".7"/><path d="M${x} ${y - s * 1.4} L${x + s * .32} ${y - s * .9} L${x + s * .2} ${y - s * .25} H${x - s * .2} L${x - s * .32} ${y - s * .9}z" fill="${col}" class="gl" stroke="#ffffffaa" stroke-width="1"/><path d="M${x} ${y - s * 1.4} L${x + s * .32} ${y - s * .9} L${x} ${y - s * .7}z" fill="#ffffff70"/><path d="M${x} ${y - s * .7} L${x - s * .32} ${y - s * .9} L${x - s * .2} ${y - s * .25}z" fill="#00000030"/></g>`;
-  return `<g class="ob ${kind}" data-k="${k}">${ok}${ru}</g>`;
+const LN_STRUCTURES = { tw: 'turret', inh: 'inhibitor', nx: 'nexus' };
+const LN_MINION = 'melee-minion-howling-abyss';
+function lnPiece(team, kind, x, y, size) {
+  const base = `models/score/${team}-${kind}`;
+  return `<image class="ln-piece" data-model="${base}.glb" href="${base}.webp" x="${x - size / 2}" y="${y - size}" width="${size}" height="${size}"/>`;
 }
-const LN_MINION = col => `<g class="mn"><g class="mb"><rect class="lg1" x="-4" y="-7" width="3" height="7" rx="1" fill="#3a3f46"/><rect class="lg2" x="1" y="-7" width="3" height="7" rx="1" fill="#3a3f46"/><path d="M-6 -6 h12 l-1.5 -10 h-9z" fill="${col}" stroke="#14181c" stroke-width=".8"/><path d="M-4.5 -12 h9" stroke="#d9c08a" stroke-width="1.4"/><circle cy="-20" r="5" fill="#b9c0c9" stroke="#14181c" stroke-width=".8"/><rect x="0" y="-21" width="5" height="1.8" fill="#14181c"/><path d="M-4 -24 q4 -5 8 -1" stroke="${col}" stroke-width="2.4" fill="none" stroke-linecap="round"/><ellipse cx="-6.5" cy="-11" rx="3.4" ry="5" fill="#7a5a32" stroke="#d9c08a" stroke-width="1"/><g class="sw"><rect x="5.5" y="-25" width="2" height="13" rx=".8" fill="#e8eef5" stroke="#5a6470" stroke-width=".5"/><rect x="3.8" y="-13" width="5.4" height="1.8" fill="#8a6a3a"/></g></g></g>`;
+function lnObSvg(kind, x, y, s, team, k) {
+  const ru = `<g class="ru"><path d="M${x - s * .32} ${y} l${s * .1} ${-s * .28} l${s * .14} ${s * .1} l${s * .12} ${-s * .16} l${s * .12} ${s * .2} l${s * .1} ${s * .14}z" fill="#3b4148"/><circle cx="${x - s * .4}" cy="${y + 1}" r="${s * .07}" fill="#565e66"/><circle cx="${x + s * .38}" cy="${y}" r="${s * .06}" fill="#4a5158"/><circle cx="${x + s * .1}" cy="${y + s * .05}" r="${s * .05}" fill="#6a727a"/></g>`;
+  return `<g class="ob ${kind}" data-k="${k}"><g class="ok">${lnPiece(team, LN_STRUCTURES[kind], x, y, s * 1.5)}</g>${ru}</g>`;
+}
+function laneModels() {
+  if (M3DX.fail || RM() || /jsdom/i.test(navigator.userAgent)) {
+    if (M3DX.mod) M3DX.mod.setScorePieces([]);
+    return;
+  }
+  const pieces = LN.el.querySelectorAll('.ln-piece');
+  m3dLoad().then(m => {
+    if (!m || M3DX.fail || RM() || S.view !== 'game' || LN.el.hidden || !pieces[0]?.isConnected) return;
+    if (m.setScorePieces(pieces) === false) m3dNoGL();
+  });
+}
+function laneHide() {
+  if (!LN.el) return;
+  LN.el.hidden = true;
+  LN.key = '';
+  LN.st = {};
+  document.body.classList.remove('mlane-on');
+}
 function laneSync() {
   const G = S.G, me = S.me, game = document.querySelector('#app .game');
   const want = !!(G && game && S.view === 'game' && S.score === 'lane' && G.P.length === 2 && G.format !== '2v2');
-  let room = 0, fit = false, tb, lg;
+  let room = 0, tb, lg;
   if (want) {
     game.classList.remove('mlane-fit');
     tb = game.querySelector('.table').getBoundingClientRect(); const lgEl = game.querySelector('.side-log'); lg = lgEl && lgEl.offsetWidth ? lgEl.getBoundingClientRect() : null;
     const col = (lg ? lg.left : innerWidth);
     room = Math.min(tb.left, col - tb.right);
-    if (room < 104 && col - 240 >= 960) { game.classList.add('mlane-fit'); fit = true; tb = game.querySelector('.table').getBoundingClientRect(); room = Math.min(tb.left, col - tb.right); }
+    if (room < 104 && col - 240 >= 960) { game.classList.add('mlane-fit'); tb = game.querySelector('.table').getBoundingClientRect(); room = Math.min(tb.left, col - tb.right); }
   }
   const on = want && room >= 104;
   document.body.classList.toggle('mlane-on', on);
-  if (!on) { if (game) game.classList.remove('mlane-fit'); if (LN.el) LN.el.hidden = true; return; }
+  if (!on) { if (game) game.classList.remove('mlane-fit'); laneHide(); if (M3DX.mod) M3DX.mod.setScorePieces([]); return; }
   if (!LN.el) { LN.el = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'mlanes' })); LN.el.setAttribute('aria-hidden', 'true'); }
   LN.el.hidden = false;
   const tgt = G.target || RB.WIN, op = others(G, me)[0], w = Math.min(150, Math.round(room - 18)), h = Math.max(320, innerHeight - 20);
@@ -2330,14 +2387,14 @@ function laneSync() {
       const L = { pi, w, h, x: xs[side], ph: side ? 1.3 : 0.2 }, foe = side ? op : me, mc = lnCol(seatColor(G, pi, me)), oc = lnCol(seatColor(G, foe, me));
       L.mc = mc; L.oc = oc; LN.L[side] = L;
       const pts = Array.from({ length: 41 }, (_, i) => lnPt(L, i / 40)), d = 'M' + pts.map(p => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' L');
-      const s = Math.max(16, w * .2), kinds = lnKinds(tgt), sp = lnPt(L, 0);
-      const obs = kinds.map((kind, k) => { const p = lnPt(L, lnT(k, tgt)); return lnObSvg(kind, p.x, p.y, kind === 'nx' ? s * 1.25 : kind === 'inh' ? s * .85 : s, oc, k); }).join('');
+      const s = Math.max(16, w * .25), kinds = lnKinds(tgt), sp = lnPt(L, 0), team = scoreTeam(G, pi, me), foeTeam = scoreTeam(G, foe, me);
+      const obs = kinds.map((kind, k) => { const p = lnPt(L, lnT(k, tgt)); return lnObSvg(kind, p.x, p.y, kind === 'nx' ? s * 1.25 : kind === 'inh' ? s * .85 : s, foeTeam, k); }).join('');
       return `<div class="mlane" style="left:${L.x}px;width:${w}px;height:${h}px;--mc:${mc}"><span class="mlane-who" style="--c:${mc}">${esc(G.names[pi])}</span><svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
         <path d="${d}" fill="none" stroke="#1f190f" stroke-width="${(w * .36).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" opacity=".75"/>
         <path d="${d}" fill="none" stroke="#6f5c3b" stroke-width="${(w * .28).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
         <path d="${d}" fill="none" stroke="#8d7852" stroke-width="2" stroke-dasharray="3 14" opacity=".6"/>
         <ellipse cx="${sp.x}" cy="${sp.y}" rx="${(w * .3).toFixed(1)}" ry="${(s * .45).toFixed(1)}" fill="${mc}" opacity=".35" stroke="${mc}" stroke-width="2"/>
-        ${obs}<g class="mnw">${LN_MINION(mc)}</g></svg></div>`;
+        ${obs}<g class="mnw"><g class="mn">${lnPiece(team, LN_MINION, 0, 0, 33)}</g></g></svg></div>`;
     }).join('');
     seats.forEach((pi, side) => { const L = LN.L[side]; L.svg = LN.el.children[side].querySelector('svg'); L.mn = L.svg.querySelector('.mnw'); L.minion = L.svg.querySelector('.mn'); });
     LN.st = {};
@@ -2346,22 +2403,26 @@ function laneSync() {
     const L = LN.L[side], sc = Math.max(0, Math.min(tgt, scoreOf(G, pi)));
     let st = LN.st[pi];
     const rest = n => n ? lnT(n - 1, tgt) - 0.045 : 0.0; // where the minion waits after taking n objectives
-    if (!st || sc < st.shown || RM()) { st = LN.st[pi] = { shown: sc, t: rest(sc), q: [] }; lnDead(L, sc); lnPlace(L, st.t, 1); return; }
-    while (st.shown + st.q.length < sc) st.q.push(st.shown + st.q.length);
+    if (!st || sc < st.score || RM()) { st = LN.st[pi] = { shown: sc, score: sc, t: rest(sc), q: [] }; lnDead(L, sc); lnPlace(L, st.t, 1); L.minion.classList.remove('walk', 'hit'); return; }
+    st.score = sc;
+    let next = st.shown + st.q.length + (st.active ? 1 : 0);
+    while (next < sc) st.q.push(next++);
     if (st.q.length && !st.busy) lnRun(L, st, tgt);
   });
+  laneModels();
 }
 function lnDead(L, n) { L.svg.querySelectorAll('.ob').forEach(o => o.classList.toggle('dead', +o.dataset.k < n)); }
-function lnPlace(L, t, dir) { const p = lnPt(L, t), s = Math.max(1, L.w / 66); L.mn.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${(dir < 0 ? -s : s).toFixed(2)} ${s.toFixed(2)})`); }
+function lnPlace(L, t, dir) { const p = lnPt(L, t), s = Math.max(1, L.w / 90); L.minion.dataset.dir = dir; L.mn.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${(dir < 0 ? -s : s).toFixed(2)} ${s.toFixed(2)})`); }
 function lnScreen(L, t) { const p = lnPt(L, t), r = L.svg.getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; }
 // walk to the next objective, hit it until it breaks, then go on to the next if more points came in
 function lnRun(L, st, tgt) {
+  if (!L.svg.isConnected || LN.st[L.pi] !== st) return;
   const k = st.q.shift(); if (k === undefined) { st.busy = false; L.minion.classList.remove('walk', 'hit'); return; }
-  st.busy = true;
+  st.busy = true; st.active = true;
   const to = lnT(k, tgt) - 0.045, from = st.t, ms = Math.max(500, Math.abs(to - from) * 5200), t0 = performance.now();
   L.minion.classList.add('walk'); L.minion.classList.remove('hit');
   const step = now => {
-    if (!L.svg.isConnected) { st.busy = false; return; }
+    if (!L.svg.isConnected || LN.st[L.pi] !== st) { st.busy = false; return; }
     const e = Math.min(1, (now - t0) / ms), t = from + (to - from) * e, p0 = lnPt(L, st.t), p1 = lnPt(L, t);
     st.t = t; lnPlace(L, t, p1.x < p0.x - .05 ? -1 : 1);
     if (e < 1) { requestAnimationFrame(step); return; }
@@ -2369,18 +2430,19 @@ function lnRun(L, st, tgt) {
     const ob = L.svg.querySelector(`.ob[data-k="${k}"]`), big = ob && ob.classList.contains('nx'), hits = big ? 4 : 3;
     let n = 0;
     const strike = () => {
-      if (!L.svg.isConnected) { st.busy = false; return; }
+      if (!L.svg.isConnected || LN.st[L.pi] !== st) { st.busy = false; return; }
       const pt = lnScreen(L, lnT(k, tgt)); pt.y -= L.w * .12;
       pSparks(pt, '#ffe2a0', 6, { speed: 4, g: .15 });
       if (ob) ob.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(1.5px)' }, { transform: 'translateX(-1.5px)' }, { transform: 'translateX(0)' }], { duration: 160 });
       if (++n < hits) { setTimeout(strike, 300); return; }
       setTimeout(() => {
+        if (!L.svg.isConnected || LN.st[L.pi] !== st) return;
         if (ob) ob.classList.add('dead');
         const r = { left: pt.x - L.w * .2, right: pt.x + L.w * .2, top: pt.y - L.w * .2, bottom: pt.y + L.w * .12, width: L.w * .4, height: L.w * .32 };
         pImpact(r, L.oc, big ? 1.8 : 1); pSparks(pt, L.oc, big ? 30 : 12, { speed: big ? 9 : 5, g: .2 });
         if (big) { pAdd({ shape: 'ring', x: pt.x, y: pt.y, r0: 8, r1: L.w * 1.1, size: 5, life: 800, color: L.oc }); pShake(6); }
         lnSnd(big);
-        st.shown = k + 1; L.minion.classList.remove('hit');
+        st.shown = k + 1; st.active = false; L.minion.classList.remove('hit');
         setTimeout(() => lnRun(L, st, tgt), 260);
       }, 220);
     };
@@ -2448,7 +2510,6 @@ function fightFx(name, combat) {
     if (role === 'att' && RB.kwOf(G, u, 'assault')) { pSparks({ x: mid(ur).x, y: ur.bottom - 4 }, '#ff5a47', 12, { angle: -Math.PI / 2, spread: .5, speed: 7, g: -.02, jx: ur.width * .3 }); burst(ur, '#ff5a47', 'Assault'); }
     if (role === 'def' && RB.kwOf(G, u, 'shield')) { pAdd({ shape: 'ring', ...mid(ur), r0: ur.width * .3, r1: ur.width * .7, size: 4, life: 600, color: '#6fb0ff' }); burst(ur, '#6fb0ff', 'Shield'); }
   }
-  if (combat) m3dFight(i);
 }
 function flashBf(name, color, clash, conquer) {
   const i = S.G.bfs.findIndex(b => card(b.c).name === name); if (i < 0) return;
@@ -2822,7 +2883,7 @@ function settingsHtml() {
   <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
   <div class="setrow"><span>Score display <small class="muted">${S.score === 'lane' ? 'In 1v1 on a wide screen, each side sends a minion down a lane in the space beside the board, taking a tower, inhibitor or the nexus for every point. Elsewhere it shows inhibitors.' : S.score === 'simple' ? 'A plain row of points.' : 'Each point is an inhibitor, and the last one is the nexus.'}</small></span><span class="chips" role="group" aria-label="Score display">${[['rift', 'Inhibitors'], ['simple', 'Simple'], ['lane', 'Minion lane']].map(([v, t]) => `<button class="chip" data-act="score" data-v="${v}" aria-pressed="${S.score === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>Battlefield look <small class="muted">Terrain draws each battlefield as an arena floor in the colors of its card. Tap a battlefield to see its card either way.</small></span><span class="chips" role="group" aria-label="Battlefield look">${[[true, 'Terrain'], [false, 'Card art']].map(([v, t]) => `<button class="chip" data-act="terrain" data-v="${v ? 1 : 0}" aria-pressed="${(S.terrain !== false) === v}">${t}</button>`).join('')}</span></div>
-  <div class="setrow"><span>3D champions <small class="muted">${M3DX.nogl ? 'This browser can\'t draw 3D, so champions stay as cards here.' : M3D_HAVE.length || M3DX.test ? 'Champions on a battlefield stand as 3D figures on a round base in place of their card art (hover or tap one to read its card), use an ability when a fight starts and fall when they die. Turn off on slower phones.' : 'Coming soon: champions on a battlefield will stand on their card as 3D models.'}</small></span><span class="chips" role="group" aria-label="3D champions">${[[true, 'On'], [false, 'Off']].map(([v, t]) => `<button class="chip" data-act="m3d" data-v="${v ? 1 : 0}" aria-pressed="${(S.m3d !== false) === v}">${t}</button>`).join('')}</span></div>
+  <div class="setrow"><span>3D champions${M3DX.nogl ? '<small class="muted">3D is unavailable in this browser.</small>' : ''}</span><span class="chips" role="group" aria-label="3D champions">${[[true, 'On'], [false, 'Off']].map(([v, t]) => `<button class="chip" data-act="m3d" data-v="${v ? 1 : 0}" aria-pressed="${(S.m3d !== false) === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>Cards others play pop up <small class="muted">${S.revpos === 'side' ? 'Shown above the buttons, under the log on wide screens.' : 'Shown big in the middle of the screen.'}</small></span><span class="chips" role="group" aria-label="Where played cards pop up">${[['middle', 'In the middle'], ['side', 'Above the buttons']].map(([v, t]) => `<button class="chip" data-act="revpos" data-v="${v}" aria-pressed="${(S.revpos || 'middle') === v}">${t}</button>`).join('')}</span></div>
   <h3 class="set-h">Gameplay</h3>
   <label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
@@ -3025,7 +3086,7 @@ document.addEventListener('dragstart', e => { if (e.target.closest && e.target.c
 /* ------------------------------------------------------------ events */
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-nav],[data-act],[data-u],[data-mu],[data-mode],[data-bf],[data-dom],[data-fmt],[data-ri]');
-  if (!t && S.view === 'game' && S.G && !S.selMode && !(S.eqm && (S.eqm.hand || S.eqm.gear)) && !(S.G.pend && S.G.pend.pi === humanSeat()) && e.target.closest('.bf[data-bfi]') && !e.target.closest('button,.cd,.fig3d')) { openBf(+e.target.closest('.bf[data-bfi]').dataset.bfi); return; }
+  if (!t && S.view === 'game' && S.G && !S.selMode && !(S.eqm && (S.eqm.hand || S.eqm.gear)) && !(S.G.pend && S.G.pend.pi === humanSeat()) && e.target.closest('.bf[data-bfi]') && !e.target.closest('button,.cd')) { openBf(+e.target.closest('.bf[data-bfi]').dataset.bfi); return; }
   if (!t) { if (S.view === 'game' && S.G && e.target.closest('.table') && !e.target.closest('.bar,.turnbar,button')) { if ((S.eqm && S.eqm.hand) || S.selMode || (S.eqm && S.eqm.gear)) cancelLocal(); } return; }
   if (S.dragEnd && Date.now() - S.dragEnd < 350) { e.preventDefault(); return; }
   if (t.dataset.nav) { e.preventDefault(); if (S.view === 'game') return; closeSheet(); nav(t.dataset.nav); return; }
@@ -3291,7 +3352,7 @@ if (/[?&]debug\b/.test(location.search) && /[?&]demo=showoff\b/.test(location.se
     renderGame(); toast('Demo: Show Off and Predict cards added to your hand');
   }, 400);
 }
-// ?debug&demo=3d: every 3D champion uses the stand-in test model; your Ahri and Yasuo are ready at your base, enemy Darius and Jinx hold the first battlefield and Garen the second
+// ?debug&demo=3d: your Ahri and Yasuo are ready at base, enemy Darius and Jinx hold the first battlefield and Garen the second
 if (/[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search)) {
   const iv = setInterval(() => {
     const G = S.G; if (!G || G.phase !== 'main' || RB.actor(G) !== 0 || G.turn !== 0 || G.pend) return;

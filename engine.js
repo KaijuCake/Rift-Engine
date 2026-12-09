@@ -1723,6 +1723,10 @@ function startShowdown(G, bf, att) {
   if (inv.length === 1) inv = [att, ...opponents(G, att)];
   G.sd = { bf, att, focus: att, passes: 0, combat, inv };
   log(G, `${combat ? 'Combat' : 'Showdown'} at ${CARDS[G.bfs[bf].c].name}.`);
+  if (combat) {
+    const fighters = unitsAt(G, bf, att).concat(D).map(({ uid, c, ctl }) => ({ uid, c, ctl }));
+    vfx(G, { k: 'clash', bf, att, fighters });
+  }
   for (const o of unitsAt(G, bf)) { if (C(o).fx.sdBegin) queueOps(G, C(o).fx.sdBegin, o, o.ctl); manualNote(G, o, 'sdBegin'); }
   if (combat) {
     for (const o of D) { if (C(o).fx.defend) queueOps(G, C(o).fx.defend, o, o.ctl); manualNote(G, o, 'defend'); }
