@@ -1308,7 +1308,7 @@ function runAnim(before, skip, replayDeaths = new Set()) {
     const o = G.O[u];
     if (!o) { ghost(b, null, { die: true }); continue; }
     if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); if (!RM() && !document.querySelector('.playrev, .reveal')) { const cc = C_(o), at = { x: innerWidth / 2, y: innerHeight * 0.42 }, sz = Math.min(150, innerWidth * .28); pSigil(at, domCol(cc), sz, { delay: 260, ms: 950 }); pSparks(at, domCol(cc), 26, { speed: 9, g: .05, delay: 1000, white: .4 }); } continue; }
-    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { burst(b.r, '#e0483e', 'Dies'); pShatter(b.r, domCol(C_(o))); if (M3DX.mod && !replayDeaths.has(String(u))) M3DX.mod.die(u, b.r); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
+    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { pShatter(b.r, domCol(C_(o))); if (M3DX.mod && !replayDeaths.has(String(u))) M3DX.mod.die(u, b.r); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
     else if (o.zone === 'deck') ghost(b, piles['deck' + o.own]);
     else if (o.zone === 'hand') ghost(b, piles['hand' + o.own]);
   }
