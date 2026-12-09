@@ -426,6 +426,7 @@ function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
   }
 
   const scale = Math.min(r.height * (inst.spec.h || 1.10) / inst.fit.h, r.width * (inst.spec.w || 1.38) / Math.max(inst.fit.w, inst.fit.d));
+  const modelScale = inst.spec.scale ?? 1;
   if (target) {
     const dx = target.x - from.x, dy = target.y - from.y;
     const distance = Math.hypot(dx, dy);
@@ -448,7 +449,7 @@ function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
       const defender = target && st.insts.get(String(motion.target?.uid));
       if (defender && !defender.dying && !inst.spec.ranged) defender.recoil = { start: now, dx: target.x - x, dy: target.y - y };
       const hit = motion.hit; motion.hit = null;
-      if (hit) hit({ x, y: y - inst.fit.h * scale * .35 });
+      if (hit) hit({ x, y: y - inst.fit.h * scale * modelScale * .35 });
     }
     if (elapsed >= motion.duration) {
       if (inst.idle && motion.act) inst.idle.reset().play().crossFadeFrom(motion.act, .18, false);
@@ -469,7 +470,7 @@ function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
   const appear = st.animateChampions ? Math.min(1, (now - inst.born) / 320) : 1;
   const visibleScale = scale * (.18 + .82 * (1 - (1 - appear) ** 3));
   inst.root.position.set(x, -y, y * .25);
-  inst.root.scale.setScalar(visibleScale);
+  inst.root.scale.setScalar(visibleScale * modelScale);
   const markerScale = Math.min(inst.fit.h * .21, Math.max(inst.fit.w, inst.fit.d) * .34) * visibleScale / 32;
   inst.marker.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-50%) scale(${markerScale})`;
   if (inst.topple) {

@@ -2640,13 +2640,14 @@ const JUNGLE_MODELS = new Map([
   ['Scuttle Crab', 'scuttle-crab'],
   ['Voracious Gromp', 'voracious-gromp'],
 ]);
+const JUNGLE_MODEL_SCALES = { 'baron-nashor': 3, 'elder-dragon': 3 };
 const M3DX = { p: null, mod: null, fail: false, test: /[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search) };
 const m3dOn = () => S.m3d !== false && !M3DX.fail && !/jsdom/i.test(navigator.userAgent);
 const m3dMotion = () => m3dOn() && !RM();
 function m3dSpec(o) {
   const c = o && C_(o); if (!c || c.type !== 'U' || o.fd) return null;
   const model = JUNGLE_MODELS.get(c.name);
-  if (model) return { url: 'models/units/' + model + '.glb', spec: { w: 1.16 } };
+  if (model) return { url: 'models/units/' + model + '.glb', spec: { w: 1.16, scale: JUNGLE_MODEL_SCALES[model] } };
   if (c.sup !== 'Champion') return null;
   const name = c.name.split(',')[0].normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!CHAMPION_MODELS.has(name)) return null;
