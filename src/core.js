@@ -263,18 +263,42 @@ function parseClause(c) {
   if ((m = c.match(/^pay ((?:\{[^}]+\})+) to (.+)$/))) { const sub = parseOps(m[2].charAt(0).toUpperCase() + m[2].slice(1) + '.'); return sub.manual.length || !sub.ops.length ? null : [{ op: 'mayPay', cost: parseCost(m[1]), ops: sub.ops }]; }
   return null;
 }
+/* "Choose an opponent. They reveal their hand. Choose a ... card from it, and ..." becomes one handPick op; the engine
+   shows the caster the revealed hand, lets them pick, then does the rest */
+function parseHandPick(body) {
+  const b = body.replace(/\s+\./g, '.').replace(/\s+/g, ' ').trim();
+  const hm = b.match(/^HANDPICK:(\w+)(?::(\d+):(\d+))?\.?$/i);
+  if (hm) return hm[1] === 'discardDraw' ? { op: 'handPick', act: 'discardDraw', xp: +hm[2], n: +hm[3], may: true } : { op: 'handPick', act: hm[1] };
+  const opp = '[Cc]hoose an opponent\\. They reveal their hand';
+  const R = (src) => new RegExp('^' + src.replace(/OPP/g, opp) + '\\.?$', 'i');
+  let m;
+  if ((m = b.match(R('OPP\\. Choose an? (non-unit )?card from it, and recycle that card')))) return { op: 'handPick', act: 'recycle', filter: m[1] ? 'nonUnit' : '' };
+  if ((m = b.match(R('OPP and you choose an? (\\w+) \\(?\\{?\\w*\\}?\\)? ?card from it\\. They recycle that card')))) return { op: 'handPick', act: 'recycle', filter: 'dom:' + m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() };
+  if (b.match(R('OPP\\. Choose a card from it, and they discard that card'))) return { op: 'handPick', act: 'discard' };
+  if (b.match(R('OPP\\. Choose a card revealed this way and banish it\\. When they hold, return it to their hand'))) return { op: 'handPick', act: 'banishHold' };
+  if ((m = b.match(R('OPP\\. You may pay (\\d+) XP to choose a card from their hand\\. If you do, they discard that card and draw (\\d+)')))) return { op: 'handPick', act: 'discardDraw', xp: +m[1], n: +m[2], may: true };
+  if (b.match(/^Choose a battlefield\. An opponent reveals their hand\. You may choose a unit from it\. They play that unit to that battlefield, ignoring any and all costs\. If they do, then do this: stun it\.?$/i)) return { op: 'handPick', act: 'playStun', filter: 'unit', may: true };
+  return null;
+}
 function parseOps(text) {
   let body = text.replace(/\([^()]*\)/g, '').replace(/\[>\]/g, '').replace(/\s+/g, ' ').trim().replace(/\[(Stun|Buff)\]/g, (x, k) => k.toLowerCase());
   const ops = [], manual = [];
   if (!body) return { ops, manual };
   // fights: two units deal damage equal to their Might to each other (Rampage, Challenge, Clash of Giants, ...)
   { const fr = parseFight(body); if (fr) return { ops: fr, manual }; }
+  // hand reveal and pick: an opponent reveals their hand to you, you choose a card from it (Sabotage, Mindsplitter, ...)
+  { const hp = parseHandPick(body); if (hp) return { ops: [hp], manual }; }
   // stun, or something else if it's already stunned (Solari Chief, Existential Dread)
   let sm = body.match(/^(?:[Cc]hoose (.+?)\. If it is stunned, kill it\. Otherwise, stun it|[Ss]tun (.+?)\. If it's already stunned, return it to its owner's hand instead)\.?$/);
   if (sm) { const t = parseTarget(sm[1] || sm[2]); if (t) return { ops: [{ op: 'stun', t, ifStunned: sm[1] ? 'kill' : 'bounce' }], manual }; }
   for (let s of body.split(/(?<=[.!])\s+/)) {
     s = s.trim(); if (!s) continue;
     const low = s.charAt(0).toLowerCase() + s.slice(1);
+    const pn = s.match(/^(PREVENTNEXT|SAVENEXT): (.+?)\.?$/);
+    if (pn) { const t = parseTarget(pn[2]); if (t) { ops.push({ op: pn[1] === 'PREVENTNEXT' ? 'preventNext' : 'saveNext', t }); continue; } }
+    const pv = s.match(/^PREVENTN:(\d+): (.+?)\.?$/);
+    if (pv) { const t = parseTarget(pv[2]); if (t) { ops.push({ op: 'preventN', n: +pv[1], t }); continue; } }
+    if (/^Prevent all spell and ability damage this turn\.?$/i.test(s)) { ops.push({ op: 'noSA' }); continue; } // Unyielding Spirit
     // Isolate: "Then, if there's an enemy unit alone at that battlefield, draw 1." (the battlefield the unit was moved from)
     const im = low.match(/^then, if there's an enemy unit alone at that battlefield, draw (\d+)[.!]?$/);
     if (im) { ops.push({ op: 'draw', n: +im[1], cond: 'enemyAloneFrom' }); continue; }
@@ -395,6 +419,14 @@ function parseCard(c) {
   body = body.replace(/Choose a unit and an Equipment with the same controller\. Attach that Equipment to that unit or detach that Equipment from that unit\./i, 'Attach or detach an Equipment.');
   body = body.replace(/reveal the top card of your Main Deck\. If it's an? (spell|unit|gear), draw it\./gi, "reveal the top card of your Main Deck, drawing it if it's a $1.");
   body = body.replace(/When you play me, choose up to (one|two) (enemy|friendly)? ?units? at each location\. Deal (\d+) to (?:them|it)\./gi, (x, n, side, d) => `When you play me, deal ${d} to up to ${n} ${side ? side + ' ' : ''}unit at each location.`);
+  // Counter Strike, Highlander, Tactical Retreat: a one-time shield on a chosen unit for this turn
+  body = body.replace(/Choose (an? (?:friendly |enemy )?unit)\. The next time that unit would be dealt damage this turn, prevent it\./i, 'PREVENTNEXT: $1.')
+    .replace(/Choose (an? (?:friendly |enemy )?unit)\. The next time it would die this turn, heal it, exhaust it, and recall it instead\./i, 'SAVENEXT: $1.')
+    .replace(/Choose (an? (?:friendly |enemy )?unit)\. Prevent the next (\d+) damage that would be dealt to it this turn\./i, 'PREVENTN:$2: $1.'); // Ki Barrier
+  // "When you play me, choose an opponent. They reveal their hand. ..." runs over several sentences: fold it into one handPick
+  body = body.replace(/When you play me, choose an opponent\. They reveal their hand\. Choose a card from it, and they discard that card\./i, 'When you play me, HANDPICK:discard.')
+    .replace(/When you play me, choose an opponent\. They reveal their hand\. Choose a card revealed this way and banish it\. When they hold, return it to their hand(?: \([^()]*\))?\s*\./i, 'When you play me, HANDPICK:banishHold.')
+    .replace(/When you play me, choose an opponent\. They reveal their hand\. You may pay (\d+) XP to choose a card from their hand\. If you do, they discard that card and draw (\d+)\./i, 'When you play me, HANDPICK:discardDraw:$1:$2.');
   body = body.replace(/\[Equip\] (?:\{[^}]+\})+\s*/g, '').replace(/\[Repeat\] (?:\{[^}]+\})+\s*/g, '');
   const KW = /\[(?:Accelerate|Assault(?: \d+)?|Shield(?: \d+)?|Tank|Ganking|Hidden|Temporary|Deflect(?: \d+)?|Backline|Ambush|Deploy|Quick-Draw|Vision|Unique|Mighty|Hunt(?: \d+)?|Repeat|Weaponmaster|Action|Reaction)\]/g;
   const KWL = new RegExp('^(?:' + KW.source + '[\\s,]*)+');
@@ -440,6 +472,8 @@ function parseCard(c) {
     [/^I can't be chosen by enemy spells and abilities\.?$/i, () => ({ k: 'untargetable' })],
     [/^Units can move here from anywhere\.?$/i, () => ({ k: 'moveAnywhere' })],
     [/^Any amount of your damage is enough to kill enemy units\.?$/i, () => ({ k: 'anyDmgKills' })],
+    [/^I have \[Shield (\d+)\] while I'm at a battlefield with exactly one other unit you control\.?$/i, m => ({ k: 'pairShield', n: +m[1] })], // Disciple of Shen
+    [/^While you control (\d+) or more runes, prevent all damage that enemy spells and abilities would deal to me\.?$/i, m => ({ k: 'saWard', n: +m[1] })], // Esteemed Hierophant
     [/^\[Level (\d+)\] \[>\] I have \+(\d+) \{M\}(?: and enter ready)?\.?$/i, m => ({ k: 'level', lv: +m[1], n: +m[2], ready: /enter ready/.test(m[0]) })],
     [/^\[Legion\] — I cost \{(\d+)\} less\.?$/i, m => ({ k: 'legionCost', n: +m[1] })],
   ];

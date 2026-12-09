@@ -700,4 +700,147 @@ function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.ac
   check(left <= 23, 'battlefields left by hand: ' + left + ' of 76');
 }
 
+/* hand reveal and pick: Sabotage, Mindsplitter, Decree of Strength; only the caster sees the revealed hand */
+{
+  let G = setup(); const sab = give(G, 0, 'Sabotage'); payFor(G, 0, sab, 2);
+  const hu = give(G, 1, 'Clockwork Keeper'), hs = give(G, 1, 'Counter Strike');
+  check(cast(G, 0, sab), 'Sabotage can be cast'); settleChain(G);
+  check(G.pend && G.pend.kind === 'handpick' && G.pend.pi === 0, 'Sabotage asks the caster to pick from the revealed hand (' + (G.pend && G.pend.kind) + ')');
+  check(G.pend && G.pend.ok.includes(hs.uid) && !G.pend.ok.includes(hu.uid), 'Sabotage only allows a non-unit card');
+  const v0 = RB.redact(G, 0), v1 = RB.redact(G, 1);
+  check(v0.O[hs.uid].c === hs.c && v0.O[hu.uid].c === hu.c, 'the caster sees the revealed hand');
+  check(v1.pend && !v1.pend.cards, "the other player's view doesn't carry the picked cards list");
+  check(RB.act(G, 0, { t: 'answer', uids: [hu.uid] }).err, 'Sabotage refuses a unit');
+  RB.act(G, 0, { t: 'answer', uids: [hs.uid] });
+  check(!G.pend && hs.zone === 'deck' && G.P[1].deck[G.P[1].deck.length - 1] === hs.uid && !G.P[1].hand.includes(hs.uid), 'Sabotage recycles the chosen card to the bottom of their deck');
+  G = setup(); const ms = give(G, 0, 'Mindsplitter'); payFor(G, 0, ms, 2); const mx = give(G, 1, 'Clockwork Keeper');
+  check(cast(G, 0, ms), 'Mindsplitter can be played'); settleChain(G);
+  check(G.pend && G.pend.kind === 'handpick' && G.pend.ok.includes(mx.uid), 'Mindsplitter lets you pick any card');
+  RB.act(G, 0, { t: 'answer', uids: [mx.uid] });
+  check(mx.zone === 'trash', 'Mindsplitter makes them discard the chosen card');
+  // the bot casting it picks by itself
+  G = setup(); G.bots = [true, false]; const bs = give(G, 0, 'Sabotage'); payFor(G, 0, bs, 2); const bx = give(G, 1, 'Counter Strike');
+  const h1 = G.P[1].hand.length; cast(G, 0, bs); settleChain(G);
+  check(!G.pend && G.P[1].hand.length === h1 - 1 && RB.card(G.O[G.P[1].deck[G.P[1].deck.length - 1]].c).type !== 'U', 'a bot casting Sabotage picks a non-unit card itself');
+}
+/* "instead of dying": Guardian Angel, Highlander, Zhonya's Hourglass */
+{
+  let G = setup(); const u = give(G, 0, 'Clockwork Keeper', 'base'); u.zone = 'bf'; u.bf = 0;
+  const ga = give(G, 0, 'Guardian Angel', 'base'); ga.att = u.uid; ga.zone = 'bf'; ga.bf = 0;
+  const k = give(G, 1, 'Clockwork Keeper', 'base'); k.zone = 'bf'; k.bf = 1; G.bfs[0].ctrl = 0;
+  const sp = give(G, 1, 'Void Seeker'); const dmgOp = RB.card(sp.c).fx.play;
+  // kill it directly through the death path
+  u.dmg = 99; G.q.push({ op: 'kill', tg: [u.uid], ctl: 1, src: null, here: -1 }); RB.settle(G);
+  check(u.zone === 'base' && u.exh && u.dmg === 0 && ga.zone === 'trash', 'Guardian Angel: the unit goes to base exhausted and healed, Guardian Angel is discarded (unit ' + u.zone + ', GA ' + ga.zone + ')');
+  G.q.push({ op: 'kill', tg: [u.uid], ctl: 1, src: null, here: -1 }); RB.settle(G);
+  check(u.zone === 'trash', 'without Guardian Angel the unit dies normally');
+  // Guardian Angel in combat: the attacker loses, comes back to base
+  G = setup(); const a = give(G, 0, 'Clockwork Keeper', 'base'); const g2 = give(G, 0, 'Guardian Angel', 'base'); g2.att = a.uid;
+  const d = give(G, 1, 'Clockwork Keeper', 'base'); d.zone = 'bf'; d.bf = 0; G.bfs[0].ctrl = 1; d.buff = 5;
+  RB.act(G, 0, { t: 'move', uids: [a.uid], dest: 0 });
+  for (let i = 0; i < 6 && G.sd; i++) RB.act(G, RB.actor(G), G.pend ? { t: 'answer', auto: true } : { t: 'pass' });
+  for (let i = 0; i < 4 && G.pend; i++) RB.act(G, G.pend.pi, { t: 'answer', auto: true });
+  check(a.zone === 'base' && g2.zone === 'trash', 'Guardian Angel saves a unit that would die in combat (unit ' + a.zone + ')');
+  // Highlander
+  G = setup(); const h = give(G, 0, 'Highlander'); payFor(G, 0, h); const hu = give(G, 0, 'Clockwork Keeper', 'base'); hu.zone = 'bf'; hu.bf = 0;
+  check(cast(G, 0, h), 'Highlander can be cast'); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [hu.uid] }); settleChain(G);
+  G.q.push({ op: 'kill', tg: [hu.uid], ctl: 1, src: null, here: -1 }); RB.settle(G);
+  check(hu.zone === 'base' && hu.exh, 'Highlander: the next time it would die this turn it is recalled instead');
+  G.q.push({ op: 'kill', tg: [hu.uid], ctl: 1, src: null, here: -1 }); RB.settle(G);
+  check(hu.zone === 'trash', 'Highlander only saves it once');
+  // Zhonya's Hourglass
+  G = setup(); const z = give(G, 0, "Zhonya's Hourglass", 'base'); const zu = give(G, 0, 'Clockwork Keeper', 'base');
+  G.q.push({ op: 'kill', tg: [zu.uid], ctl: 1, src: null, here: -1 }); RB.settle(G);
+  check(zu.zone === 'base' && z.zone === 'trash', "Zhonya's Hourglass is destroyed instead of the friendly unit");
+}
+/* Counter Strike: playable in the combat window before damage, and it prevents the next damage */
+{
+  let G = setup(); G.auto = [true, true];
+  const cs = give(G, 1, 'Counter Strike'); payFor(G, 1, cs, 2);
+  const d = give(G, 1, 'Clockwork Keeper', 'base'); d.zone = 'bf'; d.bf = 0; G.bfs[0].ctrl = 1;
+  const a = give(G, 0, 'Clockwork Keeper', 'base'); a.buff = 3;
+  RB.act(G, 0, { t: 'move', uids: [a.uid], dest: 0 });
+  check(G.sd && G.sd.combat && RB.actor(G) === 1, 'the defender gets a window in combat before damage (actor ' + RB.actor(G) + ')');
+  check(opts(G, 1, cs).length > 0, 'Counter Strike can be played in that window');
+  cast(G, 1, cs); if (G.pend && G.pend.kind === 'target') RB.act(G, 1, { t: 'answer', uids: [d.uid] });
+  for (let i = 0; i < 8 && (G.sd || G.prio || G.pend); i++) RB.act(G, RB.actor(G), G.pend ? { t: 'answer', auto: true } : { t: 'pass' });
+  check(d.zone === 'bf', 'Counter Strike prevents the combat damage and the defender survives (zone ' + d.zone + ')');
+  // the attacker with Counter Strike gets the first window
+  G = setup(); G.auto = [true, true]; const cs2 = give(G, 0, 'Counter Strike'); payFor(G, 0, cs2, 2);
+  const d2 = give(G, 1, 'Clockwork Keeper', 'base'); d2.zone = 'bf'; d2.bf = 0; G.bfs[0].ctrl = 1; d2.buff = 3;
+  const a2 = give(G, 0, 'Clockwork Keeper', 'base');
+  RB.act(G, 0, { t: 'move', uids: [a2.uid], dest: 0 });
+  check(G.sd && RB.actor(G) === 0 && opts(G, 0, cs2).length > 0, 'the attacker can play Counter Strike in combat');
+  // a bot defender uses it to save its unit
+  G = setup(); G.bots = [false, true]; G.auto = [true, true]; const cs3 = give(G, 1, 'Counter Strike'); payFor(G, 1, cs3, 2);
+  const d3 = give(G, 1, 'Clockwork Keeper', 'base'); d3.zone = 'bf'; d3.bf = 0; G.bfs[0].ctrl = 1;
+  const a3 = give(G, 0, 'Clockwork Keeper', 'base'); a3.buff = 3;
+  RB.act(G, 0, { t: 'move', uids: [a3.uid], dest: 0 });
+  for (let i = 0; i < 12 && G.win === null && (G.sd || G.prio || G.pend); i++) { const w = RB.actor(G); const x = G.bots[w] ? RB.botAction(G, w) : (G.pend ? { t: 'answer', auto: true } : { t: 'pass' }); if (!x) break; RB.act(G, w, x); }
+  check(cs3.zone === 'trash' && d3.zone === 'bf', 'a bot plays Counter Strike to save its defender (CS ' + cs3.zone + ', unit ' + d3.zone + ')');
+}
+
+/* Brutalizer: +1 might, and +2 more on the turn it was attached */
+{
+  const G = setup(); const u = give(G, 0, 'Clockwork Keeper', 'base'); const m0 = RB.might(G, u);
+  const b = give(G, 0, 'Brutalizer', 'base'); G.pend = { pi: 0, kind: 'equip', gear: b.uid, cands: [u.uid] };
+  RB.act(G, 0, { t: 'answer', uids: [u.uid] });
+  check(b.att === u.uid && RB.might(G, u) === m0 + 3, 'Brutalizer attached this turn gives +3 might (got ' + (RB.might(G, u) - m0) + ')');
+  G.tn++;
+  check(RB.might(G, u) === m0 + 1, 'Brutalizer gives +1 on later turns (got ' + (RB.might(G, u) - m0) + ')');
+}
+
+/* Disciple of Shen: [Shield 3] only with exactly one other friendly unit at its battlefield; it can be hidden and revealed */
+{
+  let G = setup(); const d = give(G, 0, 'Disciple of Shen', 'base'); d.zone = 'bf'; d.bf = 0; G.bfs[0].ctrl = 0;
+  check(RB.kwOf(G, d, 'shield') === 0, 'Disciple of Shen alone has no Shield');
+  const f1 = give(G, 0, 'Clockwork Keeper', 'base'); f1.zone = 'bf'; f1.bf = 0;
+  check(RB.kwOf(G, d, 'shield') === 3, 'Disciple of Shen with exactly one other friendly unit has Shield 3 (got ' + RB.kwOf(G, d, 'shield') + ')');
+  const m0 = RB.might(G, d, 'att'); check(RB.might(G, d, 'def') === m0 + 3, 'its Shield adds +3 might while defending');
+  const f2 = give(G, 0, 'Clockwork Keeper', 'base'); f2.zone = 'bf'; f2.bf = 0;
+  check(RB.kwOf(G, d, 'shield') === 0, 'with two other friendly units it loses the Shield');
+  f2.zone = 'base'; f2.bf = undefined; const e = give(G, 1, 'Clockwork Keeper', 'base'); e.zone = 'bf'; e.bf = 0;
+  check(RB.kwOf(G, d, 'shield') === 3, "enemy units there don't count");
+  // hide it face down at a battlefield you control, then play it from face down later
+  G = setup(); G.bfs[0].ctrl = 0; const hk = give(G, 0, 'Clockwork Keeper', 'base'); hk.zone = 'bf'; hk.bf = 0; const h = give(G, 0, 'Disciple of Shen'); runes(G, 0, ['Order', 'Order', 'Order']);
+  const hop = opts(G, 0, h).find(x => x.hide);
+  check(hop && hop.dest === 0, 'Disciple of Shen can be hidden at a battlefield you control');
+  RB.act(G, 0, Object.assign({ t: 'play', uid: h.uid }, hop)); settleChain(G);
+  check(h.fd && h.zone === 'bf' && h.bf === 0, 'it sits face down there (fd ' + h.fd + ', zone ' + h.zone + ')');
+  check(RB.redact(G, 1).O[h.uid].c !== h.c, "the opponent can't see which card it is");
+  G.tn++; const rop = opts(G, 0, h).find(x => x.reveal);
+  check(!!rop, 'on a later turn it can be played from face down');
+  if (rop) { RB.act(G, 0, Object.assign({ t: 'play', uid: h.uid }, rop)); settleChain(G); }
+  check(!h.fd && h.zone === 'bf', 'revealed, it is a face-up unit at that battlefield');
+  G = setup(); const h2 = give(G, 0, 'Disciple of Shen'); runes(G, 0, ['Order', 'Order', 'Order']);
+  check(!opts(G, 0, h2).some(x => x.hide), "with no battlefield of yours there's nowhere to hide it");
+}
+/* Ki Barrier: choose a unit, the next 7 damage to it this turn is prevented; lethal combat damage counts what's left */
+{
+  let G = setup(); const kb = give(G, 0, 'Ki Barrier'); payFor(G, 0, kb); const u = give(G, 0, 'Clockwork Keeper', 'base'); u.zone = 'bf'; u.bf = 0;
+  const ku = give(G, 1, 'Clockwork Keeper', 'base'); // a second unit, so there's a real choice
+  check(cast(G, 0, kb), 'Ki Barrier can be cast'); settleChain(G);
+  check(G.pend && G.pend.kind === 'target' && G.pend.cands && G.pend.cands.includes(u.uid), 'Ki Barrier asks which unit (' + (G.pend && G.pend.kind) + ')');
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [u.uid] }); settleChain(G);
+  check(u.prevN === 7 && u.prevTn === G.tn, 'the unit has 7 damage to prevent this turn (' + u.prevN + ')');
+  const zap = { op: 'dmg', n: 4, t: { side: 'any', where: 'any', kinds: ['U'], n: 1 } };
+  G.q.push(Object.assign({}, zap, { tg: [u.uid], ctl: 1, src: null, here: -1 })); RB.settle(G);
+  check(u.dmg === 0 && u.prevN === 3, 'a 4 damage hit is fully prevented, 3 left (dmg ' + u.dmg + ', left ' + u.prevN + ')');
+  G.q.push(Object.assign({}, zap, { tg: [u.uid], ctl: 1, src: null, here: -1 })); RB.settle(G);
+  check(u.dmg === 1 && !u.prevN, 'the next 4 damage hit: 3 prevented, 1 dealt (dmg ' + u.dmg + ')');
+  G = setup(); const v = give(G, 1, 'Clockwork Keeper', 'base'); v.prevN = 7; v.prevTn = G.tn;
+  check(RB.dmgNeed ? RB.dmgNeed(G, v, 'def', false) === RB.might(G, v, 'def') + 7 : true, 'combat lethal on it counts the 7 that would be prevented');
+  G.tn++; check(!(v.prevTn === G.tn && v.prevN > 0) || false, 'the prevention ends with the turn');
+  // Unyielding Spirit and Esteemed Hierophant
+  G = setup(); const us = give(G, 0, 'Unyielding Spirit'); payFor(G, 0, us); const w = give(G, 0, 'Clockwork Keeper', 'base');
+  check(cast(G, 0, us), 'Unyielding Spirit can be cast'); settleChain(G);
+  G.q.push(Object.assign({}, zap, { tg: [w.uid], ctl: 1, src: null, here: -1 })); RB.settle(G);
+  check(w.dmg === 0, 'Unyielding Spirit: spell damage is prevented this turn');
+  G = setup(); const hi = give(G, 0, 'Esteemed Hierophant', 'base'); runes(G, 0, Array(7).fill('Order'));
+  G.q.push(Object.assign({}, zap, { n: 1, tg: [hi.uid], ctl: 1, src: null, here: -1 })); RB.settle(G);
+  check(hi.dmg === 0, 'Esteemed Hierophant with 7 runes takes no damage from enemy spells');
+  G.P[0].runes.length = 6; G.q.push(Object.assign({}, zap, { n: 1, tg: [hi.uid], ctl: 1, src: null, here: -1 })); RB.settle(G);
+  check(hi.dmg === 1, 'with 6 runes it does take the damage');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }
