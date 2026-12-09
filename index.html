@@ -267,6 +267,19 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .cd .bd span{font:700 calc(var(--cw,64px) * .13)/1.3 Barlow,sans-serif;padding:0 4px;border-radius:4px;background:rgba(10,14,15,.85);color:#fff}
 .cd .bd .buff{background:var(--acc);color:var(--accInk)}
 .cd .bd .stun{background:#c79a18;color:#1a1300}
+/* stunned: a side-to-side wobble, and stars and rings circling over the card's head (translate/rotate stack on top of the exhausted tilt) */
+.cd.stunned{animation:wobble 1.2s ease-in-out infinite}
+@keyframes wobble{0%,100%{translate:0 0;rotate:0deg}25%{translate:calc(var(--cw,64px) * -.05) 0;rotate:-4deg}75%{translate:calc(var(--cw,64px) * .05) 0;rotate:4deg}}
+.cd .dizzy{position:absolute;left:50%;top:calc(var(--cw,64px) * -.2);width:calc(var(--cw,64px) * .9);height:calc(var(--cw,64px) * .3);margin-left:calc(var(--cw,64px) * -.45);pointer-events:none;z-index:6}
+.cd .dizzy .dz{position:absolute;left:50%;top:50%;width:0;height:0;animation:dzx 1.4s ease-in-out infinite alternate;animation-delay:calc(var(--k) * -.4666s)}
+.cd .dizzy .dz>i{position:absolute;display:grid;place-items:center;font-style:normal;animation:dzy 1.4s ease-in-out infinite alternate;animation-delay:calc(var(--k) * -.4666s - .7s)}
+.cd .dizzy .star{width:calc(var(--cw,64px) * .27);height:calc(var(--cw,64px) * .27);margin:calc(var(--cw,64px) * -.135);font-size:calc(var(--cw,64px) * .27);line-height:1;color:#ffd84a;-webkit-text-stroke:max(1px,calc(var(--cw,64px) * .012)) #8a5a00;text-shadow:0 0 6px #ffb400,0 1px 2px rgba(0,0,0,.7)}
+.cd .dizzy .ring{width:calc(var(--cw,64px) * .16);height:calc(var(--cw,64px) * .16);margin:calc(var(--cw,64px) * -.08);border-radius:50%;border:max(2px,calc(var(--cw,64px) * .035)) solid #fff;box-shadow:0 0 0 max(1px,calc(var(--cw,64px) * .012)) #3d6fd8,0 0 6px #6ea0ff,inset 0 0 0 max(1px,calc(var(--cw,64px) * .012)) #3d6fd8}
+@keyframes dzx{from{transform:translateX(calc(var(--cw,64px) * -.42))}to{transform:translateX(calc(var(--cw,64px) * .42))}}
+@keyframes dzy{from{transform:translateY(calc(var(--cw,64px) * -.08)) scale(.75);opacity:.7}to{transform:translateY(calc(var(--cw,64px) * .08)) scale(1.1);opacity:1}}
+.cd .dizzy.still .dz,.cd .dizzy.still .dz>i{animation:none}
+.cd .dizzy.still .dz{transform:translateX(calc((var(--k) - 2.5) * var(--cw,64px) * .15))}
+.bf .half:has(.cd.stunned),.lanes .bf .half:has(.cd.stunned),.slot:has(.cd.stunned){padding-top:max(16px,calc(var(--cw,64px) * .3))}
 .cd.exh{transform:rotate(8deg) scale(.95);filter:saturate(.5) brightness(.75)}
 .cd.tok{outline:1.5px dashed var(--mute);outline-offset:-4px}
 .cd.fd,.cd.back{background:repeating-linear-gradient(45deg,#1b4547 0 6px,#133436 6px 12px);box-shadow:0 0 0 1px #3a6a68,0 4px 8px rgba(0,0,0,.35)}

@@ -862,6 +862,9 @@ function cardHtml(o, extra, xs) {
     if (live) gear = Object.values(G.O).filter(g => g.att === o.uid);
   }
   if (gear.length) cls.push('hasEq');
+  // stunned: the card wobbles and little stars and rings circle over its head until the stun wears off
+  const dizzy = o.stun && !o.fd && o.zone !== 'hand' ? `<span class="dizzy${RM() ? ' still' : ''}" aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(i => `<i class="dz" style="--k:${i}"><i class="${i % 2 ? 'ring' : 'star'}">${i % 2 ? '' : '★'}</i></i>`).join('')}</span>` : '';
+  if (dizzy && !RM()) cls.push('stunned');
   const cost = (c.type === 'U' || c.type === 'S' || c.type === 'G') ? `<span class="co">${c.e}${c.p ? `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(Math.min(c.p, 3)) : ''}</span>` : '';
   const asl = role === 'att' ? RB.kwOf(G, o, 'assault') : 0;
   const bd = [o.buff ? '<span class="buff">+1</span>' : '', o.stun ? '<span class="stun">Stun</span>' : '', o.emp ? '<span class="emp">Empowered</span>' : '', asl ? `<span class="asl">Assault +${asl}</span>` : '',
@@ -869,7 +872,7 @@ function cardHtml(o, extra, xs) {
     c.type === 'G' && !art ? '<span>Gear</span>' : '', o.fd ? '<span>Hidden</span>' : ''].join('');
   const asg = S.dmgPrev && S.dmgPrev[o.uid] !== undefined ? `<span class="asg" title="Damage assigned">${S.dmgPrev[o.uid]}</span>` : '';
   const w = o.zone === 'hand' || (extra || '').includes('big') ? 260 : 200;
-  return `<button class="${cls.join(' ')}" style="${domStyle(c)}${xs ? ';' + xs : ''}" data-u="${o.uid}" data-dmg="${o.dmg || 0}" data-m="${mv}" data-eqn="${gear.length}" data-zn="${o.zone}" data-fx="${(o.stun ? 's' : '') + (o.buff ? 'b' : '') + (o.emp ? 'e' : '')}" aria-label="${esc(c.name)}${c.type === 'U' && !o.fd ? ', might ' + (live ? RB.might(G, o, role) : c.m) : ''}${gear.length ? ', equipped with ' + esc(gear.map(g => card(g.c).name).join(', ')) : ''}${o.emp ? ', Empowered' : ''}${o.exh ? ', exhausted' : ''}">${art ? img(c, w) : ''}${cost}<span class="nm">${esc(c.name)}</span>${mt}${o.dmg ? `<span class="dm">${o.dmg}</span>` : ''}${bd ? `<span class="bd">${bd}</span>` : ''}${asg}</button>`;
+  return `<button class="${cls.join(' ')}" style="${domStyle(c)}${xs ? ';' + xs : ''}" data-u="${o.uid}" data-dmg="${o.dmg || 0}" data-m="${mv}" data-eqn="${gear.length}" data-zn="${o.zone}" data-fx="${(o.stun ? 's' : '') + (o.buff ? 'b' : '') + (o.emp ? 'e' : '')}" aria-label="${esc(c.name)}${c.type === 'U' && !o.fd ? ', might ' + (live ? RB.might(G, o, role) : c.m) : ''}${gear.length ? ', equipped with ' + esc(gear.map(g => card(g.c).name).join(', ')) : ''}${o.emp ? ', Empowered' : ''}${o.stun ? ', stunned' : ''}${o.exh ? ', exhausted' : ''}">${art ? img(c, w) : ''}${cost}<span class="nm">${esc(c.name)}</span>${mt}${o.dmg ? `<span class="dm">${o.dmg}</span>` : ''}${bd ? `<span class="bd">${bd}</span>` : ''}${asg}${dizzy}</button>`;
 }
 function myTurnUI(G, me) { return RB.actor(G) === me && !G.bots[me] && !(S.net && S.net.role === 'spec'); }
 function cardState(o) {

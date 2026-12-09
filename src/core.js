@@ -105,8 +105,39 @@ function parseTarget(ph) {
   if ((m = ph.match(/with (\d+) \{M\} or more/))) f.minM = +m[1];
   if ((m = ph.match(/with less than (\d+) \{M\}/))) f.maxM = +m[1] - 1;
   if (/exhausted/.test(ph)) f.exhausted = true;
+  if (/\bto (?:move|draw|deal|give|ready|stun|kill|play|return|recall|buff)\b/.test(ph) || /might than/i.test(ph)) return null;
+  if (/\battacking\b/.test(ph)) { f.attacking = true; ph = ph.replace(/\battacking\b/, ''); }
+  if (/at its location|at the same battlefield|at that battlefield/.test(ph)) { f.prevLoc = true; f.where = 'any'; }
   if (/(?:that|which|who) (?:moved|attacked|is|was|has|have|died)|token|named|with \[|buffed|stunned|damaged|in a showdown|in combat|attacking|defending|\bmight\b(?! or)/.test(ph)) return null;
   return f;
+}
+/* "Choose X and Y. They deal damage equal to their Mights to each other." and its relatives. A pick op remembers its
+   target under a key (A, B); fight and dmgM read the units back by key ('self' = the card itself) */
+function parseFight(body) {
+  const E = ' They deal damage equal to their Mights to each other.';
+  const PT = (ph, key, harm) => { const t = parseTarget(ph); return t && !t.self && !t.prev ? { op: 'pick', t, key, harm } : null; };
+  let m;
+  if ((m = body.match(/^[Cc]hoose (a friendly unit[^.]*?) and (an enemy unit[^.]*?)\. They deal damage equal to their Mights to each other\.?$/))) {
+    const a = PT(m[1], 'A', false), b = PT(m[2], 'B', true); return a && b ? [a, Object.assign(b, { vs: 'A' }), { op: 'fight', a: 'A', b: 'B' }] : null;
+  }
+  if (/^[Cc]hoose two units\. They deal damage equal to their Mights to each other\.?$/.test(body)) {
+    const t = { side: 'any', where: 'any', kinds: ['U'], all: false, n: 1, upTo: false };
+    return [{ op: 'pick', t, key: 'A', harm: false }, { op: 'pick', t: Object.assign({}, t, { notKey: 'A' }), key: 'B', harm: true, vs: 'A' }, { op: 'fight', a: 'A', b: 'B' }];
+  }
+  if ((m = body.match(/^Give (a friendly unit) \+(\d+) \{M\} this turn\. Then choose (an enemy unit[^.]*?)\. They deal damage equal to their Mights to each other\.?$/))) {
+    const ta = parseTarget(m[1]), b = PT(m[3], 'B', true); return ta && b ? [{ op: 'might', n: +m[2], t: ta, key: 'A' }, Object.assign(b, { vs: 'A' }), { op: 'fight', a: 'A', b: 'B' }] : null;
+  }
+  if ((m = body.match(/^Give (an enemy unit) -(\d+) \{M\} this turn and (a friendly unit) \+(\d+) \{M\} this turn\. They deal damage equal to their Mights to each other\.?$/))) {
+    const tb = parseTarget(m[1]), ta = parseTarget(m[3]); return ta && tb ? [{ op: 'might', n: -m[2], t: tb, key: 'B' }, { op: 'might', n: +m[4], t: ta, key: 'A' }, { op: 'fight', a: 'A', b: 'B' }] : null;
+  }
+  if ((m = body.match(/^[Cc]hoose (an enemy unit[^.]*?)\. We deal damage equal to our Mights to each other\.?$/))) {
+    const b = PT(m[1], 'B', true); return b ? [Object.assign(b, { vs: 'self' }), { op: 'fight', a: 'self', b: 'B' }] : null;
+  }
+  if ((m = body.match(/^Ready (a friendly unit)\. It deals damage equal to its Might to (.+?)\.?$/))) {
+    const ta = parseTarget(m[1]), tb = parseTarget(m[2]); return ta && tb ? [{ op: 'ready', t: ta, key: 'A' }, { op: 'dmgM', from: 'A', t: tb }] : null;
+  }
+  if ((m = body.match(/^(?:[Dd]eal damage equal to my Might to (.+?))\.?$/))) { const tb = parseTarget(m[1]); return tb && !tb.self ? [{ op: 'dmgM', from: 'self', t: tb }] : null; }
+  return null;
 }
 /* [Show Off] filters: "a card", "a unit", "a gear", "a Mech", "a card with [Hidden]", "a card with Energy cost {7} or more" */
 function soFilter(ph) {
@@ -133,12 +164,13 @@ function parseClause(c) {
   if ((m = c.match(/^give (.+?) ([+-]\d+) \{M\} this turn(?:, to a minimum of 1 \{M\})?$/))) { const t = T(m[1]); return t ? [{ op: 'might', n: +m[2], t }] : null; }
   if ((m = c.match(/^give (.+?) \[(Ganking|Tank|Assault|Shield|Deflect|Backline)(?: (\d+))?\] this turn$/))) { const t = T(m[1]); return t ? [{ op: 'grant', k: m[2].toLowerCase(), n: +(m[3] || 1), t }] : null; }
   if ((m = c.match(/^(?:\[buff\]|buff) (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'buff', t }] : null; }
+  if (/^stun a friendly unit and an enemy unit at the same battlefield$/.test(c)) return [{ op: 'stun', t: { side: 'friend', where: 'bf', kinds: ['U'], all: false, n: 1, upTo: false, pairEnemy: true } }, { op: 'stun', t: { side: 'enemy', where: 'bf', kinds: ['U'], all: false, n: 1, upTo: false, prevLoc: true } }];
   if ((m = c.match(/^stun (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'stun', t }] : null; }
   if ((m = c.match(/^ready (?:up to )?(\d+|a|one|two) runes?$/))) return [{ op: 'readyRunes', n: NUMW[m[1]] || +m[1] }];
   if ((m = c.match(/^ready (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'ready', t }] : null; }
   if ((m = c.match(/^exhaust (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'exhaust', t }] : null; }
   if ((m = c.match(/^return (.+?) to (?:its|their) owners?'?s? hands?$/))) { const t = T(m[1]); return t ? [{ op: 'bounce', t }] : null; }
-  if ((m = c.match(/^(?:recall|move) (.+?)(?: to (?:its|their) base)?$/)) && /^recall|to (?:its|their) base$/.test(c)) { const t = T(m[1]); return t ? [{ op: 'recall', t }] : null; }
+  if ((m = c.match(/^(?:recall|move) (.+?)(?: to (?:its|their) base)?$/)) && /^recall|to (?:its|their) base$/.test(c)) { const fb = / from a battlefield$/.test(m[1]); const t = T(m[1].replace(/ from a battlefield$/, '')); if (t && fb) t.where = 'bf'; return t ? [{ op: 'recall', t }] : null; }
   // moving a unit somewhere other than its base: "Move an enemy unit.", "...to that battlefield", "...to a battlefield where you have units"
   if ((m = c.match(/^move (.+?)(?: to (here|this battlefield|that battlefield|my battlefield|a battlefield where you have units|a location where there's a unit with the same controller))?$/)) && !/ to (?:its|their) base$/.test(c)) {
     const t = T(m[1]); if (!t || t.self || t.prev || t.all) return null;
@@ -173,12 +205,25 @@ function parseClause(c) {
   return null;
 }
 function parseOps(text) {
-  const body = text.replace(/\([^()]*\)/g, '').replace(/\[>\]/g, '').replace(/\s+/g, ' ').trim();
+  let body = text.replace(/\([^()]*\)/g, '').replace(/\[>\]/g, '').replace(/\s+/g, ' ').trim().replace(/\[(Stun|Buff)\]/g, (x, k) => k.toLowerCase());
   const ops = [], manual = [];
   if (!body) return { ops, manual };
+  // fights: two units deal damage equal to their Might to each other (Rampage, Challenge, Clash of Giants, ...)
+  { const fr = parseFight(body); if (fr) return { ops: fr, manual }; }
+  // stun, or something else if it's already stunned (Solari Chief, Existential Dread)
+  let sm = body.match(/^(?:[Cc]hoose (.+?)\. If it is stunned, kill it\. Otherwise, stun it|[Ss]tun (.+?)\. If it's already stunned, return it to its owner's hand instead)\.?$/);
+  if (sm) { const t = parseTarget(sm[1] || sm[2]); if (t) return { ops: [{ op: 'stun', t, ifStunned: sm[1] ? 'kill' : 'bounce' }], manual }; }
   for (let s of body.split(/(?<=[.!])\s+/)) {
     s = s.trim(); if (!s) continue;
     const low = s.charAt(0).toLowerCase() + s.slice(1);
+    // Isolate: "Then, if there's an enemy unit alone at that battlefield, draw 1." (the battlefield the unit was moved from)
+    const im = low.match(/^then, if there's an enemy unit alone at that battlefield, draw (\d+)[.!]?$/);
+    if (im) { ops.push({ op: 'draw', n: +im[1], cond: 'enemyAloneFrom' }); continue; }
+    const fhm = low.match(/^if you played this from your hand, (.+?)[.!]?$/);
+    if (fhm) { const r = parseOps(fhm[1].charAt(0).toUpperCase() + fhm[1].slice(1) + '.'); if (!r.manual.length && r.ops.length) { ops.push(...r.ops.map(o => Object.assign(o, { cond: 'fromHand' }))); continue; } }
+    // "[Level 6] Stun an enemy unit." runs only at that much XP
+    const lvm = low.match(/^\[level (\d+)\] (.+)$/i);
+    if (lvm) { const r = parseOps(lvm[2].charAt(0).toUpperCase() + lvm[2].slice(1)); if (!r.manual.length && r.ops.length) { ops.push({ op: 'ifLevel', lv: +lvm[1], ops: r.ops }); continue; } }
     // Show Off: "If you showed off (a unit), X." runs X only if a card was shown off as this was played
     let so = low.match(/^if you showed off(?: (?:a|an) [^,]+)?, (.+?)[.!]?$/);
     if (so) {
@@ -298,6 +343,7 @@ function parseCard(c) {
     ['play', /^(\[Legion\] — )?When you play (?:me|this)(?: to a battlefield)?, (.+)$/i],
     ['playHold', /^When you play me or when I hold, (.+)$/i], ['exhausted', /^When I become exhausted, (.+)$/i],
     ['conquer', /^When I conquer, (.+)$/i], ['hold', /^When I hold, (.+)$/i],
+    ['playAttack', /^When you play me or I attack, (.+)$/i], ['attackTags4', /^When I attack while your units have all 4 tags, (.+)$/i],
     ['attack', /^When I attack, (.+)$/i], ['move', /^When I move(?: to a battlefield)?, (.+)$/i], ['defend', /^When I defend, (.+)$/i],
     ['attackDefend', /^When I attack or defend, (.+)$/i], ['sdBegin', /^When a showdown begins here, (.+)$/i],
     ['death', /^\[Deathknell\] —? ?(.+)$/i],
@@ -315,6 +361,20 @@ function parseCard(c) {
     [/^(?:Other friendly|Your) units enter ready\.?$/i, () => ({ k: 'enterReady' })],
     [/^Units you play to battlefields you control enter ready\.?$/i, () => ({ k: 'enterReadyBf' })],
     [/^I enter ready\.?$/i, () => ({ k: 'selfReady' })],
+    [/^Stunned enemy units here have -(\d+) \{M\}, to a minimum of 1 \{M\}\.?$/i, m => ({ k: 'stunnedEnemyHereM', n: +m[1] })],
+    [/^While there's a stunned enemy unit here, I have \+(\d+) \{M\}\.?$/i, m => ({ k: 'stunHereSelfM', n: +m[1] })],
+    [/^If an opponent controls a stunned unit, I cost \{(\d+)\} less and enter ready\.?$/i, m => ({ k: 'stunDiscount', n: +m[1] })],
+    [/^When you \[?stun\]? an enemy unit at a battlefield, you may move me to that battlefield\.?$/i, () => ({ k: 'onStunMoveMe' })],
+    [/^When an opponent plays a unit while I'm at a battlefield, \[?stun\]? it\.?$/i, () => ({ k: 'stunPlayed' })],
+    [/^They can't move it this turn\.?$/i, () => ({ k: 'noop' })],
+    [/^When you move an enemy unit, you may exhaust this to \[?stun\]? it\.?$/i, () => ({ k: 'moveStun' })],
+    [/^When you kill a stunned enemy unit, you may exhaust this to draw (\d+)\.?$/i, m => ({ k: 'killStunnedDraw', n: +m[1] })],
+    [/^When a stunned enemy unit here dies, draw (\d+)\.?$/i, m => ({ k: 'stunnedDiesDraw', n: +m[1] })],
+    // "alone" means no other friendly units at that battlefield
+    [/^While a friendly unit defends alone, it gets \+(\d+) \{M\}\.?$/i, m => ({ k: 'defAloneM', n: +m[1] })],
+    [/^While I'm attacking or defending alone, I have \+(\d+) \{M\}\.?$/i, m => ({ k: 'aloneSelfM', n: +m[1] })],
+    [/^When a friendly unit attacks or defends alone, give it \+(\d+) \{M\} this turn\.?$/i, m => ({ k: 'aloneTmpM', n: +m[1] })],
+    [/^While a unit here is defending alone, it has -(\d+) \{M\}\.?$/i, m => ({ k: 'bfDefAloneM', n: -m[1] })],
     [/^Your \[Deathknell\] effects trigger an additional time\.?$/i, () => ({ k: 'dkExtra' })],
     [/^Friendly \[Deathknell\] effects here trigger an additional time\.?$/i, () => ({ k: 'dkExtraHere' })],
     [/^I must be assigned combat damage last\.?$/i, () => ({ k: 'backline' })],
@@ -327,6 +387,8 @@ function parseCard(c) {
   const ABIL = /^(?:\[(Reaction|Action)\](?:, \[Legion\])? (?:\[>\] )?)?((?:(?:Discard \d+|Kill this|Spend \d+ XP|Exhaust me|Disempower (?:me|this)|\{[^}]+\})(?:, | )?)+): (?:\[(Reaction|Action)\](?:, \[Legion\])? — )?(.+)$/;
   let sents = body.split(/(?<=[.!])\s+(?=[A-Z\[{])/).map(x => x.trim()).filter(Boolean);
   sents = parseAddl(c, fx, sents);
+  // "...choose an enemy unit. If it is stunned, kill it. Otherwise, stun it." reads as one effect
+  for (let i = sents.length - 1; i > 0; i--) if (/^(?:If it is stunned|Otherwise,|If it's already stunned|(?:We|They) deal damage equal to)/.test(sents[i])) sents.splice(i - 1, 2, sents[i - 1] + ' ' + sents[i]);
   // a [Deathknell] effect can run over several sentences ("Draw 1. If it's your Beginning Phase, draw 2 instead."): join them when that reads
   for (let i = 0; i < sents.length; i++) {
     const dk = sents[i].match(/\[Deathknell\] (?:\[>\] |— )?(.+)$/); if (!dk) continue;
@@ -345,10 +407,13 @@ function parseCard(c) {
     const speed0 = (s0.match(/^\[(Reaction|Action)\]/) || [])[1] || '';
     let s = s0.replace(KWL, '').replace(/^[\s,—]+/, '').replace(/^\[>\] /, '').trim() || s0;
     if (skipNext && skipNext.test(s)) { skipNext = null; continue; }
-    if (/^Use only|^Spend this/i.test(s)) { if (lastAbility) lastAbility.restrict = s; continue; }
+    if (/^Use only|^Use this ability only|^Spend this/i.test(s)) { if (lastAbility) lastAbility.restrict = s; continue; }
     // Baron Nashor style: "As you play me, add the Baron Pit battlefield token to the board if it's not there already. If you do, I enter there."
     let bm = s.match(/^As you play me, add the (.+?) battlefield token to the board if it's not there already\.$/i);
     if (bm) { fx.addBf = bm[1]; skipNext = /^If you do, I enter there\.$/i; continue; }
+    // Kha'Zix: "When I attack or defend, if an enemy unit is alone here, give me +2 {M} this turn and gain 2 XP."
+    let ka = s.match(/^When I attack or defend, if an enemy unit is alone here, give me \+(\d+) \{M\} this turn and gain (\d+) XP\.$/i);
+    if (ka) { const ops = [{ op: 'might', n: +ka[1], t: { self: true }, cond: 'enemyAlone' }, { op: 'xp', n: +ka[2], cond: 'enemyAlone' }]; fx.attack = (fx.attack || []).concat(ops); fx.defend = (fx.defend || []).concat(ops.map(x => Object.assign({}, x))); continue; }
     let dm = s.match(/^\[Disarm (\d+)\]$/i);
     if (dm) { fx.attack = (fx.attack || []).concat([{ op: 'might', n: -dm[1], t: parseTarget('an enemy unit here') }]); prevAbil = false; continue; }
     if (prevAbil && lastAbility && /^Gain \d+ XP\.$/i.test(s)) { lastAbility.ops.push({ op: 'xp', n: +s.match(/\d+/)[0] }); lastAbility.text += ' ' + s; prevAbil = false; continue; }
@@ -364,6 +429,7 @@ function parseCard(c) {
     let done = false;
     const em = s0.replace(KWL, '').replace(/^[\s,—]+/, '').match(/^\[Empowered\] \[>\] (?:\[>>\] )?(.+)$/);
     if (em) {
+      if (/^If a spell or ability that chooses me would stun me, give me -\{M\}, or return me to hand, give me \+(\d+) \{M\} this turn instead\.$/.test(em[1])) { fx.empNoHarm = +em[1].match(/\+(\d+)/)[1]; continue; }
       const hv = em[1].match(/^I have (.+?)\.?$/);
       if (hv) {
         const parts = hv[1].split(/,? and |, /), left = [];
@@ -378,6 +444,9 @@ function parseCard(c) {
       else { fx.manual.push('While Empowered: ' + em[1]); trigIdx = [fx.manual.length - 1]; }
       continue;
     }
+    const st = s.replace(/\[Stun\]/g, 'stun').match(/^When you stun (an enemy unit|one or more enemy units), (.+)$/i);
+    if (st) { const r = parseOps(st[2]); if (!r.manual.length) { fx[/one or more/.test(st[1]) ? 'onStunAny' : 'onStun'] = r.ops; continue; } }
+    // Gangplank: "If a spell or ability that chooses me would stun me, give me -{M}, or return me to hand, give me +3 {M} this turn instead."
     const be = s.match(/^When I become \[?Empowered\]?, (.+)$/i);
     if (be) { const r = parseOps(be[1]); fx.becomeEmp = r.ops; if (r.manual.length) fx.manual.push('When Empowered: ' + r.manual.join(' ')); continue; }
     for (const [re, f] of STAT) { const m = s.match(re); if (m) { const st = f(m); if (st.k === 'legionCost') fx.legionCost = st.n; else fx.statics.push(st); done = true; break; } }
@@ -402,9 +471,11 @@ function parseCard(c) {
       const r = k === 'death' ? parseDeath(fx, eff) : parseOps(eff);
       if (k === 'attackDefend') { fx.attack = (fx.attack || []).concat(r.ops); fx.defend = (fx.defend || []).concat(r.ops); }
       else if (k === 'playHold') { fx.play = (fx.play || []).concat(r.ops); fx.hold = (fx.hold || []).concat(r.ops); }
+      else if (k === 'playAttack') { fx.play = (fx.play || []).concat(r.ops); fx.attack = (fx.attack || []).concat(JSON.parse(JSON.stringify(r.ops))); }
+      else if (k === 'attackTags4') { fx.attack = (fx.attack || []).concat(r.ops.map(o => Object.assign(o, { cond: 'tags4' }))); }
       else fx[k] = (fx[k] || []).concat(r.ops);
       if (r.manual.length && k === 'playHold') { fx.manual.push(labelTrig('play') + r.manual.join(' '), labelTrig('hold') + r.manual.join(' ')); trigIdx = [fx.manual.length - 2, fx.manual.length - 1]; }
-      else if (r.manual.length) { fx.manual.push(labelTrig(k === 'attackDefend' ? 'attack' : k) + r.manual.join(' ')); trigIdx = [fx.manual.length - 1]; }
+      else if (r.manual.length) { fx.manual.push(labelTrig(k === 'attackDefend' || k === 'attackTags4' ? 'attack' : k === 'playAttack' ? 'play' : k) + r.manual.join(' ')); trigIdx = [fx.manual.length - 1]; }
       done = true; break;
     }
     if (done) continue;
@@ -415,6 +486,11 @@ function parseCard(c) {
   }
   if (c.type === 'S') {
     const r = parseOps(spellBody.join(' ')); fx.play = r.ops; fx.manual.push(...r.manual);
+    // Rampage: "If you paid the additional cost, give the friendly unit +2 {M} this turn" lands between the picks and the fight
+    if (fx.addl && fx.play.some(o => o.op === 'fight') && fx.addl.paid.length === 1 && fx.addl.paid[0].op === 'might' && fx.addl.paid[0].t && fx.addl.paid[0].t.side === 'friend') {
+      const fi = fx.play.findIndex(o => o.op === 'fight');
+      fx.addl.playPaid = fx.play.slice(0, fi).concat([{ op: 'might', n: fx.addl.paid[0].n, t: { key: 'A' } }], fx.play.slice(fi)); fx.addl.paid = [];
+    }
     // "If you paid the additional cost, deal 5 to it instead": the paid version replaces the base effect
     if (fx.addl && fx.addl.insteadText) { const r2 = parseOps(spellBody.join(' ').replace(fx.addl.insteadBase, fx.addl.insteadText)); if (!r2.manual.length && !r.manual.length) fx.addl.playPaid = r2.ops; else fx.manual.push('If you paid the additional cost, ' + fx.addl.insteadText + ' instead.'); }
   }

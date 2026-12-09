@@ -126,6 +126,8 @@ const tokens = (G, pi) => Object.values(G.O).filter(o => o.tok && o.ctl === pi &
 /* activated abilities use the chain and open a response window */
 {
   const G = setup(); const u = give(G, 0, 'Ultrasoft Poro', 'base');
+  check(RB.abilityOptions(G, 0, u.uid).filter(i => i !== 'equip').length === 0, 'Ultrasoft Poro ability is not usable in base (only while at a battlefield)');
+  u.zone = 'bf'; u.bf = 0;
   const ai = RB.abilityOptions(G, 0, u.uid).find(i => i !== 'equip');
   check(ai !== undefined, 'Ultrasoft Poro ability is usable');
   const t0 = tokens(G, 0);
@@ -562,6 +564,96 @@ function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.ac
   // no Deathknell is left to resolve by hand
   const left = [...new Set(RB.cards().filter(c => c.fx.manual.some(x => /Deathknell/.test(x))).map(c => c.name))];
   check(!left.length, 'every Deathknell runs by itself (left: ' + left.join(', ') + ')');
+}
+
+/* Stun (rule 424): no combat damage, no re-stun, wears off at end of turn; stun cards and stun triggers */
+{
+  const atBf = (o, b) => { o.zone = 'bf'; o.bf = b === undefined ? 0 : b; return o; };
+  let G = setup(); const rp = give(G, 0, 'Rune Prison'); payFor(G, 0, rp); const foe = give(G, 1, 'Clockwork Keeper', 'base');
+  cast(G, 0, rp); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [foe.uid] }); settleChain(G);
+  check(foe.stun === true, 'Rune Prison stuns a unit');
+  check(G.vfx && G.vfx.some(v => v.k === 'stun' && v.uid === foe.uid), 'stunning plays the dizzy effect for everyone');
+  RB.act(G, 0, { t: 'end' }); check(foe.stun === false, 'stun wears off at the end of the turn');
+  // Solari Chief: stun it, or kill it if it's already stunned
+  G = setup(); let sc = give(G, 0, 'Solari Chief'); payFor(G, 0, sc); let f2 = give(G, 1, 'Clockwork Keeper', 'base'); cast(G, 0, sc);
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [f2.uid] });
+  check(f2.stun && f2.zone === 'base', 'Solari Chief stuns an unstunned enemy');
+  G = setup(); sc = give(G, 0, 'Solari Chief'); payFor(G, 0, sc); f2 = give(G, 1, 'Clockwork Keeper', 'base'); f2.stun = true; cast(G, 0, sc);
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [f2.uid] });
+  check(f2.zone === 'trash', 'Solari Chief kills an already stunned enemy');
+  // Eclipse Herald readies and gets +1 when you stun an enemy; re-stunning a stunned unit does nothing
+  G = setup(); const eh = give(G, 0, 'Eclipse Herald', 'base'); eh.exh = true; const sh = give(G, 0, 'Solari Shieldbearer'); payFor(G, 0, sh); const f3 = give(G, 1, 'Clockwork Keeper', 'base');
+  cast(G, 0, sh); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [f3.uid] });
+  check(f3.stun && !eh.exh && eh.tmp === 1, 'Eclipse Herald readies and gets +1 Might when you stun an enemy unit');
+  // Leona, Zealot: stunned enemy units here have -8, to a minimum of 1
+  G = setup(); atBf(give(G, 0, 'Leona, Zealot', 'base')); const big = atBf(give(G, 1, 'Clockwork Keeper', 'base')); big.tmp = 6; const m0 = RB.might(G, big); big.stun = true;
+  check(RB.might(G, big) === Math.max(1, m0 - 8), 'Leona, Zealot shrinks stunned enemies at her battlefield (' + m0 + ' to ' + RB.might(G, big) + ')');
+  // Kennen gets +2 while a stunned enemy is here
+  G = setup(); const kn = atBf(give(G, 0, 'Kennen, Keeper of Balance', 'base')); const k0 = RB.might(G, kn); const st = atBf(give(G, 1, 'Clockwork Keeper', 'base')); st.stun = true;
+  check(RB.might(G, kn) === k0 + 2, 'Kennen has +2 Might while a stunned enemy is at his battlefield');
+  // Monch costs 2 less and enters ready if an opponent controls a stunned unit
+  G = setup(); const mo = give(G, 0, 'Monch'); const e0 = RB.playCost(G, 0, mo).e; give(G, 1, 'Clockwork Keeper', 'base').stun = true;
+  check(RB.playCost(G, 0, mo).e === Math.max(0, e0 - 2), 'Monch costs 2 less while an opponent has a stunned unit');
+  // Vex, Apathetic stuns a unit an opponent plays and it can't move this turn
+  G = setup(); atBf(give(G, 1, 'Vex, Apathetic', 'base')); const pu = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, pu); cast(G, 0, pu);
+  check(pu.stun && pu.stunMove, 'Vex, Apathetic stuns a unit the opponent plays and it can\'t move this turn');
+  // Storm Raptor draws when a stunned enemy unit here dies
+  G = setup(); atBf(give(G, 0, 'Storm Raptor', 'base')); const sv = atBf(give(G, 1, 'Clockwork Keeper', 'base')); sv.stun = true; G.handAllow = { 0: 'test' }; let h = G.P[0].hand.length;
+  RB.act(G, 0, { t: 'manual', op: 'kill', uid: sv.uid }); check(G.P[0].hand.length === h + 1, 'Storm Raptor draws when a stunned enemy unit there dies');
+  // Daisy only stuns with all four tags; Skyward Strike needs Level 6
+  check(byName('Daisy!').fx.attack[0].cond === 'tags4', 'Daisy!\'s attack stun needs all four tags');
+  check(byName('Skyward Strike').fx.play[1].op === 'ifLevel' && byName('Skyward Strike').fx.play[1].lv === 6, 'Skyward Strike stuns only at Level 6');
+  check(byName('One-Two Punch').fx.play.map(o => o.op + ':' + o.t.side).join() === 'buff:friend,stun:enemy', 'One-Two Punch buffs a friendly unit and stuns an enemy');
+  const leftStun = [...new Set(RB.cards().filter(c => c.fx.manual.some(x => /\bstun/i.test(x))).map(c => c.name))];
+  check(leftStun.every(n => ['Udyr, Wildman', 'Twisted Fate, Gambler', 'Riven, Broken Blade', 'Bone Skewer'].includes(n)), 'only the modal stun cards stay by hand (' + leftStun.join(', ') + ')');
+}
+/* fights: Rampage lets you pick both units, adds +2 when paid, then they deal damage equal to their Might to each other */
+{
+  let G = setup(); const rp = give(G, 0, 'Rampage'); payFor(G, 0, rp, 1); const mine = give(G, 0, 'Clockwork Keeper', 'base'); mine.tmp = 5; const foe = give(G, 1, 'Clockwork Keeper', 'base');
+  const ma = RB.might(G, mine), mb = RB.might(G, foe);
+  cast(G, 0, rp); settleChain(G);
+  for (let k = 0; k < 4 && G.pend && G.pend.kind === 'target'; k++) RB.act(G, 0, { t: 'answer', uids: [G.pend.cands.includes(mine.uid) ? mine.uid : foe.uid] });
+  check(foe.zone === 'trash', 'Rampage: your unit deals its Might to the enemy unit (' + foe.zone + ')');
+  check(mine.zone === 'base' && mine.dmg === mb, 'Rampage: the enemy deals its Might back (' + mine.dmg + ' of ' + mb + ')');
+  // paid: +2 to the friendly unit before the fight
+  G = setup(); const rp2 = give(G, 0, 'Rampage'); payFor(G, 0, rp2, 2); const m2 = give(G, 0, 'Clockwork Keeper', 'base'); const f2 = give(G, 1, 'Clockwork Keeper', 'base'); f2.tmp = 10;
+  const os = opts(G, 0, rp2).filter(x => x.addl); check(os.length > 0, 'Rampage offers the paid version');
+  const before = RB.might(G, m2);
+  RB.act(G, 0, Object.assign({ t: 'play', uid: rp2.uid }, os[0])); settleChain(G);
+  for (let k = 0; k < 4 && G.pend && G.pend.kind === 'target'; k++) RB.act(G, 0, { t: 'answer', uids: [G.pend.cands.includes(m2.uid) ? m2.uid : f2.uid] });
+  check(f2.dmg === before + 2, 'paid Rampage: the friendly unit fights with +2 Might (' + f2.dmg + ' vs ' + (before + 2) + ')');
+  check(['Challenge', 'Marching Orders', 'Clash of Giants', "Gentlemen's Duel", 'Realm of Death', 'Carnivorous Snapvine'].every(n => byName(n).fx.play.some(o => o.op === 'fight') && !byName(n).fx.manual.length), 'the other fight cards resolve by themselves');
+}
+
+/* "alone" effects: Master Yi, Wuju Bladesman (legend), Wielder of Water, Mask of Foresight, Forbidding Waste, Kha'Zix, Isolate */
+{
+  const atBf = (o, b) => { o.zone = 'bf'; o.bf = b === undefined ? 0 : b; return o; };
+  let G = setup(); G.O[G.P[0].legend].c = byName('Master Yi, Wuju Bladesman').i;
+  const d = atBf(give(G, 0, 'Clockwork Keeper', 'base')); const base = RB.might(G, d);
+  check(RB.might(G, d, 'def') === base + 2, 'Master Yi: a friendly unit defending alone gets +2 might (' + RB.might(G, d, 'def') + ' vs ' + base + ')');
+  check(RB.might(G, d, 'att') === base, 'Master Yi: no bonus while attacking');
+  const d2 = atBf(give(G, 0, 'Clockwork Keeper', 'base'));
+  check(RB.might(G, d, 'def') === base, 'Master Yi: no bonus when another friendly unit defends beside it');
+  // in a real combat the defender's shown and fought might includes the +2
+  G = setup(); G.O[G.P[0].legend].c = byName('Master Yi, Wuju Bladesman').i;
+  const yd = atBf(give(G, 0, 'Clockwork Keeper', 'base')); G.bfs[0].ctrl = 0;
+  const ya = give(G, 1, 'Clockwork Keeper', 'base'); G.turn = 1; G.active = 1;
+  RB.act(G, 1, { t: 'move', uids: [ya.uid], dest: 0 });
+  check(RB.combatRole(G, yd) === 'def' && RB.might(G, yd, RB.combatRole(G, yd)) === RB.might(G, yd) + 2, 'Master Yi: the lone defender shows +2 during the showdown');
+  // Wielder of Water: +2 attacking or defending alone
+  G = setup(); const w = atBf(give(G, 0, 'Wielder of Water', 'base')); const wb = RB.might(G, w);
+  check(RB.might(G, w, 'att') === wb + 2 && RB.might(G, w, 'def') === wb + 2, 'Wielder of Water has +2 attacking or defending alone');
+  atBf(give(G, 0, 'Clockwork Keeper', 'base'));
+  check(RB.might(G, w, 'att') === wb, 'Wielder of Water: no bonus with a friend beside it');
+  // Forbidding Waste: a unit defending alone here has -2
+  G = setup(); G.bfs[0].c = byName('Forbidding Waste').i; const fw = atBf(give(G, 0, 'Clockwork Keeper', 'base')); fw.tmp = 3; const fwb = RB.might(G, fw);
+  check(RB.might(G, fw, 'def') === fwb - 2, 'Forbidding Waste: a lone defender here has -2');
+  // Kha'Zix: on attack, if an enemy unit is alone here, +2 this turn and 2 XP
+  const kz = byName("Kha'Zix, Mutating Horror");
+  check(kz.fx.attack.length === 2 && kz.fx.defend.length === 2 && !kz.fx.manual.length, "Kha'Zix's attack/defend bonus resolves by itself");
+  // Mask of Foresight and Isolate parse fully
+  check(byName('Mask of Foresight').fx.statics.some(s => s.k === 'aloneTmpM') && !byName('Mask of Foresight').fx.manual.length, 'Mask of Foresight is automatic');
+  check(byName('Isolate').fx.play.some(o => o.cond === 'enemyAloneFrom') && !byName('Isolate').fx.manual.length && byName('Isolate').fx.play[0].t.where === 'bf', 'Isolate: recall from a battlefield, then draw if an enemy is left alone there');
 }
 
 if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }
