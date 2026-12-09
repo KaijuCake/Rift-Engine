@@ -2918,7 +2918,7 @@ const JUNGLE_MODELS = new Map([
   ['Scuttle Crab', 'scuttle-crab'],
   ['Voracious Gromp', 'voracious-gromp'],
 ]);
-const JUNGLE_MODEL_SCALES = { atakhan: 2, 'baron-nashor': 3, 'elder-dragon': 3, 'rift-herald': 2 };
+const JUNGLE_MODEL_SCALES = { atakhan: 2, 'baron-nashor': 3, 'elder-dragon': 6, 'rift-herald': 2 };
 const M3DX = { p: null, mod: null, fail: false, test: /[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search) };
 const m3dOn = () => S.m3d !== false && !M3DX.fail && !/jsdom/i.test(navigator.userAgent);
 const m3dMotion = () => m3dOn() && !RM();
