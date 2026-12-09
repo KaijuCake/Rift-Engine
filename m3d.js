@@ -1,9 +1,9 @@
-/* 3D champions: animated models standing on champion cards that are on a battlefield.
-   Loaded by app.js only when such a champion is on the board and "3D champions" is on in Settings.
-   One transparent full-screen canvas sits over the board; each model follows its card's spot on screen. */
+/* The battlefield champions and score lane share a transparent WebGL overlay.
+   The module loads when the board first needs a 3D piece. */
 import * as T from './vendor/three-lite.js';
+import { MeshoptDecoder } from './vendor/meshopt_decoder.mjs';
 
-const st = { r: null, scene: null, cam: null, cv: null, insts: new Map(), tpl: new Map(), raf: 0, last: 0, w: 0, h: 0 };
+const st = { r: null, scene: null, cam: null, cv: null, insts: new Map(), score: new Map(), tpl: new Map(), raf: 0, last: 0, w: 0, h: 0 };
 const PHONE = () => innerWidth < 700;
 const MAX = () => (PHONE() ? 6 : 12);
 
@@ -33,10 +33,10 @@ function size() {
 
 function load(url) {
   if (!st.tpl.has(url)) st.tpl.set(url, new Promise(res => {
-    new T.GLTFLoader().load(url, g => {
+    new T.GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(url, g => {
       g.scene.updateMatrixWorld(true);
       const box = new T.Box3().setFromObject(g.scene, true), sz = box.getSize(new T.Vector3()), c = box.getCenter(new T.Vector3());
-      g.fit = { h: sz.y || 1, x: c.x, z: c.z, y: box.min.y };
+      g.fit = { h: sz.y || 1, w: sz.x, d: sz.z, x: c.x, z: c.z, y: box.min.y };
       res(g);
     }, undefined, e => { console.warn('3D model failed to load', url, e); st.err = 'load ' + url + ' ' + (e && e.message || e); res(null); });
   }));
@@ -64,7 +64,7 @@ function build(inst, g) {
     atk: pick(g.animations, a.atk, /spell|attack/),
     die: pick(g.animations, a.die, /death|die/),
   };
-  Object.assign(inst, { obj, grp, spin, mixer, clips, h0: g.fit.h, born: performance.now() });
+  Object.assign(inst, { obj, grp, spin, mixer, clips, h0: g.fit.h, w0: g.fit.w, born: performance.now() });
   if (clips.idle) { inst.idle = mixer.clipAction(clips.idle); inst.idle.play(); }
   grp.rotation.x = 0.18; // lean back a little, so the table reads as seen from above
   if (inst.queued) { const q = inst.queued; inst.queued = null; q(); }
@@ -76,13 +76,19 @@ function fade(inst, ms, done) {
   inst.fading = () => { const k = Math.min(1, (performance.now() - t0) / ms); for (const [m, o0] of mats) m.opacity = o0 * (1 - k); if (k >= 1) { inst.fading = null; done(); } };
 }
 function drop(inst) {
+  if (st.insts.get(inst.uid) !== inst) return;
   st.insts.delete(inst.uid);
   if (inst.spin) st.scene.remove(inst.spin);
-  if (inst.mixer) inst.mixer.stopAllAction();
+  if (inst.mixer) { inst.mixer.stopAllAction(); inst.mixer.uncacheRoot(inst.obj); }
+  if (inst.obj) inst.obj.traverse(o => {
+    if (o.material) for (const m of [].concat(o.material)) m.dispose();
+    if (o.isSkinnedMesh) o.skeleton.dispose();
+  });
 }
 
 /* the champions that should be standing on the board now: [{ uid, url, spec }] */
 export function sync(list) {
+  if (!list.length && !st.r) return;
   if (!ensure()) return false; // no WebGL here: app.js turns 3D off for this visit
   const want = new Set(list.map(x => String(x.uid)));
   for (const inst of [...st.insts.values()]) if (!want.has(inst.uid) && !inst.dying && !inst.leaving) {
@@ -91,9 +97,9 @@ export function sync(list) {
   }
   for (const x of list) {
     const uid = String(x.uid); let inst = st.insts.get(uid);
-    if (inst && inst.leaving && !inst.dying) { drop(inst); inst = null; } // came back before it finished leaving
+    if (inst && (inst.url !== x.url || (inst.leaving && !inst.dying))) { drop(inst); inst = null; }
     if (inst || st.insts.size >= MAX()) continue;
-    inst = { uid, spec: x.spec, mine: !!x.mine };
+    inst = { uid, url: x.url, spec: x.spec };
     st.insts.set(uid, inst);
     load(x.url).then(g => { if (st.insts.get(uid) !== inst) return; if (!g) { drop(inst); return; } build(inst, g); kick(); });
   }
@@ -136,16 +142,82 @@ export function die(uid, rect) {
       if (inst.idle) act.crossFadeFrom(inst.idle, 0.12, false);
       act.play(); ms = Math.min(2600, inst.clips.die.duration * 1000);
     } else inst.topple = performance.now(); // no death clip: it falls over
-    setTimeout(() => fade(inst, 450, () => drop(inst)), ms);
+    setTimeout(() => { if (st.insts.get(inst.uid) === inst) fade(inst, 450, () => drop(inst)); }, ms);
     kick();
   };
   if (inst.obj) go(); else drop(inst);
   return true;
 }
 
-export function stat() { let built = 0, err = 0; for (const i of st.insts.values()) { if (i.obj) built++; } return { gl: !!st.r, n: st.insts.size, built, raf: !!st.raf, w: st.w, h: st.h, err: st.err || '' }; }
+export function stat() {
+  const built = [...st.insts.values()].filter(i => i.obj).length;
+  const score = [...st.score.values()].filter(i => i.model).length;
+  return { gl: !!st.r, n: st.insts.size, built, score, raf: !!st.raf, w: st.w, h: st.h, err: st.err || '' };
+}
 export function has(uid) { const i = st.insts.get(String(uid)); return !!(i && !i.dying && !i.leaving); }
-export function clear() { for (const inst of [...st.insts.values()]) drop(inst); if (st.r) { st.r.clear(); } }
+export function clearChampions() { for (const inst of st.insts.values()) drop(inst); }
+export function clear() { clearChampions(); setScorePieces([]); if (st.r) st.r.clear(); }
+
+export function setScorePieces(elements) {
+  if (elements.length && !ensure()) return false;
+  const wanted = new Set(elements);
+  for (const [el, piece] of st.score) {
+    if (wanted.has(el)) continue;
+    el.classList.remove('rendered');
+    if (piece.model) {
+      st.scene.remove(piece.model);
+      if (piece.mixer) { piece.mixer.stopAllAction(); piece.mixer.uncacheRoot(piece.obj); }
+      piece.obj.traverse(o => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
+    }
+    st.score.delete(el);
+  }
+  for (const el of wanted) {
+    if (st.score.has(el)) continue;
+    const piece = { el, minion: el.closest('.mn') };
+    st.score.set(el, piece);
+    load(el.dataset.model).then(g => {
+      if (!g || st.score.get(el) !== piece) return;
+      const obj = T.cloneSkinned(g.scene), model = new T.Group();
+      obj.position.set(-g.fit.x, -g.fit.y, -g.fit.z);
+      model.add(obj);
+      model.rotation.x = 0.48;
+      model.rotation.y = -0.4;
+      model.visible = false;
+      st.scene.add(model);
+      Object.assign(piece, { obj, model, fit: Math.max(g.fit.h + g.fit.d * 0.45, Math.hypot(g.fit.w, g.fit.d) * 0.85) });
+      if (piece.minion) {
+        piece.mixer = new T.AnimationMixer(obj);
+        piece.clips = {
+          idle: pick(g.animations, [], /idle/),
+          walk: pick(g.animations, [], /walk|run/),
+          hit: pick(g.animations, [], /attack|atk/),
+        };
+      }
+      el.classList.add('rendered');
+      kick();
+    });
+  }
+}
+
+function drawScore(piece, dt) {
+  if (!piece.model) return;
+  const { el, model, minion, mixer } = piece;
+  const r = el.getBoundingClientRect();
+  model.visible = !!r.width;
+  if (!model.visible) return;
+  model.position.set(r.left + r.width / 2, -(r.bottom - r.height * 0.13), 0);
+  model.scale.setScalar(r.height * 0.78 / piece.fit);
+  if (!minion) return;
+  model.rotation.y = minion.dataset.dir === '-1' ? -0.9 : 0.9;
+  const motion = minion.classList.contains('hit') ? 'hit' : minion.classList.contains('walk') ? 'walk' : 'idle';
+  if (motion !== piece.motion) {
+    const clip = piece.clips[motion] || piece.clips.idle;
+    if (piece.act) piece.act.stop();
+    piece.act = clip && mixer.clipAction(clip).reset().play();
+    piece.motion = motion;
+  }
+  mixer.update(dt);
+}
 
 function cardRect(inst) {
   const el = document.querySelector(`#app .cd[data-u="${inst.uid}"]`);
@@ -153,7 +225,7 @@ function cardRect(inst) {
   return inst.dying || inst.leaving ? inst.last : null;
 }
 
-function kick() { if (!st.raf && st.insts.size) { st.last = performance.now(); st.raf = requestAnimationFrame(frame); } }
+function kick() { if (!st.raf && (st.insts.size || st.score.size)) { st.last = performance.now(); st.raf = requestAnimationFrame(frame); } }
 function frame(now) {
   st.raf = 0;
   if (PHONE() && now - st.last < 30 && !document.hidden) { st.raf = requestAnimationFrame(frame); return; } // about 30 frames a second on phones, to save battery
@@ -164,16 +236,17 @@ function frame(now) {
     const r = cardRect(inst);
     if (!r) { if (!inst.dying) drop(inst); continue; }
     const ent = Math.min(1, (now - inst.born) / 380), pop = 0.15 + 0.85 * (1 - Math.pow(1 - ent, 3)); // grows in when it arrives
-    const hpx = r.height * (inst.spec.h || 1.05);
+    const scale = Math.min(r.height * (inst.spec.h || 1.05) / inst.h0, r.width * 1.3 / inst.w0);
     inst.spin.position.set(r.left + r.width / 2, -(r.top + r.height * 0.66), 0);
-    inst.spin.scale.setScalar(hpx / inst.h0 * pop);
+    inst.spin.scale.setScalar(scale * pop);
     if (inst.turn) { const k = Math.min(1, (now - inst.turn.t0) / 180); inst.spin.rotation.y += (inst.turn.to - inst.spin.rotation.y) * k; }
     if (inst.lunge) { const k = (now - inst.lunge.t0) / 520; if (k >= 1) { inst.lunge = null; inst.grp.position.set(0, 0, 0); } else { const s = Math.sin(Math.PI * k); inst.grp.position.set(inst.lunge.dx * s * inst.h0 * 0.35, s * inst.h0 * 0.08, s * inst.h0 * 0.3); } }
     if (inst.topple) { const k = Math.min(1, (now - inst.topple) / 700); inst.grp.rotation.z = -k * k * 1.45; inst.grp.position.y = -k * inst.h0 * 0.1; }
     inst.mixer.update(dt);
     if (inst.fading) inst.fading();
   }
+  for (const piece of st.score.values()) drawScore(piece, dt);
   st.r.render(st.scene, st.cam);
-  if (st.insts.size) st.raf = requestAnimationFrame(frame);
+  if (st.insts.size || st.score.size) st.raf = requestAnimationFrame(frame);
   else st.r.clear();
 }
