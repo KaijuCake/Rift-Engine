@@ -18,6 +18,7 @@ function loadDB(json) {
       tags: r[7], text: r[8], kwl: r[9], banned: !!r[10], img: r[11] || '' };
     c.kw = parseKeywords(c.text);
     c.fx = parseCard(c);
+    if (c.type === 'B') applyBfx(c);
     const k = normName(c.name);
     if (!(k in BYNAME) || c.sup !== 'Token') BYNAME[k] = i;
     return c;
@@ -26,6 +27,64 @@ function loadDB(json) {
   CARDS.push({ i: HIDDEN, name: 'Hidden card', type: 'X', sup: '', dom: [], e: 0, p: 0, m: 0, tags: [], text: '', kwl: [], banned: false, img: '',
     kw: { assault: 0, shield: 0, deflect: 0 }, fx: parseCard({ type: 'X', text: '' }) });
   return CARDS.length - 1;
+}
+/* Battlefield effects written out by hand: each entry replaces the by-hand note for that text with something the engine runs.
+   Keys: bfConquer / bfHold / bfDefend (the defending seat, as combat starts) / bfBegin (the active player, if they have units
+   here) / eachBegin (every Beginning Phase) / firstBegin (each player's first Beginning Phase) / bfCombat (as combat starts
+   here) / bfAbil (a "use this battlefield" ability) / statics. */
+const ONE = { e: 1, p: {}, any: 0 };
+const FU = (where, extra) => Object.assign({ side: 'friend', where: where || 'here', kinds: ['U'], all: false, n: 1, upTo: false }, extra || {});
+const BFX = {
+  'Sunken Temple': { bfConquer: [{ op: 'mayPay', cost: ONE, ops: [{ op: 'draw', n: 1 }], cond: 'mightyHere' }] },
+  'Protective Sands': { bfConquer: [{ op: 'mayPay', cost: ONE, ops: [{ op: 'draw', n: 1 }], cond: 'runesLe4' }] },
+  'Hall of Legends': { bfConquer: [{ op: 'mayPay', cost: ONE, ops: [{ op: 'readyLegend' }] }] },
+  'Monastery of Hirana': { bfConquer: [{ op: 'mayDo', label: 'Spend a buff to draw 1?', yes: 'Spend a buff', ops: [{ op: 'unbuff', t: FU('any', { buffed: true }) }, { op: 'draw', n: 1 }], cond: 'hasBuffed' }] },
+  'Sigil of the Storm': { bfConquer: [{ op: 'loseRune', n: 1 }] },
+  "Targon's Peak": { bfConquer: [{ op: 'eotReady', n: 2 }] },
+  'Minefield': { bfConquer: [{ op: 'mill', n: 2 }] },
+  'Seat of Power': { bfConquer: [{ op: 'drawPerBf' }] },
+  'The Candlelit Sanctum': { bfConquer: [{ op: 'predict', n: 2 }] },
+  "Emperor's Dais": { bfConquer: [{ op: 'mayPay', cost: ONE, ops: [{ op: 'bounce', t: FU('here') }, { op: 'token', name: 'Sand Soldier', n: 1, m: 2, where: 'here' }] }] },
+  'Veiled Temple': { bfConquer: [{ op: 'ready', t: { side: 'friend', where: 'any', kinds: ['G'], all: false, n: 1, upTo: true } }], keep: [/detach/] },
+  'Shadow Temple': { bfHold: [{ op: 'mill', n: 3 }] },
+  'The Papertree': { bfHold: [{ op: 'channelEach', n: 1, exh: true }] },
+  'Cosmic Vista': { bfHold: [{ op: 'score', n: 1, cond: 'runeDeckEmpty' }] },
+  'The Grand Plaza': { bfHold: [{ op: 'win', cond: 'units7Here' }] },
+  'Vaults of Helia': { bfHold: [{ op: 'vaults' }] },
+  "Reckoner's Arena": { bfHold: [{ op: 'conquerFx' }] },
+  'Hallowed Tomb': { bfHold: [{ op: 'mayDo', label: 'Return your Chosen Champion from your trash to your Champion Zone?', yes: 'Return it', ops: [{ op: 'tombChamp' }], cond: 'champInTrash' }] },
+  'Fortified Position': { bfDefend: [{ op: 'grant', k: 'shield', n: 2, t: FU('here') }] },
+  'Durand Memorial': { bfDefend: [{ op: 'grant', k: 'tank', n: 1, t: FU('here') }] },
+  "Reaver's Row": { bfDefend: [{ op: 'recall', t: FU('here', { upTo: true }) }] },
+  'Ravenbloom Conservatory': { bfDefend: [{ op: 'revealSpell' }] },
+  'Dusk Rose Lab': { bfBegin: [{ op: 'mayDo', label: 'Kill a unit you control here to draw 1?', yes: 'Kill one', ops: [{ op: 'kill', t: FU('here') }, { op: 'draw', n: 1 }] }] },
+  'Frozen Fortress': { eachBegin: [{ op: 'dmg', n: 1, t: { side: 'any', where: 'here', kinds: ['U'], all: true, n: 99, upTo: false } }] },
+  'Obelisk of Power': { firstBegin: [{ op: 'channel', n: 1 }] },
+  "The Arena's Greatest": { firstBegin: [{ op: 'score', n: 1 }] },
+  'Threshold of the Gray': { bfCombat: [{ op: 'energy', n: 1 }] },
+  'Black Market': { bfAbil: { cost: { e: 0, p: {}, any: 2 }, ops: [{ op: 'draw', n: 1 }], once: true, anyone: true, text: 'Pay {A}{A}: draw 1. Each player once on their turn.' } },
+  'Gardens of Becoming': { bfAbil: { tapUnit: true, ops: [{ op: 'xp', n: 1 }], text: 'Exhaust a unit of yours here: gain 1 XP.' } },
+  'Packed Amphitheater': { statics: [{ k: 'bfM', n: 1, f: 'champion' }] },
+  "Trifarian War Camp": { statics: [{ k: 'bfM', n: 1 }] },
+  'Kinkou Temple': { statics: [{ k: 'bfM', n: 1, f: 'tank' }] },
+  'Brush': { statics: [{ k: 'bfM', n: 1, f: 'tags' }], keep: [/replace/] },
+  'Windswept Hillock': { statics: [{ k: 'bfKw', kw: 'ganking' }] },
+  'Black Flame Altar': { statics: [{ k: 'bfKw', kw: 'shield', f: 'temporary' }] },
+  "Aspirant's Climb": { statics: [{ k: 'climb' }] },
+  'Rockfall Path': { statics: [{ k: 'noPlayHere' }] },
+  "Vilemaw's Lair": { statics: [{ k: 'noBaseMove' }] },
+  'Forgotten Monument': { statics: [{ k: 'scoreFrom3' }] },
+  'Back-Alley Bar': { statics: [{ k: 'leaveM', n: 1 }] },
+  'Valley of Idols': { statics: [{ k: 'playBuff' }] },
+  'Black Rose Sanctum': { statics: [{ k: 'dieRecruit' }] },
+};
+function applyBfx(c) {
+  const x = BFX[c.name]; if (!x) return;
+  for (const k of ['bfConquer', 'bfHold', 'bfDefend', 'bfBegin', 'eachBegin', 'firstBegin', 'bfCombat']) if (x[k]) c.fx[k] = (c.fx[k] || []).concat(x[k]);
+  if (x.bfAbil) c.fx.bfAbil = x.bfAbil;
+  if (x.statics) c.fx.statics = c.fx.statics.concat(x.statics);
+  c.fx.manual = c.fx.manual.filter(m => x.keep && x.keep.some(r => r.test(m)));
+  c.fx.auto = !c.fx.manual.length;
 }
 function imgUrl(c, w) { return c && c.img ? IMG + c.img + (w ? '?w=' + w + '&auto=format' : '') : ''; }
 const card = i => CARDS[i];

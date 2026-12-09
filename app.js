@@ -7,7 +7,7 @@ const RB = window.RB, NET = window.RiftNet;
 const IN_CLAUDE = !!(window.claude && window.claude.use);
 const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rift.' + k, JSON.stringify(v)); } catch (e) {} } };
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   preview: null, previewName: '', importText: '', tempDeck: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
@@ -865,6 +865,10 @@ function cardHtml(o, extra, xs) {
   // stunned: the card wobbles and little stars and rings circle over its head until the stun wears off
   const dizzy = o.stun && !o.fd && o.zone !== 'hand' ? `<span class="dizzy${RM() ? ' still' : ''}" aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(i => `<i class="dz" style="--k:${i}"><i class="${i % 2 ? 'ring' : 'star'}">${i % 2 ? '' : '★'}</i></i>`).join('')}</span>` : '';
   if (dizzy && !RM()) cls.push('stunned');
+  // Empowered: a glowing ring in the card's domain colors swirls around it, with sparks rising off the edges
+  const aura = o.emp && !o.fd && o.zone !== 'hand' ? `<span class="aura${RM() ? ' still' : ''}" aria-hidden="true"></span>${RM() ? '' : `<span class="sparks" aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(i => `<i style="--k:${i}"></i>`).join('')}</span>`}` : '';
+  if (aura) cls.push('empd');
+  if (o.zone === 'bf' && M3DX.mod && M3DX.mod.built && M3DX.mod.built(o.uid) && m3dOn()) cls.push('fig3d');
   const cost = (c.type === 'U' || c.type === 'S' || c.type === 'G') ? `<span class="co">${c.e}${c.p ? `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(Math.min(c.p, 3)) : ''}</span>` : '';
   const asl = role === 'att' ? RB.kwOf(G, o, 'assault') : 0;
   const bd = [o.buff ? '<span class="buff">+1</span>' : '', o.stun ? '<span class="stun">Stun</span>' : '', o.emp ? '<span class="emp">Empowered</span>' : '', asl ? `<span class="asl">Assault +${asl}</span>` : '',
@@ -872,7 +876,7 @@ function cardHtml(o, extra, xs) {
     c.type === 'G' && !art ? '<span>Gear</span>' : '', o.fd ? '<span>Hidden</span>' : ''].join('');
   const asg = S.dmgPrev && S.dmgPrev[o.uid] !== undefined ? `<span class="asg" title="Damage assigned">${S.dmgPrev[o.uid]}</span>` : '';
   const w = o.zone === 'hand' || (extra || '').includes('big') ? 260 : 200;
-  return `<button class="${cls.join(' ')}" style="${domStyle(c)}${xs ? ';' + xs : ''}" data-u="${o.uid}" data-dmg="${o.dmg || 0}" data-m="${mv}" data-eqn="${gear.length}" data-zn="${o.zone}" data-fx="${(o.stun ? 's' : '') + (o.buff ? 'b' : '') + (o.emp ? 'e' : '')}" aria-label="${esc(c.name)}${c.type === 'U' && !o.fd ? ', might ' + (live ? RB.might(G, o, role) : c.m) : ''}${gear.length ? ', equipped with ' + esc(gear.map(g => card(g.c).name).join(', ')) : ''}${o.emp ? ', Empowered' : ''}${o.stun ? ', stunned' : ''}${o.exh ? ', exhausted' : ''}">${art ? img(c, w) : ''}${cost}<span class="nm">${esc(c.name)}</span>${mt}${o.dmg ? `<span class="dm">${o.dmg}</span>` : ''}${bd ? `<span class="bd">${bd}</span>` : ''}${asg}${dizzy}</button>`;
+  return `<button class="${cls.join(' ')}" style="${domStyle(c)}${xs ? ';' + xs : ''}" data-u="${o.uid}" data-dmg="${o.dmg || 0}" data-m="${mv}" data-eqn="${gear.length}" data-zn="${o.zone}" data-fx="${(o.stun ? 's' : '') + (o.buff ? 'b' : '') + (o.emp ? 'e' : '')}" aria-label="${esc(c.name)}${c.type === 'U' && !o.fd ? ', might ' + (live ? RB.might(G, o, role) : c.m) : ''}${gear.length ? ', equipped with ' + esc(gear.map(g => card(g.c).name).join(', ')) : ''}${o.emp ? ', Empowered' : ''}${o.stun ? ', stunned' : ''}${o.exh ? ', exhausted' : ''}">${art ? img(c, w) : ''}${cost}<span class="nm">${esc(c.name)}</span>${mt}${o.dmg ? `<span class="dm">${o.dmg}</span>` : ''}${bd ? `<span class="bd">${bd}</span>` : ''}${asg}${dizzy}${aura}</button>`;
 }
 function myTurnUI(G, me) { return RB.actor(G) === me && !G.bots[me] && !(S.net && S.net.role === 'spec'); }
 function cardState(o) {
@@ -1030,19 +1034,21 @@ function renderGame() {
   const DP = G.pend && G.pend.kind === 'dest' && G.pend.pi === me && myTurnUI(G, me) ? G.pend : null;
   const destHere = i => DP && DP.dests.some(d => String(d) === String(i)) ? `<button class="btn pri go" data-act="destc" data-v="${i}">Move ${esc(card(G.O[DP.uid].c).name.split(',')[0])} here</button>` : '';
   const lanes = S.layout === 'lanes', LS = lanes ? '<span class="lslot" aria-hidden="true"></span>' : '';
+  const bfUse = RB.bfAbilOptions && myTurnUI(G, me) ? RB.bfAbilOptions(G, me).map(x => x.bf) : [];
   const bfs = G.bfs.map((b, i) => {
     const bc = card(b.c);
     const cls = b.ctrl === null ? '' : b.ctrl === me ? 'me' : isAlly(G, b.ctrl, me) ? 'ally' : 'op';
     const sd = G.sd && G.sd.bf === i ? 'sd' : '';
     const ctl = b.ctrl === null ? 'Open' : b.ctrl === me ? (G.names[me] === 'You' ? 'Yours' : poss(G.names[me])) : poss(G.names[b.ctrl]);
     const canGo = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).map(String).includes(String(i)));
-    const bg = S.art && bc.img ? ` style="--bfimg:url('${esc(RB.imgUrl(bc, 900))}')${b.ctrl !== null ? ';--sc:' + seatColor(G, b.ctrl, me) : ''}"` : b.ctrl !== null ? ` style="--sc:${seatColor(G, b.ctrl, me)}"` : '';
+    const terr = S.terrain !== false && !b.token, sc = b.ctrl !== null ? ';--sc:' + seatColor(G, b.ctrl, me) : '';
+    const bg = terr ? ` style="--terr:url('${terrainSvg(bc)}')${sc}"` : S.art && bc.img ? ` style="--bfimg:url('${esc(RB.imgUrl(bc, 900))}')${sc}"` : b.ctrl !== null ? ` style="--sc:${seatColor(G, b.ctrl, me)}"` : '';
     const top = opps.map(q => { const u = atBf(q, i); if (!u.length) return ''; const t = tot(q, i);
       return duel ? u.map(withGear).join('') : `<div class="grp" style="--sc:${seatColor(G, q, me)}"><span class="gl">${esc(G.names[q])}${t ? ' · ' + t : ''}</span>${u.map(withGear).join('')}</div>`; }).join('');
     const t1 = duel ? tot(op, i) : 0, t2 = tot(me, i);
-    return `<section class="bf ${cls} ${sd} ${S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">
+    return `<section class="bf ${cls} ${sd} ${terr ? 'terrain' : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">
       <div class="half op-side">${top || LS}${t1 ? `<span class="tot t1">${t1} might</span>` : ''}</div>
-      <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
+      <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${bfUse.includes(i) ? `<button class="pill use" data-bf="${i}" aria-label="Use ${esc(bc.name)}">Use</button>` : ''}${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
       <div class="half my-side">${atBf(me, i).map(withGear).join('') || LS}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
       ${canGo ? `<button class="btn pri go" data-act="mvsel" data-dest="${i}">Move ${S.sel.length} here</button>` : ''}${destHere(i)}</section>`;
   }).join('');
@@ -1337,6 +1343,95 @@ function reveal(o) {
   document.body.appendChild(g);
   g.animate([{ opacity: 0, transform: 'translate(-50%,-50%) perspective(800px) rotateY(90deg) scale(.7)' }, { opacity: 1, transform: 'translate(-50%,-50%) perspective(800px) rotateY(0) scale(1)', offset: 0.25 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.8 }, { opacity: 0, transform: 'translate(-50%,-60%) scale(.9)' }], { duration: 1700, easing: EASE, fill: 'forwards' }).onfinish = () => g.remove();
 }
+/* ------------------------------------------------------------ battlefield terrain
+   Each battlefield on the board is drawn as an original top-down arena floor (ground, a stone lane, brush, rocks, water)
+   instead of its card art. The colors come from the card's own art when the browser can read it, and otherwise from a
+   theme guessed from the battlefield's name, so each floor stays on theme with its card. Tapping the battlefield still
+   shows the real card. */
+const TERR = { pal: store.get('bfpal3', {}), tried: {}, svg: {} };
+const TERR_THEMES = [
+  [/sand|dune|desert|dais|shurima|tomb|emperor/i, { g: '#b08a52', f: '#7a6a3a', p: '#d9c08a', a: '#f2c94c', k: 'sand' }],
+  [/frozen|frost|ice|snow|freljord|peak|targon|star spring/i, { g: '#7f98a8', f: '#4d6a7a', p: '#dfe9ee', a: '#9fe3ff', k: 'snow' }],
+  [/bay|sunken|vortex|spring|harbor|harbour|ripper|water|sea|coral/i, { g: '#3f6a5e', f: '#2b4f45', p: '#a9b7a0', a: '#5fc6e0', k: 'water' }],
+  [/shadow|black|void|rose|vile|risen|blood|altar|dusk|candle|veiled/i, { g: '#3a3346', f: '#262033', p: '#8a7f99', a: '#b56cff', k: 'dark' }],
+  [/forge|fire|flame|lava|smelt|ornn|piltovan/i, { g: '#5a3a2e', f: '#3a2620', p: '#a08070', a: '#ff7a3a', k: 'lava' }],
+  [/garden|tree|grove|papertree|bandle|fluft|hunter|wild|ravenbloom|brush|bloom/i, { g: '#4f7a3e', f: '#2f5a2c', p: '#b9a77a', a: '#9be36a', k: 'grass' }],
+  [/plaza|hall|seat|academy|vault|monastery|temple|obelisk|arena|amphitheat|sigil|row|reckoner|durand|fortified/i, { g: '#6f7266', f: '#4a5a44', p: '#c8c2ae', a: '#e8c766', k: 'stone' }],
+];
+const TERR_DEF = { g: '#557a48', f: '#335a30', p: '#bfae86', a: '#e8d47a', k: 'grass' };
+const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const rgbHex = a => '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+const mixC = (a, b, k) => { const x = hexRgb(a), y = hexRgb(b); return rgbHex(x.map((v, i) => v + (y[i] - v) * k)); };
+function terrTheme(c) { const t = TERR_THEMES.find(([re]) => re.test(c.name)); return t ? t[1] : TERR_DEF; }
+function bfPalette(c) {
+  const th = terrTheme(c), got = TERR.pal[c.i];
+  if (!got && S.art && c.img && !TERR.tried[c.i]) sampleArt(c);
+  return got ? { ...got, k: th.k } : th;
+}
+// read a small copy of the card's art (only the picture, not the text boxes) and pick its ground, dark, light and accent colors
+function sampleArt(c) {
+  TERR.tried[c.i] = 1;
+  const im = new Image(); im.crossOrigin = 'anonymous'; im.decoding = 'async';
+  im.onload = () => {
+    try {
+      const W = 40, H = 28, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const x = cv.getContext('2d', { willReadFrequently: true }), iw = im.naturalWidth, ih = im.naturalHeight, port = ih > iw;
+      // landscape cards keep their picture in the middle band; portrait ones (stored turned) along the middle columns
+      if (port) x.drawImage(im, iw * .25, ih * .1, iw * .5, ih * .8, 0, 0, W, H); else x.drawImage(im, iw * .1, ih * .22, iw * .8, ih * .4, 0, 0, W, H);
+      const d = x.getImageData(0, 0, W, H).data, px = [];
+      for (let i = 0; i < d.length; i += 4) { const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b); px.push({ r, g, b, l: (r * .3 + g * .59 + b * .11), s: mx ? (mx - mn) / mx : 0 }); }
+      px.sort((a, b) => a.l - b.l);
+      const avg = (a, b) => { const s = px.slice(Math.floor(px.length * a), Math.max(Math.floor(px.length * a) + 1, Math.floor(px.length * b))); return rgbHex(['r', 'g', 'b'].map(k => s.reduce((t, p) => t + p[k], 0) / s.length)); };
+      const sat = px.filter(p => p.l > 60 && p.l < 235).sort((a, b) => b.s - a.s).slice(0, Math.max(4, px.length / 20 | 0));
+      const acc = sat.length ? rgbHex(['r', 'g', 'b'].map(k => sat.reduce((t, p) => t + p[k], 0) / sat.length)) : avg(.8, .95);
+      TERR.pal[c.i] = { g: avg(.35, .65), f: avg(.08, .3), p: avg(.75, .92), a: acc };
+      store.set('bfpal3', TERR.pal);
+      if (S.view === 'game' && S.G && S.G.bfs.some(b => b.c === c.i)) renderGame();
+    } catch (e) { /* the art host doesn't allow reading its pixels: keep the theme from the name */ }
+  };
+  im.onerror = () => {};
+  im.src = RB.imgUrl(c, 160);
+}
+function terrRng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+function terrainSvg(c) {
+  const P = bfPalette(c), key = c.i + JSON.stringify(P);
+  if (TERR.svg[c.i] && TERR.svg[c.i].k === key) return TERR.svg[c.i].u;
+  const R = terrRng(c.i + 7), W = 400, H = 250, f = n => n.toFixed(1);
+  // soften the sampled colors toward a readable, mid-dark floor
+  const g = mixC(P.g, '#1d2a26', .3), gl = mixC(g, P.p, .18), gd = mixC(g, '#0b1210', .28), fo = mixC(P.f, '#0c1a12', .2), fl = mixC(fo, P.a, .18);
+  const path = mixC(P.p, '#6b6558', .35), pe = mixC(path, '#141414', .45), acc = P.a, k = P.k;
+  const blob = (cx, cy, r, n = 9) => { const pts = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, rr = r * (.72 + R() * .5); pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * .8]); } return 'M' + pts.map((p, i) => { const q = pts[(i + 1) % n]; return `${f(p[0])},${f(p[1])} Q${f(p[0])},${f(p[1])} ${f((p[0] + q[0]) / 2)},${f((p[1] + q[1]) / 2)}`; }).join(' ') + 'Z'; };
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice">`;
+  s += `<defs><filter id="n" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="${c.i % 97}"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .22 0"/></filter>`
+    + `<radialGradient id="v" cx="50%" cy="50%" r="72%"><stop offset="55%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".55"/></radialGradient>`
+    + `<radialGradient id="gl"><stop offset="0" stop-color="${acc}" stop-opacity=".9"/><stop offset="1" stop-color="${acc}" stop-opacity="0"/></radialGradient></defs>`;
+  s += `<rect width="${W}" height="${H}" fill="${g}"/>`;
+  for (let i = 0; i < 9; i++) s += `<path d="${blob(R() * W, R() * H, 30 + R() * 55)}" fill="${R() < .5 ? gl : gd}" opacity="${f(.35 + R() * .35)}"/>`;
+  if (k === 'snow') for (let i = 0; i < 6; i++) s += `<path d="${blob(R() * W, R() * H, 20 + R() * 40)}" fill="#eef5f8" opacity=".35"/>`;
+  if (k === 'sand') for (let i = 0; i < 7; i++) { const y = 20 + R() * 210; s += `<path d="M-10 ${f(y)} Q${f(100 + R() * 200)} ${f(y - 18 - R() * 14)} 410 ${f(y + R() * 10 - 5)}" stroke="${gl}" stroke-width="${f(3 + R() * 4)}" fill="none" opacity=".5"/>`; }
+  // water: a river across the floor
+  if (k === 'water' || k === 'snow' && R() < .5) { const y0 = 30 + R() * 60, y1 = 160 + R() * 60, wc = k === 'snow' ? '#a9d8ea' : mixC(acc, '#1d4f6a', .35);
+    const d = `M-20 ${f(y0)} C120 ${f(y0 + 70)} 260 ${f(y1 - 90)} 420 ${f(y1)}`;
+    s += `<path d="${d}" stroke="${mixC(wc, '#0b1a22', .5)}" stroke-width="44" fill="none" stroke-linecap="round"/><path d="${d}" stroke="${wc}" stroke-width="32" fill="none"/><path d="${d}" stroke="#fff" stroke-width="2" stroke-dasharray="8 22" fill="none" opacity=".45"/>`; }
+  // the stone lane through the middle
+  const ly = 125 + (R() - .5) * 30, lw = 54 + R() * 10, ld = `M-30 ${f(ly + (R() - .5) * 50)} C110 ${f(ly - 40 + R() * 20)} 290 ${f(ly + 40 - R() * 20)} 430 ${f(ly + (R() - .5) * 50)}`;
+  s += `<path d="${ld}" stroke="${pe}" stroke-width="${f(lw + 8)}" fill="none" opacity=".85"/><path d="${ld}" stroke="${path}" stroke-width="${f(lw)}" fill="none"/>`;
+  s += `<path d="${ld}" stroke="${mixC(path, '#000', .22)}" stroke-width="${f(lw - 14)}" stroke-dasharray="3 9" fill="none" opacity=".55"/>`;
+  if (k === 'lava' || k === 'dark') for (let i = 0; i < 5; i++) { let x = R() * W, y = R() * H, d = `M${f(x)} ${f(y)}`; for (let j = 0; j < 4; j++) { x += (R() - .5) * 50; y += (R() - .5) * 40; d += ` L${f(x)} ${f(y)}`; } s += `<path d="${d}" stroke="${acc}" stroke-width="${f(1.5 + R() * 1.5)}" fill="none" opacity=".75"/>`; }
+  // brush: clumps of round leaves near the edges, away from the lane
+  const clumps = k === 'sand' ? 2 : k === 'snow' ? 3 : 6;
+  for (let i = 0; i < clumps; i++) { const top = R() < .5, cx = 20 + R() * 360, cy = top ? 12 + R() * 50 : 190 + R() * 50;
+    for (let j = 0; j < 7; j++) { const x = cx + (R() - .5) * 46, y = cy + (R() - .5) * 26, r = 9 + R() * 9; s += `<circle cx="${f(x + 2)}" cy="${f(y + 3)}" r="${f(r)}" fill="#000" opacity=".25"/><circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="${R() < .35 ? fl : fo}"/>`; } }
+  // rocks
+  for (let i = 0; i < 6; i++) { const x = R() * W, y = R() * H, r = 4 + R() * 8, rc = mixC(path, '#4a4a48', .45); s += `<path d="${blob(x + 2, y + 2, r, 6)}" fill="#000" opacity=".3"/><path d="${blob(x, y, r, 6)}" fill="${rc}"/><path d="${blob(x - r * .2, y - r * .25, r * .45, 5)}" fill="${mixC(rc, '#fff', .3)}" opacity=".6"/>`; }
+  // a few glowing motes in the art's accent color
+  for (let i = 0; i < 5; i++) s += `<circle cx="${f(R() * W)}" cy="${f(R() * H)}" r="${f(6 + R() * 10)}" fill="url(#gl)" opacity="${f(.25 + R() * .3)}"/>`;
+  s += `<rect width="${W}" height="${H}" filter="url(#n)"/><rect width="${W}" height="${H}" fill="url(#v)"/></svg>`;
+  const u = 'data:image/svg+xml,' + encodeURIComponent(s);
+  TERR.svg[c.i] = { k: key, u };
+  return u;
+}
+
 /* ------------------------------------------------------------ battlefield art, upright for whoever is looking
    A battlefield card prints its name and text twice: once the right way up for the player sitting below it, once upside
    down for the player across the table. Every viewer sees the board from their own seat, so each of them is shown the copy
@@ -2124,13 +2219,21 @@ function m3dSpec(o) {
   return { name: n, url: '', spec: a };
 }
 function m3dLoad() { if (!M3DX.p) M3DX.p = import('./m3d.js').then(m => (M3DX.mod = m)).catch(e => { console.warn('3D champions unavailable', e); M3DX.fail = true; return null; }); return M3DX.p; }
+const DOMHEX = { Fury: '#ff5a48', Calm: '#4fd27f', Mind: '#4a9cff', Body: '#ff9a3a', Chaos: '#b56cff', Order: '#ffcc33', Colorless: '#d8e4e2' };
+/* a champion whose figure is standing on the board: its card shows as a game piece (no art), the figure on a round base over it */
+function m3dPieces(m) {
+  for (const el of document.querySelectorAll('#app .cd[data-u]')) {
+    const on = !!(m && m.built && el.dataset.zn === 'bf' && m.built(el.dataset.u));
+    if (el.classList.contains('fig3d') !== on) el.classList.toggle('fig3d', on);
+  }
+}
 function m3dSync() {
   const G = S.G;
-  if (!G || S.view !== 'game' || !m3dOn()) { if (M3DX.mod) M3DX.mod.clear(); return; }
+  if (!G || S.view !== 'game' || !m3dOn()) { if (M3DX.mod) M3DX.mod.clear(); m3dPieces(null); return; }
   const list = [];
-  for (const o of Object.values(G.O)) if (o && o.zone === 'bf') { const m = m3dSpec(o); if (m) list.push({ uid: o.uid, url: m.url, spec: m.spec }); }
-  if (!list.length && !M3DX.mod) return;
-  m3dLoad().then(m => { if (m && S.view === 'game' && m.sync(list) === false) { M3DX.fail = true; M3DX.nogl = true; } if (M3DX.test) setTimeout(() => { const st = m ? m.stat() : { fail: M3DX.fail }; const el = $('#m3ddbg') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'm3ddbg', role: 'status', style: 'position:fixed;left:4px;bottom:4px;z-index:99;font:11px monospace;background:#000a;color:#fff;padding:2px 6px;pointer-events:none' })); el.textContent = '3D ' + JSON.stringify(st) + ' want ' + list.length; }, 1500); });
+  for (const o of Object.values(G.O)) if (o && o.zone === 'bf') { const m = m3dSpec(o); if (m) { const c = C_(o); list.push({ uid: o.uid, url: m.url, spec: m.spec, mine: o.ctl === S.me, emp: !!o.emp, col: DOMHEX[c.dom[0]] || DOMHEX.Colorless }); } }
+  if (!list.length && !M3DX.mod) { m3dPieces(null); return; }
+  m3dLoad().then(m => { if (m && S.view === 'game' && m.sync(list) === false) { M3DX.fail = true; M3DX.nogl = true; } m3dPieces(m); if (M3DX.test) setTimeout(() => { const st = m ? m.stat() : { fail: M3DX.fail }; const el = $('#m3ddbg') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'm3ddbg', role: 'status', style: 'position:fixed;left:4px;bottom:4px;z-index:99;font:11px monospace;background:#000a;color:#fff;padding:2px 6px;pointer-events:none' })); el.textContent = '3D ' + JSON.stringify(st) + ' want ' + list.length; }, 1500); });
 }
 const cdAt = r => [...document.querySelectorAll('#app .cd[data-u]')].find(e => { const q = e.getBoundingClientRect(); return Math.abs(q.left - r.left) < 3 && Math.abs(q.top - r.top) < 3; }); // the card now at a spot
 const cdRect = uid => { const el = document.querySelector(`#app .cd[data-u="${uid}"]`); return el ? el.getBoundingClientRect() : null; };
@@ -2606,6 +2709,31 @@ function cardInfo(c) {
   const pic = S.art && c.img ? `<img src="${esc(RB.imgUrl(c, 480))}" data-raw="${esc(RB.imgUrl(c))}" alt="${esc(c.name)} card">` : '';
   return `<div class="ci ${pic ? (c.type === 'B' ? 'land' : '') : 'noimg'}">${pic ? `<div>${pic}</div>` : ''}<div><h2 class="cn">${esc(c.name)}</h2><div class="tl">${esc(tl)}${cost ? ' · ' + cost : ''}${c.type === 'U' ? ' · Might ' + c.m : ''}</div><div class="rt">${kwLinks(rt(c.text)) || '<span class="muted">No text.</span>'}</div>${['U', 'S', 'G', 'L', 'B'].includes(c.type) && c.text ? auto : ''}</div></div>`;
 }
+/* a battlefield's card, what it does and whether that runs by itself, and any ability you can use on it now */
+function bfEffects(c) {
+  const f = c.fx, out = [];
+  const say = (k, txt) => { if (f[k] && f[k].length) out.push(txt); };
+  say('bfConquer', 'When you conquer here, this happens by itself (you are asked about any choice or payment).');
+  say('bfHold', 'When you hold here, this happens by itself at the start of your turn.');
+  say('bfDefend', 'When you defend here, this happens as combat starts.');
+  say('bfBegin', 'At the start of your turn, if you have units here, you are offered this.');
+  say('eachBegin', 'At the start of every turn, this happens by itself.');
+  say('firstBegin', "At each player's first turn, this happens by itself.");
+  say('bfCombat', 'When combat starts here, this happens for both sides.');
+  if (f.bfAbil) out.push('Tap Use below to use it.');
+  if (f.statics.length && !f.bfAbil) out.push('Always on: the board shows it.');
+  if (f.bfPlayFirst || f.bfSpell) out.push('This happens by itself when it applies.');
+  return out;
+}
+function openBf(i) {
+  const G = S.G, b = G.bfs[i]; if (!b) return; const c = card(b.c), me = humanSeat();
+  const fx = bfEffects(c), uses = (RB.bfAbilOptions ? RB.bfAbilOptions(G, me) : []).filter(x => x.bf === i);
+  const here = G.P.map((p, q) => q).map(q => { const n = RB.unitsAt(G, i, q).length; return n ? `${esc(G.names[q])} ${n}` : ''; }).filter(Boolean).join(' · ');
+  openSheet(cardInfo(c)
+    + (fx.length ? `<ul class="bfx">${fx.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '')
+    + `<p class="tl">${b.ctrl === null ? 'Uncontrolled' : 'Controlled by ' + esc(G.names[b.ctrl])}${here ? ' · units here: ' + here : ''}</p>`
+    + `<div class="row" style="margin-top:14px;flex-wrap:wrap">${uses.map(x => `<button class="btn pri" data-act="bfuse" data-v="${i}"${x.uid ? ` data-uid="${x.uid}"` : ''}>${esc(x.label)}</button>`).join('')}<button class="btn" data-act="close">Close</button></div>`);
+}
 function openCard(uid) {
   const G = S.G, o = G.O[uid]; if (!o) return;
   const me = humanSeat(), c = card(o.c);
@@ -2693,7 +2821,8 @@ function settingsHtml() {
   <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
   <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
   <div class="setrow"><span>Score display <small class="muted">${S.score === 'lane' ? 'In 1v1 on a wide screen, each side sends a minion down a lane in the space beside the board, taking a tower, inhibitor or the nexus for every point. Elsewhere it shows inhibitors.' : S.score === 'simple' ? 'A plain row of points.' : 'Each point is an inhibitor, and the last one is the nexus.'}</small></span><span class="chips" role="group" aria-label="Score display">${[['rift', 'Inhibitors'], ['simple', 'Simple'], ['lane', 'Minion lane']].map(([v, t]) => `<button class="chip" data-act="score" data-v="${v}" aria-pressed="${S.score === v}">${t}</button>`).join('')}</span></div>
-  <div class="setrow"><span>3D champions <small class="muted">${M3DX.nogl ? 'This browser can\'t draw 3D, so champions stay as cards here.' : M3D_HAVE.length || M3DX.test ? 'Champions on a battlefield stand on their card as 3D models, use an ability when a fight starts and fall when they die. Turn off on slower phones.' : 'Coming soon: champions on a battlefield will stand on their card as 3D models.'}</small></span><span class="chips" role="group" aria-label="3D champions">${[[true, 'On'], [false, 'Off']].map(([v, t]) => `<button class="chip" data-act="m3d" data-v="${v ? 1 : 0}" aria-pressed="${(S.m3d !== false) === v}">${t}</button>`).join('')}</span></div>
+  <div class="setrow"><span>Battlefield look <small class="muted">Terrain draws each battlefield as an arena floor in the colors of its card. Tap a battlefield to see its card either way.</small></span><span class="chips" role="group" aria-label="Battlefield look">${[[true, 'Terrain'], [false, 'Card art']].map(([v, t]) => `<button class="chip" data-act="terrain" data-v="${v ? 1 : 0}" aria-pressed="${(S.terrain !== false) === v}">${t}</button>`).join('')}</span></div>
+  <div class="setrow"><span>3D champions <small class="muted">${M3DX.nogl ? 'This browser can\'t draw 3D, so champions stay as cards here.' : M3D_HAVE.length || M3DX.test ? 'Champions on a battlefield stand as 3D figures on a round base in place of their card art (hover or tap one to read its card), use an ability when a fight starts and fall when they die. Turn off on slower phones.' : 'Coming soon: champions on a battlefield will stand on their card as 3D models.'}</small></span><span class="chips" role="group" aria-label="3D champions">${[[true, 'On'], [false, 'Off']].map(([v, t]) => `<button class="chip" data-act="m3d" data-v="${v ? 1 : 0}" aria-pressed="${(S.m3d !== false) === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>Cards others play pop up <small class="muted">${S.revpos === 'side' ? 'Shown above the buttons, under the log on wide screens.' : 'Shown big in the middle of the screen.'}</small></span><span class="chips" role="group" aria-label="Where played cards pop up">${[['middle', 'In the middle'], ['side', 'Above the buttons']].map(([v, t]) => `<button class="chip" data-act="revpos" data-v="${v}" aria-pressed="${(S.revpos || 'middle') === v}">${t}</button>`).join('')}</span></div>
   <h3 class="set-h">Gameplay</h3>
   <label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
@@ -2896,6 +3025,7 @@ document.addEventListener('dragstart', e => { if (e.target.closest && e.target.c
 /* ------------------------------------------------------------ events */
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-nav],[data-act],[data-u],[data-mu],[data-mode],[data-bf],[data-dom],[data-fmt],[data-ri]');
+  if (!t && S.view === 'game' && S.G && !S.selMode && !(S.eqm && (S.eqm.hand || S.eqm.gear)) && !(S.G.pend && S.G.pend.pi === humanSeat()) && e.target.closest('.bf[data-bfi]') && !e.target.closest('button,.cd,.fig3d')) { openBf(+e.target.closest('.bf[data-bfi]').dataset.bfi); return; }
   if (!t) { if (S.view === 'game' && S.G && e.target.closest('.table') && !e.target.closest('.bar,.turnbar,button')) { if ((S.eqm && S.eqm.hand) || S.selMode || (S.eqm && S.eqm.gear)) cancelLocal(); } return; }
   if (S.dragEnd && Date.now() - S.dragEnd < 350) { e.preventDefault(); return; }
   if (t.dataset.nav) { e.preventDefault(); if (S.view === 'game') return; closeSheet(); nav(t.dataset.nav); return; }
@@ -2905,7 +3035,7 @@ document.addEventListener('click', async e => {
   if (t.dataset.dom !== undefined && S.view === 'community') { S.commFilter.dom = t.dataset.dom; render(); return; }
   const G = S.G, me = humanSeat();
   if (t.dataset.mu) { const u = t.dataset.mu; S.picks = S.picks.includes(u) ? S.picks.filter(x => x !== u) : S.picks.length < 2 ? S.picks.concat(u) : S.picks; renderGame(); return; }
-  if (t.dataset.bf !== undefined && !t.dataset.act) { const b = G.bfs[+t.dataset.bf]; openSheet(cardInfo(card(b.c)) + `<p class="tl">${b.ctrl === null ? 'Uncontrolled' : 'Controlled by ' + esc(G.names[b.ctrl])}</p><div class="row" style="margin-top:14px"><button class="btn" data-act="close">Close</button></div>`); return; }
+  if (t.dataset.bf !== undefined && !t.dataset.act) { openBf(+t.dataset.bf); return; }
   if (t.dataset.u && !t.dataset.act) {
     const u = t.dataset.u, o = G && G.O[u]; if (!o) return;
     const P = G.pend;
@@ -2925,6 +3055,7 @@ document.addEventListener('click', async e => {
   const act = t.dataset.act;
   switch (act) {
     case 'close': closeSheet(); return;
+    case 'bfuse': doAct({ t: 'bfAbility', bf: +t.dataset.v, uid: t.dataset.uid || undefined }); return;
     case 'lrnsheet': openLearn(null); return;
     case 'lrnhome': if (t.dataset.in) { openLearn(null); return; } S.lrn.page = null; S.lrn.quick = false; render(); window.scrollTo(0, 0); return;
     case 'lrn': { const i = +t.dataset.i; if (t.dataset.in || S.view === 'game') { if (S.view === 'game' && t.closest('.coach')) seeTip(S.tipNow); openLearn(i); if (S.view === 'game') renderGame(); return; }
@@ -3029,14 +3160,15 @@ document.addEventListener('click', async e => {
     case 'sndtest': { if (!audio()) { toast('Sound is off or the volume is at 0'); return; } if (t.dataset.k === 'alert') chime('turn'); else sfxBurn(); return; }
     case 'tipreset': S.tipSeen = []; store.set('tipseen', []); toast(S.coach ? 'Tips will show again as things come up' : 'Tips will show again once you turn on Tips while I play'); return;
     case 'score': S.score = ['rift', 'simple', 'lane'].includes(t.dataset.v) ? t.dataset.v : 'rift'; store.set('score', S.score); if (S.G && S.view === 'game') render(); refreshSettings(); return;
+    case 'terrain': S.terrain = t.dataset.v === '1'; store.set('terrain', S.terrain); if (S.G && S.view === 'game') renderGame(); refreshSettings(); return;
     case 'm3d': S.m3d = t.dataset.v === '1'; store.set('m3d', S.m3d); if (S.G && S.view === 'game') m3dSync(); refreshSettings(); return;
     case 'revpos': S.revpos = t.dataset.v === 'side' ? 'side' : 'middle'; store.set('revpos', S.revpos); document.querySelectorAll('.playrev').forEach(x => x.remove()); refreshSettings(); return;
     case 'logtog': { S.logOpen = !S.logOpen; store.set('logopen', S.logOpen); document.querySelectorAll('.side-log').forEach(x => { x.innerHTML = sideHtml(); }); if (S.sheet && S.sheetKind === 'log') openLog(); logBottom(); return; }
     case 'setreset': {
       if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
-      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: 650 });
+      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: 650 });
       S.art = S.artPref && S.artOk;
-      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', 650]].forEach(([k, v]) => store.set(k, v));
+      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', 650]].forEach(([k, v]) => store.set(k, v));
       setVolumes(); render(); refreshSettings(); toast('Settings restored'); return;
     }
     case 'logsheet': openLog(t.dataset.v === 'log'); return;

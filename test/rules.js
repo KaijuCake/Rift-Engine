@@ -656,4 +656,48 @@ function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.ac
   check(byName('Isolate').fx.play.some(o => o.cond === 'enemyAloneFrom') && !byName('Isolate').fx.manual.length && byName('Isolate').fx.play[0].t.where === 'bf', 'Isolate: recall from a battlefield, then draw if an enemy is left alone there');
 }
 
+/* battlefields that act by themselves, or can be used by tapping them */
+{
+  const passAll = G => { for (let k = 0; k < 12 && (G.prio || G.sd) && !G.pend; k++) RB.act(G, G.prio ? G.prio.pi : G.sd.focus, { t: 'pass' }); };
+  // Sunken Temple: conquer with a Mighty unit, pay {1} to draw 1
+  let G = setup(); G.bfs[0].c = byName('Sunken Temple').i; runes(G, 0, Array(4).fill('Fury'));
+  const big = give(G, 0, 'Clockwork Keeper', 'base'); big.tmp = 5; const h0 = G.P[0].hand.length;
+  RB.act(G, 0, { t: 'move', uids: [big.uid], dest: 0 }); passAll(G);
+  check(G.bfs[0].ctrl === 0 && G.pend && G.pend.what === 'mayPay', 'Sunken Temple: conquering with a Mighty unit offers to pay {1} to draw 1');
+  if (G.pend) RB.act(G, 0, { t: 'answer', choice: 0 });
+  check(G.P[0].hand.length === h0 + 1, 'Sunken Temple: paying draws 1');
+  G = setup(); G.bfs[0].c = byName('Sunken Temple').i; runes(G, 0, Array(4).fill('Fury'));
+  const small = give(G, 0, 'Clockwork Keeper', 'base');
+  RB.act(G, 0, { t: 'move', uids: [small.uid], dest: 0 }); passAll(G);
+  check(G.bfs[0].ctrl === 0 && !G.pend, 'Sunken Temple: no offer without a Mighty unit');
+  // statics: Trifarian War Camp +1 here, Rockfall Path blocks plays, Vilemaw's Lair blocks moving to base
+  G = setup(); G.bfs[0].c = byName('Trifarian War Camp').i; const tw = give(G, 0, 'Clockwork Keeper', 'base'); const tm = RB.might(G, tw); tw.zone = 'bf'; tw.bf = 0;
+  check(RB.might(G, tw) === tm + 1, 'Trifarian War Camp: units here have +1 might');
+  G = setup(); G.bfs[0].c = byName('Rockfall Path').i; G.bfs[0].ctrl = 0; runes(G, 0, Array(8).fill('Fury'));
+  const rp = give(G, 0, 'Playful Phantom'); check(!opts(G, 0, rp).some(x => String(x.dest) === '0'), "Rockfall Path: units can't be played here");
+  G = setup(); G.bfs[0].c = byName("Vilemaw's Lair").i; const vl = give(G, 0, 'Clockwork Keeper', 'base'); vl.zone = 'bf'; vl.bf = 0;
+  check(!RB.moveOptions(G, 0, vl.uid).includes('base'), "Vilemaw's Lair: units can't move from here to base");
+  // Black Market: anyone may pay {A}{A} to draw 1, once per turn
+  G = setup(); G.bfs[0].c = byName('Black Market').i; runes(G, 0, Array(6).fill('Fury'));
+  const bo = RB.bfAbilOptions(G, 0); const hb = G.P[0].hand.length;
+  check(bo.length === 1 && bo[0].bf === 0, 'Black Market can be used by tapping it, even uncontrolled');
+  RB.act(G, 0, { t: 'bfAbility', bf: 0 }); settleChain(G);
+  check(G.P[0].hand.length === hb + 1 && !RB.bfAbilOptions(G, 0).length, 'Black Market draws 1, then not again this turn');
+  // Gardens of Becoming: exhaust a unit of yours there to gain 1 XP
+  G = setup(); G.bfs[0].c = byName('Gardens of Becoming').i; const gd = give(G, 0, 'Clockwork Keeper', 'base'); gd.zone = 'bf'; gd.bf = 0; const xp0 = G.P[0].xp;
+  const go = RB.bfAbilOptions(G, 0).find(x => x.uid === gd.uid);
+  if (go) RB.act(G, 0, { t: 'bfAbility', bf: 0, uid: gd.uid });
+  check(go && gd.exh && G.P[0].xp === xp0 + 1, 'Gardens of Becoming: exhausting a unit there gains 1 XP');
+  // Fortified Position: the defender gives a unit there [Shield 2]
+  G = setup(); G.bfs[0].c = byName('Fortified Position').i; G.bfs[0].ctrl = 1;
+  const fd = give(G, 1, 'Clockwork Keeper', 'base'); fd.zone = 'bf'; fd.bf = 0; const fa = give(G, 0, 'Clockwork Keeper', 'base');
+  RB.act(G, 0, { t: 'move', uids: [fa.uid], dest: 0 });
+  for (let k = 0; k < 3 && G.pend && G.pend.kind === 'target'; k++) RB.act(G, G.pend.pi, { t: 'answer', uids: [fd.uid] });
+  check(RB.kwOf(G, fd, 'shield') === 2, 'Fortified Position: the defender gives a unit [Shield 2]');
+  // The Grand Plaza: hold with 7+ units wins; Aspirant's Climb raises the target by 1 (checked in a full game start)
+  check(byName('The Grand Plaza').fx.bfHold[0].op === 'win' && !byName('The Grand Plaza').fx.manual.length, 'The Grand Plaza wins at 7+ units on hold');
+  const left = RB.cards().filter(c => c.type === 'B' && c.fx.manual.length).length;
+  check(left <= 23, 'battlefields left by hand: ' + left + ' of 76');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }
