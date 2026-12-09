@@ -10,7 +10,7 @@ const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading
   mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
-  preview: null, previewName: '', importText: '', tempDeck: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
+  preview: null, previewName: '', importText: '', tempDeck: null, deckTab: store.get('decktab', 'build'), bd: null, gl: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
 /* an Equipment's might bonus right now: its printed bonus, plus Brutalizer's +2 on the turn it was attached */
 const eqBon = g => (g.eqB || 0) + (card(g.c).name === 'Brutalizer' && S.G && g.attTn === S.G.tn ? 2 : 0);
 const sgn = n => (n >= 0 ? '+' : '') + n;
@@ -323,11 +323,14 @@ function previewHtml(d) {
       <button class="btn sm" data-act="pv-share" ${S.commState === 'off' || S.commState === 'setup' ? 'disabled' : ''}>Share to community</button>
       <button class="btn sm" data-act="pv-code">Copy deck code</button>
       <button class="btn sm" data-act="pv-text">Copy list</button>
+      <button class="btn sm" data-act="pv-edit">Edit in builder</button>
     </div></div>`;
 }
 function viewDecks() {
+  const tab = S.deckTab || 'build';
   return `<div class="wrap">
-  <div class="grid2">
+  <div class="dtabs" role="tablist"><button class="dtab${tab === 'build' ? ' on' : ''}" role="tab" aria-selected="${tab === 'build'}" data-act="deck-tab" data-v="build">Build a deck</button><button class="dtab${tab === 'import' ? ' on' : ''}" role="tab" aria-selected="${tab === 'import'}" data-act="deck-tab" data-v="import">Import or starter</button></div>
+  ${tab === 'build' ? viewBuilder() : `<div class="grid2">
     <div><h2 class="cn" style="font-size:32px">Import a deck</h2>
       <p class="muted" style="margin:6px 0 10px">Paste a deck code (the Piltover Archive format most deck sites use) or a list like <code>3 Void Seeker</code>, with optional <code>Legend:</code>, <code>Champion:</code>, <code>Battlefields:</code> and <code>Runes:</code> headers. On Rift Atlas or another deck site, use its copy-code or export button, then paste here.</p>
       <input type="text" id="dname" placeholder="Deck name (optional)" value="${esc(S.previewName)}">
@@ -340,12 +343,230 @@ function viewDecks() {
       <select id="slegend">${legends().map(L => `<option value="${L.i}">${esc(L.name)} · ${L.dom.join('/')}</option>`).join('')}</select>
       <div class="row" style="margin-top:8px"><button class="btn" data-act="starter">Build starter</button></div>
     </div>
-  </div>
+  </div>`}
   <div id="pv">${previewHtml(S.preview)}</div>
   <div class="sect-h"><h2 class="cn">My decks</h2><span class="muted" style="font-size:14px">${S.db && S.uid ? 'Synced to your account' : 'Saved in this browser'}</span></div>
   <div class="list">${S.mine.length ? S.mine.map(r => deckRow(r, 'mine')).join('') : '<div class="empty">No saved decks yet. Import one above or save a community deck.</div>'}</div>
   </div>`;
 }
+/* ------------------------------------------------------------ deck builder: a card glossary to drag cards from
+   Every card in the game, with filters, on the left; the deck being built on the right. Drag a card (or tap its +) to add
+   the number of copies picked under "Copies per drag"; the card goes where its type belongs (legend, champion, main
+   deck, battlefields, runes). Drag a card out of the deck, or tap its −, to take copies back out. Works with a mouse,
+   and on touch screens by pressing and holding a card for a moment before dragging it. */
+const GL_TYPES = [['all', 'All types'], ['legend', 'Legends'], ['champion', 'Champions'], ['unit', 'Units'], ['spell', 'Spells'], ['gear', 'Gear'], ['equip', 'Equipment'], ['signature', 'Signature'], ['bf', 'Battlefields'], ['rune', 'Runes']];
+const GL_PAGE = 96;
+function bdBlank() { return { name: '', legend: -1, champ: -1, main: [], runes: [], bfs: [], side: [] }; }
+function bdLoad() {
+  const r = store.get('bdraft', null); if (!r) return bdBlank();
+  const ok = i => Number.isInteger(i) && i >= 0 && !!card(i);
+  return { name: String(r.name || '').slice(0, 60), legend: ok(r.legend) ? r.legend : -1, champ: ok(r.champ) ? r.champ : -1, main: (r.main || []).filter(ok), runes: (r.runes || []).filter(ok), bfs: (r.bfs || []).filter(ok), side: [] };
+}
+function bdSave() { store.set('bdraft', S.bd); }
+function glState() { if (!S.gl) S.gl = { q: '', type: 'all', dom: [], might: '', cost: '', fit: false, n: 1, lim: GL_PAGE }; return S.gl; }
+function glKind(c) {
+  if (c.type === 'L') return 'legend'; if (c.type === 'B') return 'bf'; if (c.type === 'R') return 'rune';
+  if (c.type === 'U') return c.sup === 'Champion' ? 'champion' : 'unit';
+  if (c.type === 'S') return 'spell'; return /\[Equip\]/i.test(c.text) ? 'equip' : 'gear';
+}
+function glMatch(c, f, L) {
+  if (c.sup === 'Token') return false;
+  const k = glKind(c);
+  if (f.type === 'signature') { if (c.sup !== 'Signature') return false; }
+  else if (f.type === 'gear') { if (c.type !== 'G') return false; }
+  else if (f.type !== 'all' && f.type !== k) return false;
+  if (f.dom.length && !c.dom.some(d => f.dom.includes(d))) return false;
+  if (f.might !== '') { if (c.type !== 'U') return false; if (f.might === '8+' ? c.m < 8 : c.m !== +f.might) return false; }
+  if (f.cost !== '') { if (!['U', 'S', 'G'].includes(c.type)) return false; if (f.cost === '7+' ? c.e < 7 : c.e !== +f.cost) return false; }
+  if (f.fit && L && ['U', 'S', 'G', 'R'].includes(c.type)) {
+    if (!c.dom.length || c.dom.some(d => !L.dom.includes(d))) return false;
+    if (c.sup === 'Signature' && !c.tags.includes(L.tags[0])) return false;
+  }
+  if (f.q) { const q = f.q.toLowerCase(); if (!c.name.toLowerCase().includes(q) && !String(c.text || '').toLowerCase().includes(q) && !c.tags.some(t => t.toLowerCase().includes(q))) return false; }
+  return true;
+}
+const GL_ORDER = { legend: 0, champion: 1, unit: 1, spell: 1, gear: 1, equip: 1, bf: 2, rune: 3 };
+function glCards() {
+  const f = glState(), L = S.bd.legend >= 0 ? card(S.bd.legend) : null;
+  return RB.cards().filter(c => glMatch(c, f, L)).sort((a, b) => (GL_ORDER[glKind(a)] - GL_ORDER[glKind(b)]) || (a.e - b.e) || a.name.localeCompare(b.name));
+}
+// how many copies of this card (by name, so alternate arts count together) the deck holds
+function bdCount(ci) {
+  const d = S.bd, nm = card(ci).name, same = i => card(i).name === nm;
+  return d.main.filter(same).length + (d.champ >= 0 && same(d.champ) ? 1 : 0) + d.runes.filter(same).length + d.bfs.filter(same).length + (d.legend >= 0 && same(d.legend) ? 1 : 0);
+}
+const anyNumber = c => /any number/i.test(c.text || '');
+function bdAdd(ci, n, zone) {
+  const c = card(ci), d = S.bd; n = Math.max(1, Math.min(12, n | 0 || 1));
+  if (!c) return;
+  if (c.sup === 'Token') { toast('Tokens can’t go in a deck.'); return; }
+  if (c.type === 'L') { d.legend = ci; if (!d.name) d.name = c.name.split(',')[0] + ' deck'; toast('Legend: ' + c.name); if (glState().fit) setTimeout(glRefresh, 0); }
+  else if (c.type === 'B') {
+    if (d.bfs.some(i => card(i).name === c.name)) { toast(c.name + ' is already in the deck.'); return; }
+    if (d.bfs.length >= 3) { toast('A deck takes 3 battlefields. Take one out first.'); return; }
+    d.bfs.push(ci);
+  } else if (c.type === 'R') {
+    const room = 12 - d.runes.length; if (room <= 0) { toast('The rune deck is full at 12.'); return; }
+    const k = Math.min(n, room); for (let j = 0; j < k; j++) d.runes.push(ci);
+    if (k < n) toast(`Added ${k}: the rune deck holds 12.`);
+  } else {
+    const L = d.legend >= 0 ? card(d.legend) : null;
+    const champOk = c.type === 'U' && c.sup === 'Champion';
+    let k = n, cap = anyNumber(c) ? 99 : 3, room = cap - bdCount(ci);
+    if (room <= 0) { toast(`${c.name} is at ${cap} copies, the most a deck can have.`); return; }
+    if (zone === 'champ') {
+      if (!champOk) { toast('Only a champion unit can be the chosen champion.'); return; }
+      if (d.champ >= 0 && card(d.champ).name !== c.name) d.main.push(d.champ);
+      if (d.champ < 0 || card(d.champ).name !== c.name) { d.champ = ci; k--; room--; }
+    } else if (d.champ < 0 && champOk && L && c.tags.includes(L.tags[0])) { d.champ = ci; k--; room--; }
+    const m = Math.max(0, Math.min(k, room)); for (let j = 0; j < m; j++) d.main.push(ci);
+    if (m < k) toast(`Added ${n - (k - m)}: a deck can have ${cap} copies of ${c.name}.`);
+  }
+  bdSave(); bdRefresh();
+}
+function bdRemove(ci, zone, n) {
+  const d = S.bd; n = Math.max(1, n | 0 || 1);
+  const take = arr => { for (let j = 0; j < n; j++) { const at = arr.lastIndexOf(ci); if (at < 0) break; arr.splice(at, 1); } };
+  if (zone === 'legend') d.legend = -1;
+  else if (zone === 'champ') { d.champ = -1; }
+  else if (zone === 'bfs') take(d.bfs);
+  else if (zone === 'runes') take(d.runes);
+  else take(d.main);
+  bdSave(); bdRefresh();
+}
+function glTile(c) {
+  const have = bdCount(c.i), art = S.art && c.img;
+  const kindLbl = { legend: 'Legend', champion: 'Champion', unit: 'Unit', spell: 'Spell', gear: 'Gear', equip: 'Equipment', bf: 'Battlefield', rune: 'Rune' }[glKind(c)];
+  const stats = ['U', 'S', 'G'].includes(c.type) ? `<span class="gcst">Cost <b>${c.e}</b>${c.type === 'U' ? ` · <b>${c.m}</b> might` : ''}</span>` : '';
+  return `<div class="gc${art ? ' art' : ''}${c.type === 'B' ? ' land' : ''}" data-ci="${c.i}" style="${domStyle(c)}" role="listitem" aria-label="${esc(c.name)}">
+    ${art ? img(c, 260) : `<div class="gct"><b class="cn">${esc(c.name)}</b><small>${esc(kindLbl)}${c.dom.length ? ' · ' + esc(c.dom.join('/')) : ''}</small>${stats}<div class="rt">${rt(c.text) || ''}</div></div>`}
+    ${have ? `<span class="gchave">${have}×</span>` : ''}<button class="gcadd" data-act="gl-add" data-ci="${c.i}" aria-label="Add ${esc(c.name)}">+</button></div>`;
+}
+function glGridHtml() {
+  const f = glState(), all = glCards(), list = all.slice(0, f.lim);
+  return `<div class="glcount muted">${all.length} card${all.length === 1 ? '' : 's'}</div>
+    <div class="glgrid" role="list">${list.map(glTile).join('') || '<div class="empty">No cards match these filters.</div>'}</div>
+    ${all.length > list.length ? `<div class="row" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="gl-more">Show more (${all.length - list.length} left)</button></div>` : ''}`;
+}
+function glFiltersHtml() {
+  const f = glState(), opt = (v, t, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${t}</option>`;
+  const mights = ['', '0', '1', '2', '3', '4', '5', '6', '7', '8+'], costs = ['', '0', '1', '2', '3', '4', '5', '6', '7+'];
+  return `<div class="glf">
+    <input type="search" id="glq" placeholder="Search names, text or tags" value="${esc(f.q)}" aria-label="Search cards">
+    <div class="glsel">
+      <label>Card type<select id="gltype">${GL_TYPES.map(([v, t]) => opt(v, t, f.type)).join('')}</select></label>
+      <label>Might<select id="glmight">${mights.map(v => opt(v, v === '' ? 'Any' : v, f.might)).join('')}</select></label>
+      <label>Cost<select id="glcost">${costs.map(v => opt(v, v === '' ? 'Any' : v, f.cost)).join('')}</select></label>
+    </div>
+    <div class="gldoms" role="group" aria-label="Rune type">${DOMS.map(d => `<button class="glchip${f.dom.includes(d) ? ' on' : ''}" data-act="gl-dom" data-v="${d}" aria-pressed="${f.dom.includes(d)}" style="--d:var(--${d})"><i class="dot" style="--d:var(--${d})"></i>${d}</button>`).join('')}</div>
+    <div class="glrow2">
+      <label class="glfit"><input type="checkbox" id="glfit"${f.fit ? ' checked' : ''}> Only cards my legend can use</label>
+      <div class="glcopies" role="group" aria-label="Copies per drag"><span>Copies per drag</span>${[1, 2, 3].map(v => `<button class="glchip${f.n === v ? ' on' : ''}" data-act="gl-n" data-v="${v}" aria-pressed="${f.n === v}">${v}</button>`).join('')}<input type="number" id="gln" min="1" max="12" value="${f.n}" aria-label="Copies per drag, any number"></div>
+    </div>
+    ${f.q || f.type !== 'all' || f.dom.length || f.might !== '' || f.cost !== '' || f.fit ? '<button class="btn sm" data-act="gl-clear">Clear filters</button>' : ''}
+  </div>`;
+}
+function bdRow(i, n, zone) {
+  const c = card(i);
+  return `<li class="bdr" data-dci="${i}" data-dz="${zone}" style="${domStyle(c)}"><span class="bdn">${n}×</span><span class="bdnm" data-ci="${i}">${esc(c.name)}</span>${['U', 'S', 'G'].includes(c.type) ? `<span class="bde">${c.e}</span>` : ''}
+    ${zone === 'main' || zone === 'runes' ? `<button class="bdb" data-act="bd-plus" data-ci="${i}" data-z="${zone}" aria-label="One more ${esc(c.name)}">+</button>` : ''}<button class="bdb" data-act="bd-minus" data-ci="${i}" data-z="${zone}" aria-label="One less ${esc(c.name)}">−</button></li>`;
+}
+function bdDeckHtml() {
+  const d = S.bd, E = RB.deckEntries(d), v = RB.validateDeck(d);
+  const L = d.legend >= 0 ? card(d.legend) : null, ch = d.champ >= 0 ? card(d.champ) : null;
+  const total = d.main.length + (ch ? 1 : 0);
+  const mainSorted = E.main.slice().sort((a, b) => (card(a[0]).e - card(b[0]).e) || card(a[0]).name.localeCompare(card(b[0]).name));
+  const slot = (zone, c, ph) => `<div class="bdslot${c ? ' full' : ''}" data-bz="${zone}">${c ? `<ul>${bdRow(c.i, 1, zone)}</ul>` : `<span class="muted">${ph}</span>`}</div>`;
+  return `<input type="text" id="bdname" placeholder="Deck name" value="${esc(d.name)}" aria-label="Deck name">
+    <div class="bdsec"><div class="bdh">Legend ${L ? dots(L.dom) : ''}</div>${slot('legend', L, 'Drag a legend here')}</div>
+    <div class="bdsec"><div class="bdh">Chosen champion</div>${slot('champ', ch, 'Drag a champion unit here')}</div>
+    <div class="bdsec bdzone" data-bz="main"><div class="bdh">Main deck <b class="${total === 40 ? 'ok' : ''}">${total}/40</b></div><ul>${mainSorted.map(([i, n]) => bdRow(i, n, 'main')).join('') || '<li class="muted bdph">Drag units, spells and gear here</li>'}</ul></div>
+    <div class="bdsec bdzone" data-bz="bfs"><div class="bdh">Battlefields <b class="${d.bfs.length === 3 ? 'ok' : ''}">${d.bfs.length}/3</b></div><ul>${E.bfs.map(([i, n]) => bdRow(i, n, 'bfs')).join('') || '<li class="muted bdph">Drag battlefields here</li>'}</ul></div>
+    <div class="bdsec bdzone" data-bz="runes"><div class="bdh">Runes <b class="${d.runes.length === 12 ? 'ok' : ''}">${d.runes.length}/12</b></div><ul>${E.runes.map(([i, n]) => bdRow(i, n, 'runes')).join('') || '<li class="muted bdph">Drag runes here</li>'}</ul></div>
+    <div class="bdmsgs">${v.errs.map(e => `<p class="msg err">${esc(e)}</p>`).join('')}${v.warns.filter(w => !/^Not found/.test(w)).map(e => `<p class="msg">${esc(e)}</p>`).join('')}${v.ok && !v.warns.length ? '<p class="msg ok">Legal and ready.</p>' : ''}</div>
+    <div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn pri sm" data-act="bd-use"${d.legend < 0 && !d.main.length ? ' disabled' : ''}>Use this deck</button><button class="btn sm" data-act="bd-clear"${d.legend < 0 && !d.main.length && !d.runes.length && !d.bfs.length ? ' disabled' : ''}>Clear</button></div>`;
+}
+function viewBuilder() {
+  if (!S.bd) S.bd = bdLoad();
+  return `<p class="muted" style="margin:6px 0 12px">Drag cards from the glossary into your deck, or tap a card’s <b>+</b>. Pick how many copies each drag adds. On a touch screen, press and hold a card, then drag it. Drag a card out of the deck to take it back out.</p>
+  <div class="bdwrap"><div class="glpane">${glFiltersHtml()}<div id="glgrid">${glGridHtml()}</div></div>
+  <aside class="bdeck" id="bdeck" aria-label="Your deck">${bdDeckHtml()}</aside></div>`;
+}
+function glUiRefresh(keepGrid) { const f = document.querySelector('#app .glf'); if (f) f.outerHTML = glFiltersHtml(); if (!keepGrid) glRefresh(); }
+function glRefresh() { const g = $('#glgrid'); if (g) g.innerHTML = glGridHtml(); }
+function bdRefresh() {
+  const b = $('#bdeck'); if (b) { const nm = document.activeElement && document.activeElement.id === 'bdname'; b.innerHTML = bdDeckHtml(); if (nm) { const el = $('#bdname'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
+  // keep the glossary's "in deck" badges current without rebuilding the grid
+  document.querySelectorAll('#glgrid .gc[data-ci]').forEach(t => {
+    const n = bdCount(+t.dataset.ci); let bdg = t.querySelector('.gchave');
+    if (!n) { if (bdg) bdg.remove(); return; }
+    if (!bdg) { bdg = document.createElement('span'); bdg.className = 'gchave'; t.querySelector('.gcadd').before(bdg); }
+    bdg.textContent = n + '×';
+  });
+}
+function glCardSheet(ci) {
+  const c = card(ci), n = glState().n;
+  openSheet(cardInfo(c) + `<div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn" data-act="close">Close</button><button class="btn pri" data-act="gl-add" data-ci="${ci}" data-close="1">Add ${c.type === 'L' || c.type === 'B' ? '' : n + ' '}to deck</button></div>`);
+}
+
+// dragging cards between the glossary and the deck
+const BDD = { on: null };
+function bddEnd() {
+  const g = BDD.on; BDD.on = null; if (!g) return;
+  clearTimeout(g.hold); if (g.ghost) g.ghost.remove();
+  document.querySelectorAll('.bdover').forEach(x => x.classList.remove('bdover'));
+  document.body.classList.remove('bddrag'); if (g.el) g.el.classList.remove('bdlift');
+  removeEventListener('touchmove', bddBlock, { passive: false });
+}
+function bddBlock(e) { if (BDD.on && BDD.on.started) e.preventDefault(); }
+function bddStart(g) {
+  g.started = true; hideZoom(); document.body.classList.add('bddrag'); g.el.classList.add('bdlift');
+  const c = card(g.ci), n = g.from === 'gl' ? (c.type === 'L' || c.type === 'B' ? 1 : glState().n) : 1;
+  const gh = document.createElement('div'); gh.className = 'bdghost'; gh.style.cssText = domStyle(c);
+  gh.innerHTML = `${S.art && c.img ? img(c, 160) : `<b class="cn">${esc(c.name)}</b>`}<span class="bdgn">${g.from === 'gl' ? '+' + n : '−1'}</span>`;
+  document.body.appendChild(gh); g.ghost = gh; bddMove(g, g.x, g.y);
+  if (navigator.vibrate && g.touch) try { navigator.vibrate(12); } catch (e) {}
+}
+function bddTarget(x, y) {
+  const el = document.elementFromPoint(x, y); if (!el) return null;
+  return el.closest('[data-bz]') || (el.closest('#bdeck') ? $('#bdeck .bdzone[data-bz="main"]') : null);
+}
+function bddMove(g, x, y) {
+  g.x = x; g.y = y; if (!g.ghost) return;
+  g.ghost.style.transform = `translate(${x - 34}px,${y - 46}px) rotate(-4deg)`;
+  const t = bddTarget(x, y);
+  document.querySelectorAll('.bdover').forEach(z => { if (z !== t) z.classList.remove('bdover'); });
+  if (t && g.from === 'gl') t.classList.add('bdover');
+  const out = g.from === 'deck' && !(document.elementFromPoint(x, y) || document.body).closest('#bdeck');
+  g.ghost.classList.toggle('rm', out);
+}
+document.addEventListener('pointerdown', e => {
+  if (S.view !== 'decks' || e.button > 0) return;
+  const t = e.target.closest('.gc[data-ci],.bdr[data-dci]'); if (!t || e.target.closest('button,input,select')) return;
+  bddEnd();
+  const g = BDD.on = { el: t, ci: +(t.dataset.ci !== undefined ? t.dataset.ci : t.dataset.dci), from: t.dataset.ci !== undefined ? 'gl' : 'deck', zone: t.dataset.dz, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', started: false };
+  if (g.touch) { addEventListener('touchmove', bddBlock, { passive: false }); g.hold = setTimeout(() => { if (BDD.on === g) bddStart(g); }, 260); }
+  else e.preventDefault(); // keep the browser from starting its own image drag or text selection
+});
+document.addEventListener('pointermove', e => {
+  const g = BDD.on; if (!g) return;
+  if (!g.started) {
+    const dist = Math.hypot(e.clientX - g.x0, e.clientY - g.y0);
+    if (g.touch) { if (dist > 10) bddEnd(); return; } // moved before the hold finished: the person is scrolling
+    if (dist > 6) { g.x = e.clientX; g.y = e.clientY; bddStart(g); }
+    return;
+  }
+  bddMove(g, e.clientX, e.clientY);
+});
+document.addEventListener('pointerup', e => {
+  const g = BDD.on; if (!g) return;
+  if (!g.started) { bddEnd(); return; }
+  const t = bddTarget(e.clientX, e.clientY), inDeck = !!(document.elementFromPoint(e.clientX, e.clientY) || document.body).closest('#bdeck');
+  S.dragEnd = Date.now(); bddEnd();
+  if (g.from === 'gl' && t) bdAdd(g.ci, glState().n, t.dataset.bz);
+  else if (g.from === 'deck' && !inDeck) bdRemove(g.ci, g.zone, 1);
+});
+document.addEventListener('pointercancel', () => bddEnd());
 function legendThumb(r) {
   const i = RB.findCard(String(r.legend)); const c = i >= 0 ? card(i) : null;
   return `<span class="lg" style="${c ? domStyle(c) : '--c1:var(--Colorless);--c2:var(--Colorless)'}">${c ? img(c, 120) : ''}</span>`;
@@ -3801,7 +4022,7 @@ function showZoom(el) {
 function hideZoom() { clearTimeout(zoomTimer); zoomFor = null; zoomEl.classList.remove('on'); }
 document.addEventListener('pointerover', e => {
   if (!canHover.matches || e.pointerType === 'touch') return;
-  const el = e.target.closest('.cd[data-u],.cd[data-pu],.cd[data-ci],.bf .band button[data-bf]');
+  const el = e.target.closest('.cd[data-u],.cd[data-pu],.cd[data-ci],.gc[data-ci],.bf .band button[data-bf]');
   if (!el) { if (zoomFor) hideZoom(); return; }
   if (el === zoomFor) return;
   zoomFor = el; clearTimeout(zoomTimer);
@@ -3865,6 +4086,7 @@ document.addEventListener('dragstart', e => { if (e.target.closest && e.target.c
 
 /* ------------------------------------------------------------ events */
 document.addEventListener('click', async e => {
+  if (S.view === 'decks' && !(S.dragEnd && Date.now() - S.dragEnd < 350) && !e.target.closest('button,input,select')) { const gc = e.target.closest('#app .gc[data-ci],#app .bdnm[data-ci]'); if (gc) { glCardSheet(+gc.dataset.ci); return; } }
   const t = e.target.closest('[data-nav],[data-act],[data-u],[data-mu],[data-mode],[data-bf],[data-dom],[data-fmt],[data-ri]');
   if (!t && S.view === 'game' && S.G && !S.selMode && !(S.eqm && (S.eqm.hand || S.eqm.gear)) && !(S.G.pend && S.G.pend.pi === humanSeat()) && e.target.closest('.bf[data-bfi]') && !e.target.closest('button,.cd')) { openBf(+e.target.closest('.bf[data-bfi]').dataset.bfi); return; }
   if (!t) { if (S.view === 'game' && S.G && e.target.closest('.table') && !e.target.closest('.bar,.turnbar,button')) { if ((S.eqm && S.eqm.hand) || S.selMode || (S.eqm && S.eqm.gear)) cancelLocal(); } return; }
@@ -4041,6 +4263,17 @@ document.addEventListener('click', async e => {
     case 'pv-share': { if (!S.preview) return; const v = RB.validateDeck(S.preview); if (!v.ok) { toast('Fix the deck first: ' + v.errs[0]); return; } await publish(deckRecord(S.preview, S.previewName || S.preview.name)); return; }
     case 'pv-code': { if (!S.preview) return; const c = RB.exportDeckCode(S.preview); c ? copy(c) : toast('This deck has cards without codes; copy the list instead.'); return; }
     case 'pv-text': if (S.preview) copy(RB.exportDeckText(S.preview)); return;
+    case 'pv-edit': { if (!S.preview) return; const d = S.preview; S.bd = { name: d.name || S.previewName || '', legend: d.legend, champ: d.champ, main: d.main.slice(), runes: d.runes.slice(), bfs: d.bfs.slice(), side: [] }; bdSave(); S.deckTab = 'build'; store.set('decktab', 'build'); render(); scrollTo(0, 0); return; }
+    case 'deck-tab': { S.deckTab = t.dataset.v === 'import' ? 'import' : 'build'; store.set('decktab', S.deckTab); render(); return; }
+    case 'gl-add': { const ci = +t.dataset.ci; if (t.dataset.close) closeSheet(); bdAdd(ci, glState().n); return; }
+    case 'gl-more': { glState().lim += GL_PAGE; glRefresh(); return; }
+    case 'gl-dom': { const f = glState(), v = t.dataset.v; f.dom = f.dom.includes(v) ? f.dom.filter(x => x !== v) : f.dom.concat(v); f.lim = GL_PAGE; glUiRefresh(); return; }
+    case 'gl-n': { glState().n = +t.dataset.v || 1; glUiRefresh(true); return; }
+    case 'gl-clear': { const n = glState().n; S.gl = null; glState().n = n; glUiRefresh(); return; }
+    case 'bd-plus': bdAdd(+t.dataset.ci, 1, t.dataset.z); return;
+    case 'bd-minus': bdRemove(+t.dataset.ci, t.dataset.z, 1); return;
+    case 'bd-clear': { S.bd = bdBlank(); bdSave(); bdRefresh(); if (glState().fit) glRefresh(); return; }
+    case 'bd-use': { const d = S.bd; S.preview = { name: d.name || '', legend: d.legend, champ: d.champ, main: d.main.slice(), runes: d.runes.slice(), bfs: d.bfs.slice(), side: [] }; S.previewName = d.name || ''; const pv = $('#pv'); if (pv) { pv.innerHTML = previewHtml(S.preview); pv.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth', block: 'start' }); } return; }
     case 'mine-play': case 'comm-play': case 'starter-play': { const src = act.split('-')[0]; S.seat[0] = { src, id: src === 'starter' ? +t.dataset.id : t.dataset.id }; closeSheet(); nav('play'); toast('Deck selected — pick a mode and start'); return; }
     case 'mine-copy': case 'comm-copy': case 'starter-copy': { const r = commRec(act.split('-')[0], t.dataset.id); if (r) copy(r.code || r.text); return; }
     case 'comm-view': case 'starter-view': deckSheet(act.split('-')[0], t.dataset.id); return;
@@ -4073,6 +4306,8 @@ document.addEventListener('change', e => {
   if (t.id === 'coachpref') { S.coach = t.checked; store.set('coach', S.coach); if (S.coach) { S.tipSeen = []; store.set('tipseen', []); } if (S.G && S.view === 'game') renderGame(); return; }
   if (t.id === 'animpref') { S.anim = t.checked; store.set('anim', S.anim); document.documentElement.classList.toggle('noanim', S.anim === false); document.querySelectorAll('.ghost,.burst,.ring,.turnban,.reveal').forEach(x => x.remove()); syncMotionPreference(); return; }
   if (t.id === 'soundpref') { S.sound = t.checked; store.set('sound', S.sound); if (S.sound) audio(); refreshSettings(); return; }
+  if (t.id === 'gltype' || t.id === 'glmight' || t.id === 'glcost') { const f = glState(); f[{ gltype: 'type', glmight: 'might', glcost: 'cost' }[t.id]] = t.value; f.lim = GL_PAGE; glUiRefresh(); return; }
+  if (t.id === 'glfit') { const f = glState(); f.fit = t.checked; f.lim = GL_PAGE; glUiRefresh(); return; }
   if (t.id === 'artpref') { S.artPref = t.checked; store.set('art', S.artPref); S.art = S.artPref && S.artOk; render(); }
 });
 document.addEventListener('input', e => {
@@ -4081,6 +4316,9 @@ document.addEventListener('input', e => {
   if (t.id === 'vmaster' || t.id === 'vfx' || t.id === 'valert') { const k = { vmaster: 'master', vfx: 'fx', valert: 'alert' }[t.id]; S.vol[k] = (+t.value || 0) / 100; store.set('vol', S.vol); if (k === 'master' && S.vol.master > 0) audio(); setVolumes(); const o = document.querySelector(`[data-out="${t.id}"]`); if (o) o.textContent = t.value + '%'; }
   if (t.id === 'pname') { S.name = t.value.trim().slice(0, 24); store.set('name', S.name); }
   if (t.id === 'jcode') S.joinCode = t.value;
+  if (t.id === 'glq') { const f = glState(); f.q = t.value.trim(); f.lim = GL_PAGE; glRefresh(); return; }
+  if (t.id === 'gln') { const v = Math.max(1, Math.min(12, +t.value | 0)); if (+t.value) { glState().n = v; document.querySelectorAll('.glcopies .glchip').forEach(b => { const on = +b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); } return; }
+  if (t.id === 'bdname') { S.bd.name = t.value.slice(0, 60); bdSave(); return; }
   if (t.id === 'csort') { S.commFilter.sort = t.value; render(); return; }
   if (t.id === 'cq') { S.commFilter.q = t.value; const pos = t.selectionStart; render(); const el = $('#cq'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }
 });

@@ -879,6 +879,51 @@ button.pool .pe{font-weight:800;color:var(--acc)}
   :root[data-theme=light] .game,.game.lt{background:linear-gradient(#ffffff40,#ffffff40) fixed,url(img/rift.svg) center/cover fixed,var(--felt)}
   .table{border-radius:24px;background:radial-gradient(ellipse 70% 45% at 50% 47%,color-mix(in srgb,var(--acc) 14%,transparent),transparent 70%),radial-gradient(ellipse 120% 80% at 50% 50%,transparent 55%,rgba(0,0,0,.45)),var(--hex),var(--felt);box-shadow:0 0 0 1px #0006,0 18px 60px #000a}
 }
+
+/* deck builder: card glossary + deck */
+.dtabs{display:flex;gap:6px;margin:4px 0 6px;border-bottom:1px solid var(--line)}
+.dtab{min-height:44px;padding:0 16px;border:0;background:none;font-weight:700;color:var(--mute);border-bottom:3px solid transparent;margin-bottom:-1px;cursor:pointer}
+.dtab.on{color:var(--ink);border-bottom-color:var(--acc)}
+.bdwrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.glf{display:grid;gap:8px;margin-bottom:10px}
+.glf input[type=search],.glf input[type=number]{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 10px;font-size:16px;width:100%}
+.glsel{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px}.glsel label{display:grid;gap:2px;font-size:13px;color:var(--mute);font-weight:600}
+.gldoms,.glcopies{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.glchip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font-weight:600;display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.glchip.on{background:var(--acc);color:var(--accInk);border-color:transparent}
+.gldoms .glchip.on{background:color-mix(in srgb,var(--d) 30%,var(--panel));color:var(--ink);border-color:var(--d)}
+.glrow2{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between}
+.glfit{display:flex;gap:8px;align-items:center;font-size:14px}.glfit input{width:20px;height:20px}
+.glcopies span{font-size:13px;color:var(--mute);font-weight:600;margin-right:2px}.glcopies input[type=number]{width:70px;min-height:36px;padding:4px 8px}
+.glcount{font-size:13px;margin:2px 0 6px}
+.glgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
+.gc{position:relative;border-radius:10px;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-y;transition:transform .12s ease,box-shadow .12s ease}
+.gc:hover{transform:translateY(-2px)}
+.gc.art img{display:block;width:100%;aspect-ratio:744/1039;object-fit:cover;border-radius:10px;box-shadow:0 4px 12px rgba(0,0,0,.3);pointer-events:none}
+.gc.art.land img{aspect-ratio:744/1039;object-fit:contain;background:#0b1013}
+.gct{aspect-ratio:744/1039;border-radius:10px;padding:10px;background:linear-gradient(160deg,var(--c1) 0 12%,var(--panel) 12%);border:2px solid color-mix(in srgb,var(--c1) 60%,var(--line));display:flex;flex-direction:column;gap:3px;overflow:hidden}
+.gct b{font-size:15px;line-height:1.15;margin-top:12px}.gct small{color:var(--mute);font-size:11px}.gcst{font-size:12px}.gct .rt{font-size:11px;line-height:1.3;color:var(--mute);overflow:hidden}
+.gchave{position:absolute;left:6px;top:6px;background:var(--acc);color:var(--accInk);font-weight:800;font-size:13px;border-radius:999px;padding:1px 8px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.gcadd{position:absolute;right:6px;bottom:6px;width:36px;height:36px;border-radius:50%;border:0;background:var(--acc);color:var(--accInk);font-size:22px;font-weight:800;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.4);cursor:pointer}
+.gc.bdlift{opacity:.4}
+.bdeck{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:8px}
+.bdsec{border:1px dashed transparent;border-radius:10px;padding:4px 6px;transition:background .12s,border-color .12s}
+.bdh{font-size:13px;font-weight:700;color:var(--mute);display:flex;gap:8px;align-items:center;justify-content:space-between;text-transform:uppercase;letter-spacing:.04em}.bdh b{color:var(--ink)}.bdh b.ok{color:var(--acc)}
+.bdslot{min-height:44px;border:1px dashed var(--line);border-radius:10px;display:flex;align-items:center;padding:0 8px;font-size:14px}.bdslot.full{border-style:solid}.bdslot ul{width:100%}
+.bdeck ul{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:3px}
+.bdr{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 4px 0 8px;border-radius:8px;background:var(--panel2);border-left:4px solid var(--c1);cursor:grab;user-select:none;-webkit-user-select:none;touch-action:pan-y;font-size:14px}
+.bdn{font-weight:800;min-width:24px}.bdnm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}.bde{font-size:12px;color:var(--mute);min-width:14px;text-align:right}
+.bdb{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-weight:800;font-size:17px;line-height:1;cursor:pointer}
+.bdph{padding:6px 8px;font-size:13px}
+.bdover,.bdslot.bdover{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:var(--acc)!important}
+.bddrag .bdsec.bdzone,.bddrag .bdslot{border-color:var(--line)}
+.bddrag,.bddrag *{cursor:grabbing!important}
+.bdghost{position:fixed;left:0;top:0;z-index:300;width:68px;pointer-events:none;border-radius:8px;background:linear-gradient(160deg,var(--c1),var(--c2));box-shadow:0 12px 28px rgba(0,0,0,.5);transition:opacity .1s}
+.bdghost img{display:block;width:100%;border-radius:8px}.bdghost b{display:block;padding:8px 6px;font-size:12px;color:#fff;text-shadow:0 1px 2px #000;min-height:80px}
+.bdgn{position:absolute;right:-10px;top:-10px;background:var(--acc);color:var(--accInk);font-weight:800;border-radius:999px;padding:2px 9px;font-size:14px;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.bdghost.rm .bdgn{background:var(--warn);color:#fff}.bdghost.rm{opacity:.75}
+.bdmsgs .msg{font-size:13px}
+@media(max-width:860px){.bdwrap{grid-template-columns:minmax(0,1fr)}.bdeck{order:-1;top:64px;z-index:5;max-height:34vh;box-shadow:0 8px 20px rgba(0,0,0,.25)}.glsel{grid-template-columns:1fr 1fr}.glsel label:first-child{grid-column:1/-1}.glgrid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}}
 </style>
 <script src="engine.js"></script>
 <script src="net.js"></script>
