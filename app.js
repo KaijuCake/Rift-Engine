@@ -1083,7 +1083,9 @@ function renderGame() {
   fixBfArt();
   const sl = document.querySelector('.side-log'); if (sl) sl.scrollTop = sl.scrollHeight;
   const fresh = freshVfx(G), burned = new Set(fresh.filter(e => e.k === 'burn').map(e => String(e.uid)));
-  if (before && before.gid === S.G.gid) runAnim(before, burned);
+  const clashes = fresh.filter(e => e.k === 'clash');
+  const replayDeaths = new Set(clashes.flatMap(e => e.fighters.map(u => String(u.uid))));
+  if (before && before.gid === S.G.gid) runAnim(before, burned, replayDeaths);
   S.prevCounts = { gid: G.gid, nrunes: G.P.map(p => p.runes.length), hands: G.P.map(p => p.hand.length), xp: G.P.map(p => p.xp || 0) }; // what this frame showed, for the next frame's comparison // a new game (rematch, next game, rewind) reuses card ids: don't animate across games
   // a battlefield joined the board mid-game (Baron Nashor's Baron Pit): play its entrance
   if (S.bfSeen && S.bfSeen.gid === G.gid && G.bfs.length > S.bfSeen.n && S.view === 'game') for (let i = S.bfSeen.n; i < G.bfs.length; i++) { try { bfIntro(i, before && before.gid === G.gid ? before : null); } catch (e) { console.warn(e); } }
@@ -1092,6 +1094,7 @@ function renderGame() {
   playVfx(fresh, before && before.gid === G.gid ? before : null);
   boardEvents();
   m3dSync();
+  for (const clash of clashes) m3dClash(clash);
   laneSync();
   playReveals();
   clockUI();
@@ -1238,7 +1241,7 @@ function playVfx(list, before) {
   for (const e of list) if (e.k === 'showoff' && !RM()) { const pile = e.hand && document.querySelector(`[data-pile="hand${e.by}"]`); if (pile) { const r = pile.getBoundingClientRect(); pSigil(mid(r), '#ffd76a', 40, { ms: 800 }); pMotes(r, '#ffd76a', 10, -1); } }
   for (const e of list) if (e.k === 'showoff' && !e.hand && S.anim !== false && !RM()) { const sr = document.querySelector(`[data-u="${e.uid}"]`); if (sr) { const r = sr.getBoundingClientRect(); pColumn(r, '#ffd76a', { n: 16, h: 1.4 }); pSparks(mid(r), '#ffd76a', 14, { speed: 5, g: 0 }); } const el = document.querySelector(`#board [data-u="${e.uid}"]`) || document.querySelector(`[data-u="${e.uid}"]`); if (el) el.animate([{ boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }, { boxShadow: '0 0 0 4px rgba(255,215,110,.95), 0 0 30px rgba(255,215,110,.8)', transform: 'scale(1.08)', offset: .35 }, { boxShadow: '0 0 0 0 rgba(255,215,110,0)', transform: 'scale(1)' }], { duration: 1100, easing: 'ease-out' }); }
 }
-function runAnim(before, skip) {
+function runAnim(before, skip, replayDeaths = new Set()) {
   const G = S.G, me = S.me;
   const now = new Map();
   for (const el of document.querySelectorAll('#app .cd[data-u]')) now.set(el.dataset.u, el);
@@ -1297,7 +1300,7 @@ function runAnim(before, skip) {
     const o = G.O[u];
     if (!o) { ghost(b, null, { die: true }); continue; }
     if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); if (!RM() && !document.querySelector('.playrev, .reveal')) { const cc = C_(o), at = { x: innerWidth / 2, y: innerHeight * 0.42 }, sz = Math.min(150, innerWidth * .28); pSigil(at, domCol(cc), sz, { delay: 260, ms: 950 }); pSparks(at, domCol(cc), 26, { speed: 9, g: .05, delay: 1000, white: .4 }); } continue; }
-    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { burst(b.r, '#e0483e', 'Dies'); pShatter(b.r, domCol(C_(o))); if (M3DX.mod) M3DX.mod.die(u, b.r); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
+    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { burst(b.r, '#e0483e', 'Dies'); pShatter(b.r, domCol(C_(o))); if (M3DX.mod && !replayDeaths.has(String(u))) M3DX.mod.die(u, b.r); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
     else if (o.zone === 'deck') ghost(b, piles['deck' + o.own]);
     else if (o.zone === 'hand') ghost(b, piles['hand' + o.own]);
   }
@@ -2169,6 +2172,28 @@ function m3dFight(i) {
     }), 140 + k++ * 320);
   }
 }
+function m3dClash(event) {
+  if (!m3dOn()) return;
+  const G = S.G, { bf, att, fighters } = event;
+  const isHere = u => G.O[u.uid]?.zone === 'bf' && G.O[u.uid].bf === bf;
+  if (fighters.every(isHere)) { m3dFight(bf); return; }
+  const field = document.querySelector(`#app .bf[data-bfi="${bf}"]`);
+  if (!field) return;
+  const mine = u => u.ctl === S.me || isAlly(G, u.ctl, S.me);
+  const hasLocal = fighters.some(mine);
+  const near = u => hasLocal ? mine(u) : u.ctl === att;
+  const teams = [fighters.filter(u => !near(u)), fighters.filter(near)];
+  const list = fighters.map(u => {
+    const row = near(u) ? 1 : 0, side = teams[row];
+    const enemies = fighters.filter(v => v.ctl !== u.ctl && !isAlly(G, v.ctl, u.ctl)).map(v => v.uid);
+    return { ...u, ...m3dSpec(u), arena: bf, row, index: side.indexOf(u), count: side.length, enemies, friendly: mine(u), live: isHere(u), fallen: G.O[u.uid]?.zone === 'trash' };
+  });
+  if (!list.some(u => u.url)) return;
+  const active = () => S.view === 'game' && S.G?.gid === G.gid && m3dOn();
+  m3dLoad().then(m => {
+    if (m && active() && m.replayFight(event.id, list, active, abilityFx) === false) m3dNoGL();
+  });
+}
 /* Draw the ability from the attacking model to its target's position. */
 function abilityFx(kind, origin, tr) {
   if (RM() || !tr) return;
@@ -2388,7 +2413,6 @@ function fightFx(name, combat) {
     if (role === 'att' && RB.kwOf(G, u, 'assault')) { pSparks({ x: mid(ur).x, y: ur.bottom - 4 }, '#ff5a47', 12, { angle: -Math.PI / 2, spread: .5, speed: 7, g: -.02, jx: ur.width * .3 }); burst(ur, '#ff5a47', 'Assault'); }
     if (role === 'def' && RB.kwOf(G, u, 'shield')) { pAdd({ shape: 'ring', ...mid(ur), r0: ur.width * .3, r1: ur.width * .7, size: 4, life: 600, color: '#6fb0ff' }); burst(ur, '#6fb0ff', 'Shield'); }
   }
-  if (combat) m3dFight(i);
 }
 function flashBf(name, color, clash, conquer) {
   const i = S.G.bfs.findIndex(b => card(b.c).name === name); if (i < 0) return;

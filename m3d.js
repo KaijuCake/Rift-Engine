@@ -151,6 +151,24 @@ function drop(inst) {
     if (o.isSkinnedMesh) o.skeleton.dispose();
   });
   trimTemplates();
+  if (inst.replay) showArenas();
+}
+
+function showArenas() {
+  const contested = new Set([...st.insts.values()].filter(i => i.enemies.length && !i.leaving && !i.dying).map(i => String(i.arena)));
+  for (const el of document.querySelectorAll('#app .bf')) el.classList.toggle('m3d-arena', contested.has(el.dataset.bfi));
+}
+
+function addInstance(data) {
+  const inst = { ...data, uid: String(data.uid) };
+  st.insts.set(inst.uid, inst);
+  inst.ready = load(inst.url).then(g => {
+    if (st.insts.get(inst.uid) !== inst) return false;
+    if (!g) { drop(inst); return false; }
+    build(inst, g); kick();
+    return true;
+  });
+  return inst;
 }
 
 /* Synchronize the visible champions and the opponents in each battlefield. */
@@ -158,11 +176,13 @@ export function sync(list) {
   if (!list.length && !st.r) return;
   if (!ensure()) return false; // no WebGL here: app.js turns 3D off for this visit
   const want = new Set(list.map(x => String(x.uid)));
-  const contested = new Set(list.filter(x => x.enemies.length).map(x => String(x.arena)));
-  for (const el of document.querySelectorAll('#app .bf')) el.classList.toggle('m3d-arena', contested.has(el.dataset.bfi));
-  for (const inst of [...st.insts.values()]) if (!want.has(inst.uid) && !inst.dying && !inst.leaving) {
-    inst.leaving = true; // moved off the battlefield without dying: shrink away
-    if (inst.obj) fade(inst, 260, () => drop(inst)); else drop(inst);
+  for (const inst of [...st.insts.values()]) {
+    if (inst.replay) {
+      if (!inst.active()) drop(inst);
+    } else if (!want.has(inst.uid) && !inst.dying && !inst.leaving) {
+      inst.leaving = true; // moved off the battlefield without dying: shrink away
+      if (inst.obj) fade(inst, 260, () => drop(inst)); else drop(inst);
+    }
   }
   for (const x of list) {
     const uid = String(x.uid); let inst = st.insts.get(uid);
@@ -173,11 +193,57 @@ export function sync(list) {
       continue;
     }
     if (st.insts.size >= MAX()) continue;
-    inst = { ...x, uid };
-    st.insts.set(uid, inst);
-    load(x.url).then(g => { if (st.insts.get(uid) !== inst) return; if (!g) { drop(inst); return; } build(inst, g); kick(); });
+    addInstance(x);
   }
+  showArenas();
   kick();
+}
+
+function replayRect(piece, arena) {
+  const height = Math.min(126, arena.height * .42, arena.width / piece.count);
+  const width = height * .72, gap = Math.min(width + 8, arena.width / (piece.count + 1));
+  const left = arena.left + arena.width / 2 + (piece.index - (piece.count - 1) / 2) * gap - width / 2;
+  const top = arena.top + arena.height * (piece.row ? .77 : .31) - height * .7;
+  return { left, top, width, height, right: left + width, bottom: top + height };
+}
+
+/* Auto-passing can finish a clash before the next board render. Stage the missing fighters briefly. */
+export function replayFight(id, list, active, effect) {
+  if (!ensure()) return false;
+  const cast = new Map(), entries = new Map(list.map(u => [String(u.uid), u]));
+  for (const u of list) {
+    if (!u.url) continue;
+    let inst = st.insts.get(String(u.uid));
+    if (!u.live) {
+      if (inst) drop(inst);
+      inst = st.insts.get(`clash-${id}-${u.uid}`);
+      if (!inst && st.insts.size < MAX()) inst = addInstance({ ...u, uid: `clash-${id}-${u.uid}`, replay: true, active });
+    }
+    if (inst) cast.set(String(u.uid), inst);
+  }
+  showArenas();
+  Promise.all([...cast.values()].map(inst => inst.ready)).then(() => {
+    if (!active()) return;
+    const arena = battlefieldRect(list[0].arena);
+    if (!arena) return;
+    const rectFor = uid => {
+      const u = entries.get(String(uid));
+      return u ? (u.live && battlefieldCardRect(uid)) || replayRect(u, arena) : null;
+    };
+    let index = 0;
+    for (const [uid, inst] of cast) {
+      if (st.insts.get(inst.uid) !== inst || !inst.obj) continue;
+      const wait = 120 + 270 * index++;
+      if (inst.replay) inst.retireAt = performance.now() + wait + 1080;
+      setTimeout(() => {
+        if (!active() || st.insts.get(inst.uid) !== inst) return;
+        const u = entries.get(uid), target = nearestEnemy(u, foot(rectFor(uid), arena), rectFor, arena);
+        if (!target) return;
+        const aim = { ...target, uid: cast.get(String(target.uid))?.uid || target.uid };
+        attack(inst.uid, aim, origin => effect(inst.spec.fx, origin, target.rect));
+      }, wait);
+    }
+  });
 }
 
 /* Face the opposing piece, advance into the strike, and recover to the card. */
@@ -186,7 +252,7 @@ export function attack(uid, target, hit) {
   const go = () => {
     if (inst.motion?.act) inst.motion.act.stop();
     const duration = inst.clips.atk ? Math.min(1100, Math.max(620, inst.clips.atk.duration * 1000)) : 640;
-    const motion = inst.motion = { start: performance.now(), duration, strikeAt: duration * .44, target, hit };
+    const motion = inst.motion = { elapsed: 0, duration, strikeAt: duration * .44, target, hit };
     if (inst.clips.atk) {
       const act = motion.act = inst.mixer.clipAction(inst.clips.atk);
       act.reset().setLoop(T.LoopOnce, 1);
@@ -328,6 +394,7 @@ function nearestEnemy(inst, from, rectFor, arena) {
 function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
   const arena = arenaFor(inst.arena);
   const from = inst.deathPos || foot(r, arena), motion = inst.motion;
+  const elapsed = motion ? (motion.elapsed += dt * 1000) : 0;
   let x = from.x, y = from.y, target;
   if (!inst.dying && !inst.leaving) {
     if (motion?.target) {
@@ -349,7 +416,6 @@ function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
       inst.facing.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * (inst.pos ? Math.min(1, dt * 15) : 1);
     }
     if (motion && distance > 1) {
-      const elapsed = now - motion.start;
       const phase = elapsed < motion.strikeAt ? elapsed / motion.strikeAt : (motion.duration - elapsed) / (motion.duration - motion.strikeAt);
       const k = Math.max(0, Math.min(1, phase));
       const reach = Math.min(distance * 0.45, r.height * (inst.spec.ranged ? 0.09 : 0.39)) / distance;
@@ -358,7 +424,6 @@ function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
     }
   }
   if (motion) {
-    const elapsed = now - motion.start;
     if (!motion.landed && elapsed >= motion.strikeAt) {
       motion.landed = true;
       const defender = target && st.insts.get(String(motion.target?.uid));
@@ -396,7 +461,12 @@ function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
   if (inst.fading) inst.fading();
 }
 
-function kick() { if (!st.raf && (st.insts.size || st.score.size)) { st.last = performance.now(); st.raf = requestAnimationFrame(frame); } }
+function hasModels() {
+  for (const inst of st.insts.values()) if (inst.obj) return true;
+  for (const piece of st.score.values()) if (piece.model) return true;
+  return false;
+}
+function kick() { if (!st.raf && hasModels()) { st.last = performance.now(); st.raf = requestAnimationFrame(frame); } }
 function frame(now) {
   st.raf = 0;
   if (PHONE() && now - st.last < 30 && !document.hidden) { st.raf = requestAnimationFrame(frame); return; } // about 30 frames a second on phones, to save battery
@@ -413,14 +483,19 @@ function frame(now) {
   };
   for (const inst of [...st.insts.values()]) {
     if (!inst.obj) continue;
-    const live = rectFor(inst.uid);
+    const arena = inst.replay && arenaFor(inst.arena);
+    const live = arena ? replayRect(inst, arena) : rectFor(inst.uid);
     if (live) inst.last = live;
     const r = live || ((inst.dying || inst.leaving) && inst.last);
     if (!r) { if (!inst.dying) drop(inst); continue; }
+    if (inst.replay && inst.retireAt <= now && !inst.motion && !inst.dying && !inst.leaving) {
+      if (inst.fallen) die(inst.uid, r);
+      else { inst.leaving = true; fade(inst, 260, () => drop(inst)); }
+    }
     drawChampion(inst, r, rectFor, arenaFor, now, dt);
   }
   for (const piece of st.score.values()) drawScore(piece, dt);
   st.r.render(st.scene, st.cam);
-  if (st.insts.size || st.score.size) st.raf = requestAnimationFrame(frame);
+  if (hasModels()) st.raf = requestAnimationFrame(frame);
   else st.r.clear();
 }
