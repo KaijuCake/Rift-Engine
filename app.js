@@ -2129,8 +2129,14 @@ function drgTarget(uid) {
   const a = document.querySelector('#app .arena'), ar = a && a.getBoundingClientRect(); return ar && ar.width ? center(ar) : { x: innerWidth / 2, y: innerHeight / 2 };
 }
 const PHONE = () => Math.min(innerWidth, innerHeight) < 600;
+const DRAGON_FLIGHT_SCALE = 2;
 // ?debug&fxslow=N plays the Elder Dragon flight and the particle effects N times slower (for checking them frame by frame)
 const FX_SLOW = (/[?&]debug\b/.test(location.search) && +((/[?&]fxslow=(\d+)/.exec(location.search) || [])[1])) || 1;
+function dragonFlightTime(elapsed, now, start, last) {
+  const step = Math.min(0.05, (now - last) / 1000) / FX_SLOW;
+  const wallTime = (now - start) / 1000 / FX_SLOW;
+  return Math.max(elapsed + step, wallTime - 0.35);
+}
 function elderIntro(e, before) {
   try { sfxElder(); } catch (er) { /* sound is optional */ }
   if (RM()) return 0;
@@ -2159,15 +2165,16 @@ function elderIntro(e, before) {
   sh.className = 'drg drgsh'; dr.className = 'drg'; sh.innerHTML = dragonSvg('s' + nid, P); dr.innerHTML = dragonSvg('d' + nid, P);
   for (const el of [sh, dr]) Object.assign(el.style, { width: W + 'px', height: W * 0.8 + 'px', marginLeft: -W / 2 + 'px', marginTop: -W * 0.4 + 'px' });
   box.append(sh, dr); document.body.appendChild(box);
-  // the clock only moves a frame's worth at a time, so a busy moment (a re-render, models loading) slows the flight instead of skipping it
-  let t = 0, last = performance.now(), ang = Math.atan2(E.y - St.y, E.x - St.x), diving = false;
+  // Give short rendering hitches some slack and catch up when frames keep falling behind.
+  const start = performance.now();
+  let t = 0, last = start, ang = Math.atan2(E.y - St.y, E.x - St.x), diving = false;
   function frame(now) {
-    t += Math.min(0.05, (now - last) / 1000) / FX_SLOW; last = now;
+    t = dragonFlightTime(t, now, start, last); last = now;
     if (t >= T_ALL || !box.isConnected) { box.remove(); if (S.G && S.view === 'game') elderImpact(e, T, P); return; }
     T = drgTarget(e.uid);
     const p = at(t), q = at(Math.min(T_ALL - 0.001, t + 0.03)), want = Math.atan2(q.y - p.y, q.x - p.x);
     let d = want - ang; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; ang += d * Math.min(1, 0.25 + (t > T_IN + T_LOOP ? 0.3 : 0));
-    const s = 0.42 + 0.58 * p.h, bank = Math.max(-0.35, Math.min(0.35, d * 3));
+    const s = DRAGON_FLIGHT_SCALE * (0.42 + 0.58 * p.h), bank = Math.max(-0.35, Math.min(0.35, d * 3));
     dr.style.transform = `translate(${p.x}px,${p.y}px) rotate(${ang}rad) scale(${s.toFixed(3)},${(s * (1 - Math.abs(bank) * 0.25)).toFixed(3)})`;
     sh.style.transform = `translate(${p.x + p.h * 70}px,${p.y + p.h * 105}px) rotate(${ang}rad) scale(${(s * 0.92).toFixed(3)})`;
     sh.style.opacity = Math.max(0.12, 0.5 - p.h * 0.2).toFixed(2);
@@ -2198,10 +2205,10 @@ function dragonIntro(e) {
   const St = { x: C.x - side * innerWidth * 0.62, y: C.y + dir * innerHeight * 0.55 }, Q = { x: C.x - side * A.width * 0.1, y: C.y + dir * A.height * 0.35 };
   const M = { x: C.x + side * A.width * 0.28, y: C.y - dir * A.height * 0.18 }, Q2 = { x: C.x + side * A.width * 0.5, y: C.y + dir * A.height * 0.05 };
   const bez = (a, q, b, u) => ({ x: (1 - u) * (1 - u) * a.x + 2 * (1 - u) * u * q.x + u * u * b.x, y: (1 - u) * (1 - u) * a.y + 2 * (1 - u) * u * q.y + u * u * b.y });
-  let R = { x: 0, y: 0 };
   function at(t) {
     if (t < T_IN) { const u = t / T_IN, k = 1 - Math.pow(1 - u, 1.6); return Object.assign(bez(St, Q, M, k), { h: 1.1 }); }
-    t -= T_IN; if (t < T_ARC) { const u = t / T_ARC, k = u * (2 - u); R = { x: T.x + (Q2.x - T.x) * 0.45, y: T.y - dir * Math.min(140, A.height * 0.25) }; return Object.assign(bez(M, Q2, R, k), { h: 1.1 + 0.25 * k }); }
+    const R = { x: T.x + (Q2.x - T.x) * 0.45, y: T.y - dir * Math.min(140, A.height * 0.25) };
+    t -= T_IN; if (t < T_ARC) { const u = t / T_ARC, k = u * (2 - u); return Object.assign(bez(M, Q2, R, k), { h: 1.1 + 0.25 * k }); }
     t -= T_ARC; const u = Math.min(1, t / T_DROP), k = u * u; return { x: R.x + (T.x - R.x) * k, y: R.y + (T.y - R.y) * k, h: 1.35 * (1 - k) };
   }
   const size = P.big ? 0.36 : P.small ? 0.24 : 0.3;
@@ -2211,14 +2218,15 @@ function dragonIntro(e) {
   sh.className = 'drg drgsh'; dr.className = 'drg'; sh.innerHTML = dragonSvg('s' + nid, P); dr.innerHTML = dragonSvg('d' + nid, P);
   for (const el of [sh, dr]) Object.assign(el.style, { width: W + 'px', height: W * 0.8 + 'px', marginLeft: -W / 2 + 'px', marginTop: -W * 0.4 + 'px' });
   box.append(sh, dr); document.body.appendChild(box);
-  let t = 0, last = performance.now(), ang = Math.atan2(Q.y - St.y, Q.x - St.x), dropping = false;
+  const start = performance.now();
+  let t = 0, last = start, ang = Math.atan2(Q.y - St.y, Q.x - St.x), dropping = false;
   function frame(now) {
-    t += Math.min(0.05, (now - last) / 1000) / FX_SLOW; last = now;
+    t = dragonFlightTime(t, now, start, last); last = now;
     if (t >= T_ALL || !box.isConnected) { box.remove(); if (S.G && S.view === 'game') dragonLand(e, T, P); return; }
     T = drgTarget(e.uid);
     const p = at(t), q = at(Math.min(T_ALL - 0.001, t + 0.03)), want = Math.atan2(q.y - p.y, q.x - p.x);
     let d = want - ang; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; ang += d * 0.35;
-    const s = 0.45 + 0.55 * p.h;
+    const s = DRAGON_FLIGHT_SCALE * (0.45 + 0.55 * p.h);
     dr.style.transform = `translate(${p.x}px,${p.y}px) rotate(${ang}rad) scale(${s.toFixed(3)})`;
     sh.style.transform = `translate(${p.x + p.h * 50}px,${p.y + p.h * 80}px) rotate(${ang}rad) scale(${(s * 0.92).toFixed(3)})`;
     sh.style.opacity = Math.max(0.12, 0.45 - p.h * 0.2).toFixed(2);
@@ -2896,6 +2904,7 @@ const CHAMPION_ANIMATIONS = {
   yasuo: { fx: 'tempest', atk: ['Spell1A'] },
 };
 const SMALL_CHAMPION_MODELS = new Set(['annie', 'fizz', 'heimerdinger', 'kennen', 'lulu', 'poppy', 'teemo', 'vex', 'yuumi', 'ziggs']);
+const LARGE_CHAMPION_MODEL_SCALES = { anivia: 2, galio: 2.5, ornn: 2, volibear: 2 };
 const JUNGLE_MODELS = new Map([
   ['Atakhan', 'atakhan'],
   ['Baron Nashor', 'baron-nashor'],
@@ -2909,7 +2918,7 @@ const JUNGLE_MODELS = new Map([
   ['Scuttle Crab', 'scuttle-crab'],
   ['Voracious Gromp', 'voracious-gromp'],
 ]);
-const JUNGLE_MODEL_SCALES = { 'baron-nashor': 3, 'elder-dragon': 3 };
+const JUNGLE_MODEL_SCALES = { atakhan: 2, 'baron-nashor': 3, 'elder-dragon': 3, 'rift-herald': 2 };
 const M3DX = { p: null, mod: null, fail: false, test: /[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search) };
 const m3dOn = () => S.m3d !== false && !M3DX.fail && !/jsdom/i.test(navigator.userAgent);
 const m3dMotion = () => m3dOn() && !RM();
@@ -2920,7 +2929,7 @@ function m3dSpec(o) {
   if (c.sup !== 'Champion') return null;
   const name = c.name.split(',')[0].normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!CHAMPION_MODELS.has(name)) return null;
-  const spec = { ...CHAMPION_ANIMATIONS[name], scale: SMALL_CHAMPION_MODELS.has(name) ? 1 / 3 : undefined };
+  const spec = { ...CHAMPION_ANIMATIONS[name], scale: SMALL_CHAMPION_MODELS.has(name) ? 1 / 3 : LARGE_CHAMPION_MODEL_SCALES[name] };
   return { url: 'models/' + name + '.glb', spec };
 }
 function m3dLoad() { if (!M3DX.p) M3DX.p = import('./m3d.js').then(m => (M3DX.mod = m)).catch(e => { console.warn('3D renderer unavailable', e); M3DX.fail = true; return null; }); return M3DX.p; }
