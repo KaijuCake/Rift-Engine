@@ -829,7 +829,7 @@ const sideUnitsAt = (G, bf, pi) => unitsAt(G, bf).filter(o => isFriend(G, pi, o.
 /* 2v2: a seat may not move or deploy onto a battlefield its teammate controls or occupies */
 const allyBlocked = (G, pi, bf) => allies(G, pi).some(a => G.bfs[bf].ctrl === a || unitsAt(G, bf, a).length > 0);
 const baseUnits = (G, pi) => all(G, o => o.zone === 'base' && isUnit(o) && o.ctl === pi);
-function log(G, t, pi) { G.log.push({ t, pi: pi === undefined ? -1 : pi, n: G.tn }); if (G.log.length > 400) G.log.splice(0, 100); }
+function log(G, t, pi, note) { G.log.push(Object.assign({ t, pi: pi === undefined ? -1 : pi, n: G.tn }, note ? { note: 1 } : {})); if (G.log.length > 400) G.log.splice(0, 100); }
 function nm(o) { return o.fd ? 'a face-down card' : C(o).name.split(',')[0]; }
 
 function mkObj(G, c, own, zone) {
@@ -2121,11 +2121,20 @@ function opLabel(op) {
   const v = { pick: op.harm ? 'the enemy unit to fight' : 'your unit to fight with', dmgM: 'deal damage equal to Might', dmg: `deal ${op.n}`, kill: 'kill', might: `give ${op.n > 0 ? '+' : ''}${op.n} might`, buff: 'buff', stun: 'stun', ready: 'ready', exhaust: 'exhaust', bounce: 'return to hand', recall: 'recall', heal: 'heal', grant: `give ${op.k}` }[op.op] || op.op;
   return `Choose ${op.t.upTo ? 'up to ' + op.n : 'a'} target${(op.t.n || 1) > 1 ? 's' : ''}: ${v}` + s;
 }
+// why a battlefield's conditional trigger did nothing, said to the player
+const COND_WHY = {
+  mightyHere: 'none of your units here is Mighty (5+ might)', runesLe4: 'you have more than 4 runes', runeDeckEmpty: "your rune deck isn't empty",
+  units7Here: 'you have fewer than 7 units here', hasBuffed: 'you have no buffed unit', champInTrash: "there's no champion in your trash",
+};
 function runOp(G, op) {
   const pi = op.ctl, p = G.P[pi], src = op.src && G.O[op.src];
   const sn = src ? nm(src) : op.via || 'Effect';
   const T = (op.tg || []).map(u => G.O[u]).filter(o => o && inPlay(o));
-  if (op.cond && !condOk(G, op)) { if (op.cond === 'tags4') log(G, `${sn}: your units don't have all 4 tags, so no stun.`, pi); return; }
+  if (op.cond && !condOk(G, op)) {
+    if (op.cond === 'tags4') log(G, `${sn}: your units don't have all 4 tags, so no stun.`, pi);
+    else if (op.via && COND_WHY[op.cond]) log(G, `${sn}: ${COND_WHY[op.cond]}, so it does nothing this time.`, pi, true); // a battlefield's trigger that didn't apply says why
+    return;
+  }
   switch (op.op) {
     case 'draw': draw(G, pi, op.n); break;
     case 'buffUid': { const o = G.O[op.uid]; if (o && inPlay(o) && !o.buff) { o.buff = 1; log(G, `${nm(o)} is buffed.`, pi); } break; }
@@ -2217,7 +2226,7 @@ function runOp(G, op) {
     }
     case 'mayPay': {
       const plan = planPay(G, pi, abilCost({ cost: op.cost }));
-      if (!plan) { log(G, `${G.names[pi]} can't pay for ${sn}'s effect.`, pi); break; }
+      if (!plan) { log(G, `${sn}: ${G.names[pi]} can't pay ${costText(op.cost)} right now (no ready runes or pool left), so no effect.`, pi, true); break; }
       G.pend = { pi, kind: 'choice', label: `${sn}: pay ${costText(op.cost)}?`, options: [`Pay ${costText(op.cost)}`, 'Don\'t pay'], what: 'mayPay', op };
       if (G.bots[pi]) { const P = G.pend; G.pend = null; resolveChoice(G, pi, P, botChoice(G, pi, P)); }
       break;

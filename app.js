@@ -2466,6 +2466,7 @@ function boardEvents() {
   const G = S.G, me = S.me;
   const pts = G.P.map(p => p.pts);
   if (S.evGame !== G) { S.evGame = G; S.evPts = pts; S.evTn = G.tn; S.evLog = G.log.length; return; }
+  { const nw = G.log.length >= (S.evLog || 0) ? G.log.slice(S.evLog || 0) : []; const nt = nw.filter(l => l.note && l.pi === me).pop(); if (nt) toast(nt.t, 5200); } // a battlefield effect that didn't apply says why
   if (RM()) { S.evPts = pts; S.evTn = G.tn; S.evLog = G.log.length; return; }
   if (G.tn !== S.evTn && G.phase === 'main' && G.win === null) banner(G.turn === me && !(S.mode === 'watch' && !S.net) ? 'Your turn' : poss(G.names[G.turn]) + ' turn', G.turn === me, seatColor(G, G.turn, me));
   const fresh = G.log.length >= (S.evLog || 0) ? G.log.slice(S.evLog || 0).slice(-12) : [];
@@ -2774,7 +2775,7 @@ function cardInfo(c) {
 function bfEffects(c) {
   const f = c.fx, out = [];
   const say = (k, txt) => { if (f[k] && f[k].length) out.push(txt); };
-  say('bfConquer', 'When you conquer here, this happens by itself (you are asked about any choice or payment).');
+  say('bfConquer', 'When you conquer here, this happens by itself: you are asked about any choice or payment, and if it doesn\'t apply (say, no Mighty unit or no energy left) a note tells you why.');
   say('bfHold', 'When you hold here, this happens by itself at the start of your turn.');
   say('bfDefend', 'When you defend here, this happens as combat starts.');
   say('bfBegin', 'At the start of your turn, if you have units here, you are offered this.');
@@ -2855,6 +2856,7 @@ function openTools() {
   openSheet(`<h2 class="cn">Hand tools</h2><p class="muted">For card text the engine leaves to you. Changes apply to ${esc(S.G.names[humanSeat()])} and are logged. To pool energy or power, tap one of your runes.</p>
   <div class="tools">${T('draw', 1, 'Draw 1')}${T('point', 1, 'Score +1')}${T('point', -1, 'Score −1')}${T('channel', 1, 'Channel 1 rune')}${T('recycleRune', 1, 'Recycle 1 rune')}${T('readyRunes', 1, 'Ready 1 rune')}${T('readyRunes', 2, 'Ready 2 runes')}${T('readyRunes', 0, 'Ready all runes')}${T('energy', 1, 'Pool energy +1')}${T('energy', -1, 'Pool energy −1')}${T('token', 1, '1-might token')}${T('token', 2, '2-might token')}${T('xp', 1, 'XP +1')}${T('xp', -1, 'XP −1')}<button class="btn" data-act="eqmove">Move equipment</button></div>
   <div class="row" style="margin-top:14px"><button class="btn" data-act="settings">Settings</button><button class="btn" data-act="lrnsheet">How to play</button><button class="btn" data-act="close">Close</button></div>`);
+  S.sheetKind = 'tools';
 }
 /* Settings: everything saved on this device, reachable from the header, the setup screen and the bar in a game */
 const LAY_SVG = {
@@ -3168,7 +3170,7 @@ document.addEventListener('click', async e => {
     case 'selstart': closeSheet(); S.selMode = true; S.sel = [t.dataset.u]; renderGame(); return;
     case 'mvsel': { const dest = t.dataset.dest === 'base' ? 'base' : +t.dataset.dest; const uids = S.sel.slice(); S.selMode = false; S.sel = []; doAct({ t: 'move', uids, dest }); return; }
     case 'sopt': { const a = S.sheetOpts[+t.dataset.i]; if (a) doAct(a); return; }
-    case 'man': { const a = { t: 'manual', op: t.dataset.op, n: +t.dataset.n || 0, uid: t.dataset.u }; doAct(a); return; }
+    case 'man': { const a = { t: 'manual', op: t.dataset.op, n: +t.dataset.n || 0, uid: t.dataset.u }; const tools = S.sheetKind === 'tools'; if (doAct(a) && tools) openTools(); return; } // the Tools menu stays open until you tap outside it or Close
     case 'pooladj': openPool(); return;
     case 'padj': { const a = { t: 'manual', op: t.dataset.op, n: +t.dataset.n || 0 }; if (t.dataset.dom) a.dom = t.dataset.dom; if (doAct(a)) openPool(); return; }
     case 'undo': doAct({ t: 'undo' }); return;
