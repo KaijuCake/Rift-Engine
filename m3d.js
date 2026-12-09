@@ -2,6 +2,7 @@
    Loaded by app.js only when such a champion is on the board and "3D champions" is on in Settings.
    One transparent full-screen canvas sits over the board; each model follows its card's spot on screen. */
 import * as T from './vendor/three-lite.js';
+import * as F from './figs.js';
 
 const st = { r: null, scene: null, cam: null, cv: null, insts: new Map(), tpl: new Map(), raf: 0, last: 0, w: 0, h: 0 };
 const PHONE = () => innerWidth < 700;
@@ -70,6 +71,16 @@ function build(inst, g) {
   if (inst.queued) { const q = inst.queued; inst.queued = null; q(); }
 }
 
+// one of our own low-poly fighters (figs.js): no file to load, its moves are done in code
+function buildFig(inst) {
+  const f = F.make(inst.spec.fig, inst.spec.pal);
+  const grp = new T.Group(); grp.add(f.root);
+  const spin = new T.Group(); spin.add(grp); st.scene.add(spin);
+  Object.assign(inst, { fig: f, obj: f.root, grp, spin, clips: {}, h0: f.h, born: performance.now() });
+  grp.rotation.x = 0.18;
+  if (inst.queued) { const q = inst.queued; inst.queued = null; q(); }
+}
+
 function fade(inst, ms, done) {
   const t0 = performance.now(), mats = [];
   inst.obj.traverse(o => { if (o.material) for (const m of [].concat(o.material)) { m.transparent = true; mats.push([m, m.opacity]); } });
@@ -79,6 +90,7 @@ function drop(inst) {
   st.insts.delete(inst.uid);
   if (inst.spin) st.scene.remove(inst.spin);
   if (inst.mixer) inst.mixer.stopAllAction();
+  if (inst.fig) inst.obj.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
 }
 
 /* the champions that should be standing on the board now: [{ uid, url, spec }] */
@@ -95,6 +107,7 @@ export function sync(list) {
     if (inst || st.insts.size >= MAX()) continue;
     inst = { uid, spec: x.spec, mine: !!x.mine };
     st.insts.set(uid, inst);
+    if (x.spec && x.spec.fig) { buildFig(inst); continue; }
     load(x.url).then(g => { if (st.insts.get(uid) !== inst) return; if (!g) { drop(inst); return; } build(inst, g); kick(); });
   }
   kick();
@@ -107,7 +120,11 @@ export function attack(uid, target, hit) {
     const r = cardRect(inst); if (!r) { hit && hit(); return; }
     const dx = target ? target.x - (r.left + r.width / 2) : 0;
     inst.turn = { to: Math.max(-1, Math.min(1, dx / 120)) * 0.75, t0: performance.now() };
-    if (inst.clips.atk) {
+    if (inst.fig) {
+      const ms = F.ATK_MS[inst.fig.kind] || 850; inst.atk = { t0: performance.now() };
+      setTimeout(() => hit && hit(), ms * 0.45);
+      setTimeout(() => { inst.atk = null; if (!inst.dying) inst.turn = { to: 0, t0: performance.now() }; }, ms + 120);
+    } else if (inst.clips.atk) {
       const act = inst.mixer.clipAction(inst.clips.atk); act.reset(); act.setLoop(T.LoopOnce, 1); act.clampWhenFinished = false;
       if (inst.idle) { act.crossFadeFrom(inst.idle, 0.15, false); }
       act.play();
@@ -131,7 +148,8 @@ export function die(uid, rect) {
   inst.dying = true; if (rect) inst.last = rect;
   const go = () => {
     let ms = 900;
-    if (inst.clips.die) {
+    if (inst.fig) { inst.atk = null; inst.dieT = performance.now(); ms = 1150; }
+    else if (inst.clips.die) {
       const act = inst.mixer.clipAction(inst.clips.die); act.reset(); act.setLoop(T.LoopOnce, 1); act.clampWhenFinished = true;
       if (inst.idle) act.crossFadeFrom(inst.idle, 0.12, false);
       act.play(); ms = Math.min(2600, inst.clips.die.duration * 1000);
@@ -170,7 +188,8 @@ function frame(now) {
     if (inst.turn) { const k = Math.min(1, (now - inst.turn.t0) / 180); inst.spin.rotation.y += (inst.turn.to - inst.spin.rotation.y) * k; }
     if (inst.lunge) { const k = (now - inst.lunge.t0) / 520; if (k >= 1) { inst.lunge = null; inst.grp.position.set(0, 0, 0); } else { const s = Math.sin(Math.PI * k); inst.grp.position.set(inst.lunge.dx * s * inst.h0 * 0.35, s * inst.h0 * 0.08, s * inst.h0 * 0.3); } }
     if (inst.topple) { const k = Math.min(1, (now - inst.topple) / 700); inst.grp.rotation.z = -k * k * 1.45; inst.grp.position.y = -k * inst.h0 * 0.1; }
-    inst.mixer.update(dt);
+    if (inst.fig) F.pose(inst.fig, now, inst.atk, inst.dieT);
+    else inst.mixer.update(dt);
     if (inst.fading) inst.fading();
   }
   st.r.render(st.scene, st.cam);

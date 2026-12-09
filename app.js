@@ -2104,20 +2104,21 @@ function pShake(px) {
 
 /* ------------------------------------------------------------ 3D champions (m3d.js and three.js load only when one is on a battlefield) */
 // champions with a model in /models: its file, the ability it uses when a fight begins, and words to find that animation by
+// champions that stand on their card as one of our own low-poly fighters (figs.js): which build, and the ability drawn when a fight begins
 const M3D = {
-  Ahri: { file: 'ahri.glb', fx: 'charm', atk: ['spell3'] },
-  Jinx: { file: 'jinx.glb', fx: 'rocket', atk: ['spell4'] },
-  Yasuo: { file: 'yasuo.glb', fx: 'tempest', atk: ['spell1'] },
-  Garen: { file: 'garen.glb', fx: 'strike', atk: ['spell1'] },
-  Darius: { file: 'darius.glb', fx: 'guillotine', atk: ['spell4'] },
+  Ahri: { fig: 'caster', fx: 'charm' },
+  Jinx: { fig: 'gunner', fx: 'rocket' },
+  Yasuo: { fig: 'blade', fx: 'tempest' },
+  Garen: { fig: 'knight', fx: 'strike' },
+  Darius: { fig: 'warlord', fx: 'guillotine' },
 };
-const M3D_HAVE = []; // the champions whose model file is in /models so far
+const M3D_HAVE = Object.keys(M3D);
 const M3DX = { p: null, mod: null, fail: false, test: /[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search) };
 const m3dOn = () => S.m3d !== false && !RM() && !M3DX.fail && !/jsdom/i.test(navigator.userAgent);
 function m3dSpec(o) {
   const c = o && C_(o); if (!c || c.type !== 'U' || c.sup !== 'Champion' || o.fd) return null;
-  const n = c.name.split(',')[0], a = M3D[n]; if (!a || !(M3DX.test || M3D_HAVE.includes(n))) return null;
-  return { name: n, url: 'models/' + (M3DX.test ? 'test.glb' : a.file), spec: a };
+  const n = c.name.split(',')[0], a = M3D[n]; if (!a) return null;
+  return { name: n, url: '', spec: a };
 }
 function m3dLoad() { if (!M3DX.p) M3DX.p = import('./m3d.js').then(m => (M3DX.mod = m)).catch(e => { console.warn('3D champions unavailable', e); M3DX.fail = true; return null; }); return M3DX.p; }
 function m3dSync() {
