@@ -841,7 +841,8 @@ function tickSound(hi) {
 }
 
 /* ------------------------------------------------------------ board rendering */
-const RM = () => S.anim === false || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); // Animations off, or the device asks for less motion
+const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const RM = () => S.anim === false || !!motionPreference?.matches;
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
 function cardHtml(o, extra, xs) {
   const G = S.G, c = card(o.c);
@@ -2228,7 +2229,8 @@ const CHAMPION_ANIMATIONS = {
   yasuo: { fx: 'tempest', atk: ['Spell1A'] },
 };
 const M3DX = { p: null, mod: null, fail: false, test: /[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search) };
-const m3dOn = () => S.m3d !== false && !RM() && !M3DX.fail && !/jsdom/i.test(navigator.userAgent);
+const m3dOn = () => S.m3d !== false && !M3DX.fail && !/jsdom/i.test(navigator.userAgent);
+const m3dMotion = () => m3dOn() && !RM();
 function m3dSpec(o) {
   const c = o && C_(o); if (!c || c.type !== 'U' || c.sup !== 'Champion' || o.fd) return null;
   const name = c.name.split(',')[0].normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -2251,26 +2253,26 @@ function m3dSync() {
     }
   }
   if (!list.length && !M3DX.mod) return;
-  m3dLoad().then(m => { if (m && S.G === G && S.view === 'game' && m3dOn() && m.sync(list) === false) m3dNoGL(); if (M3DX.test) setTimeout(() => { const st = m ? m.stat() : { fail: M3DX.fail }; const el = $('#m3ddbg') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'm3ddbg', role: 'status', style: 'position:fixed;left:4px;bottom:4px;z-index:99;font:11px monospace;background:#000a;color:#fff;padding:2px 6px;pointer-events:none' })); el.textContent = '3D ' + JSON.stringify(st) + ' want ' + list.length; }, 1500); });
+  m3dLoad().then(m => { if (m && S.G === G && S.view === 'game' && m3dOn() && m.sync(list, !RM()) === false) m3dNoGL(); if (M3DX.test) setTimeout(() => { const st = m ? m.stat() : { fail: M3DX.fail }; const el = $('#m3ddbg') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'm3ddbg', role: 'status', style: 'position:fixed;left:4px;bottom:4px;z-index:99;font:11px monospace;background:#000a;color:#fff;padding:2px 6px;pointer-events:none' })); el.textContent = '3D ' + JSON.stringify(st) + ' want ' + list.length; }, 1500); });
 }
 const cdAt = r => [...document.querySelectorAll('#app .cd[data-u]')].find(e => { const q = e.getBoundingClientRect(); return Math.abs(q.left - r.left) < 3 && Math.abs(q.top - r.top) < 3; }); // the card now at a spot
 // a fight begins at battlefield i: attackers use their ability first, then defenders answer
 function m3dFight(i) {
-  if (!m3dOn()) return;
+  if (!m3dMotion()) return;
   const G = S.G, us = RB.unitsAt(G, i), role = u => RB.combatRole(G, u);
   const order = us.filter(u => role(u) === 'att').concat(us.filter(u => role(u) !== 'att'));
   let k = 0;
   for (const u of order) {
     const m = m3dSpec(u); if (!m) continue;
     setTimeout(() => m3dLoad().then(mod => {
-      if (!mod || S.view !== 'game' || S.G?.gid !== G.gid || !m3dOn()) return;
+      if (!mod || S.view !== 'game' || S.G?.gid !== G.gid || !m3dMotion()) return;
       const target = mod.opponent(u.uid);
       if (target) mod.attack(u.uid, target, origin => abilityFx(m.spec.fx, origin, target.rect));
     }), 140 + k++ * 320);
   }
 }
 function m3dClash(event) {
-  if (!m3dOn()) return;
+  if (!m3dMotion()) return;
   const G = S.G, { bf, att, fighters } = event;
   const isHere = u => G.O[u.uid]?.zone === 'bf' && G.O[u.uid].bf === bf;
   if (fighters.every(isHere)) { m3dFight(bf); return; }
@@ -2286,7 +2288,7 @@ function m3dClash(event) {
     return { ...u, ...m3dSpec(u), arena: bf, row, index: side.indexOf(u), count: side.length, enemies, friendly: mine(u), live: isHere(u), fallen: G.O[u.uid]?.zone === 'trash' };
   });
   if (!list.some(u => u.url)) return;
-  const active = () => S.view === 'game' && S.G?.gid === G.gid && m3dOn();
+  const active = () => S.view === 'game' && S.G?.gid === G.gid && m3dMotion();
   m3dLoad().then(m => {
     if (m && active() && m.replayFight(event.id, list, active, abilityFx) === false) m3dNoGL();
   });
@@ -2460,6 +2462,10 @@ function lnSnd(big) {
   g.gain.value = big ? 0.5 : 0.28; src.connect(f); f.connect(g); g.connect(BUS.fx); src.start(t);
 }
 addEventListener('resize', () => { if (S.view === 'game') { logBottom(); laneSync(); } });
+function syncMotionPreference() {
+  if (S.G && S.view === 'game') { m3dSync(); laneSync(); }
+}
+motionPreference?.addEventListener?.('change', syncMotionPreference);
 
 /* table-wide moments: new turn banner, scoring pops, combat and conquer flashes */
 function boardEvents() {
@@ -3289,7 +3295,7 @@ document.addEventListener('change', e => {
   if (t.name === 'layout') { S.layout = t.value === 'lanes' ? 'lanes' : 'classic'; store.set('layout', S.layout); rerenderForSettings(); refreshSettings(); return; }
   if (t.id === 'tiltpref') { S.tilt = t.checked; store.set('tilt', S.tilt); rerenderForSettings(); return; }
   if (t.id === 'coachpref') { S.coach = t.checked; store.set('coach', S.coach); if (S.coach) { S.tipSeen = []; store.set('tipseen', []); } if (S.G && S.view === 'game') renderGame(); return; }
-  if (t.id === 'animpref') { S.anim = t.checked; store.set('anim', S.anim); document.querySelectorAll('.ghost,.burst,.ring,.turnban,.reveal').forEach(x => x.remove()); return; }
+  if (t.id === 'animpref') { S.anim = t.checked; store.set('anim', S.anim); document.querySelectorAll('.ghost,.burst,.ring,.turnban,.reveal').forEach(x => x.remove()); syncMotionPreference(); return; }
   if (t.id === 'soundpref') { S.sound = t.checked; store.set('sound', S.sound); if (S.sound) audio(); refreshSettings(); return; }
   if (t.id === 'artpref') { S.artPref = t.checked; store.set('art', S.artPref); S.art = S.artPref && S.artOk; render(); }
 });

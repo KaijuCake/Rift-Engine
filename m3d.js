@@ -3,7 +3,7 @@
 import * as T from './vendor/three-lite.js';
 import { MeshoptDecoder } from './vendor/meshopt_decoder.mjs';
 
-const st = { r: null, scene: null, cam: null, cv: null, insts: new Map(), score: new Map(), tpl: new Map(), raf: 0, last: 0, w: 0, h: 0 };
+const st = { r: null, scene: null, cam: null, cv: null, insts: new Map(), score: new Map(), tpl: new Map(), animateChampions: true, raf: 0, last: 0, w: 0, h: 0 };
 const PHONE = () => innerWidth < 700;
 const MAX = () => (PHONE() ? 6 : 12);
 const TEMPLATE_LIMIT = 24;
@@ -25,7 +25,9 @@ function ensure() {
   const key = new T.DirectionalLight(0xffffff, 2.4); key.position.set(-0.4, 0.8, 1); st.scene.add(key);
   const rim = new T.DirectionalLight(0x9fd8ff, 1.2); rim.position.set(0.6, 0.3, -1); st.scene.add(rim);
   st.cam = new T.OrthographicCamera(0, 1, 0, -1, -5000, 5000);
-  size(); addEventListener('resize', size);
+  size();
+  addEventListener('resize', () => { size(); if (hasModels()) kick(); });
+  addEventListener('scroll', () => { if (hasModels()) kick(); }, true);
   return true;
 }
 function size() {
@@ -128,12 +130,15 @@ function build(inst, g) {
     die: pick(g.animations, a.die, /death|die/),
   };
   Object.assign(inst, { obj, root, facing, marker, mixer, clips, fit: g.fit, born: performance.now() });
-  if (clips.idle) {
-    inst.idle = mixer.clipAction(clips.idle);
-    inst.idle.time = clips.idle.duration * .15;
-    inst.idle.play();
-  }
+  if (clips.idle) { inst.idle = mixer.clipAction(clips.idle); idlePose(inst); }
   if (inst.queued) { const q = inst.queued; inst.queued = null; q(); }
+}
+
+function idlePose(inst) {
+  if (!inst.idle) return;
+  inst.idle.reset().play();
+  inst.idle.time = inst.clips.idle.duration * .15;
+  inst.mixer.update(0);
 }
 
 function fade(inst, ms, done) {
@@ -172,16 +177,25 @@ function addInstance(data) {
 }
 
 /* Synchronize the visible champions and the opponents in each battlefield. */
-export function sync(list) {
+export function sync(list, animate = true) {
   if (!list.length && !st.r) return;
   if (!ensure()) return false; // no WebGL here: app.js turns 3D off for this visit
+  const stopMotion = st.animateChampions && !animate;
+  st.animateChampions = animate;
   const want = new Set(list.map(x => String(x.uid)));
   for (const inst of [...st.insts.values()]) {
+    if (!animate && (inst.replay || !want.has(inst.uid) || inst.dying || inst.leaving)) {
+      drop(inst);
+      continue;
+    }
     if (inst.replay) {
       if (!inst.active()) drop(inst);
     } else if (!want.has(inst.uid) && !inst.dying && !inst.leaving) {
       inst.leaving = true; // moved off the battlefield without dying: shrink away
       if (inst.obj) fade(inst, 260, () => drop(inst)); else drop(inst);
+    } else if (stopMotion) {
+      inst.motion = null; inst.recoil = null; inst.queued = null;
+      if (inst.mixer) { inst.mixer.stopAllAction(); idlePose(inst); }
     }
   }
   for (const x of list) {
@@ -248,6 +262,7 @@ export function replayFight(id, list, active, effect) {
 
 /* Face the opposing piece, advance into the strike, and recover to the card. */
 export function attack(uid, target, hit) {
+  if (!st.animateChampions) return false;
   const inst = st.insts.get(String(uid)); if (!inst || inst.dying || inst.leaving) return false;
   const go = () => {
     if (inst.motion?.act) inst.motion.act.stop();
@@ -302,8 +317,10 @@ export function opponent(uid) {
   return nearestEnemy(inst, foot(r, arena), battlefieldCardRect, arena);
 }
 export function clearChampions() {
+  const changed = st.insts.size > 0;
   for (const inst of st.insts.values()) drop(inst);
   for (const el of document.querySelectorAll('#app .m3d-arena')) el.classList.remove('m3d-arena');
+  if (changed) kick();
 }
 export function clear() { clearChampions(); setScorePieces([]); if (st.r) st.r.clear(); }
 
@@ -413,7 +430,7 @@ function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
     if (distance > 1) {
       const yaw = Math.atan2(dx, dy / DEPTH_SCALE);
       const delta = yaw - inst.facing.rotation.y;
-      inst.facing.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * (inst.pos ? Math.min(1, dt * 15) : 1);
+      inst.facing.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * (st.animateChampions && inst.pos ? Math.min(1, dt * 15) : 1);
     }
     if (motion && distance > 1) {
       const phase = elapsed < motion.strikeAt ? elapsed / motion.strikeAt : (motion.duration - elapsed) / (motion.duration - motion.strikeAt);
@@ -447,7 +464,7 @@ function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
     }
   }
   inst.pos = { x, y };
-  const appear = Math.min(1, (now - inst.born) / 320);
+  const appear = st.animateChampions ? Math.min(1, (now - inst.born) / 320) : 1;
   const visibleScale = scale * (.18 + .82 * (1 - (1 - appear) ** 3));
   inst.root.position.set(x, -y, y * .25);
   inst.root.scale.setScalar(visibleScale);
@@ -457,7 +474,7 @@ function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
     const k = Math.min(1, (now - inst.topple) / 700);
     inst.facing.rotation.z = -k * k * 1.45;
   }
-  inst.mixer.update(dt);
+  if (st.animateChampions) inst.mixer.update(dt);
   if (inst.fading) inst.fading();
 }
 
@@ -466,10 +483,11 @@ function hasModels() {
   for (const piece of st.score.values()) if (piece.model) return true;
   return false;
 }
-function kick() { if (!st.raf && hasModels()) { st.last = performance.now(); st.raf = requestAnimationFrame(frame); } }
+function kick() { if (!st.raf && st.r) { st.last = performance.now(); st.raf = requestAnimationFrame(frame); } }
 function frame(now) {
   st.raf = 0;
-  if (PHONE() && now - st.last < 30 && !document.hidden) { st.raf = requestAnimationFrame(frame); return; } // about 30 frames a second on phones, to save battery
+  const moving = st.animateChampions || st.score.size > 0;
+  if (moving && PHONE() && now - st.last < 30 && !document.hidden) { st.raf = requestAnimationFrame(frame); return; } // about 30 frames a second on phones, to save battery
   if (!document.querySelector('#app .bf')) { clear(); return; } // left the game screen
   const dt = Math.min(0.10, (now - st.last) / 1000); st.last = now;
   const cards = new Map(), arenas = new Map();
@@ -496,6 +514,5 @@ function frame(now) {
   }
   for (const piece of st.score.values()) drawScore(piece, dt);
   st.r.render(st.scene, st.cam);
-  if (hasModels()) st.raf = requestAnimationFrame(frame);
-  else st.r.clear();
+  if (moving && hasModels()) st.raf = requestAnimationFrame(frame);
 }
