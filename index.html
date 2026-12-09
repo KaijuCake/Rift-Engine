@@ -737,6 +737,42 @@ button.pool .pe{font-weight:800;color:var(--acc)}
 .rn[data-rd=Order]{--sym:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22%23fff%22%3E%3Cpath%20fill-rule%3D%22evenodd%22%20d%3D%22M1.5%205.5L11%208.6V11.8L4%209.8ZM22.5%205.5L13%208.6V11.8L20%209.8ZM3.6%2011.3L10.2%2013.1V15.2L6.2%2014.2ZM20.4%2011.3L13.8%2013.1V15.2L17.8%2014.2ZM12%2010.2L14.6%2015L12%2021.5L9.4%2015ZM12%2013L13.2%2015.2L12%2018.3L10.8%2015.2Z%22%2F%3E%3C%2Fsvg%3E")}
 .rn[data-rd=Chaos]{--sym:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22%23fff%22%3E%3Cpath%20transform%3D%22rotate(0%2012%2012)%22%20d%3D%22M10.6%2011C10.6%206%2013.6%202.6%2019.6%202.8C16%204.4%2014%207%2013.9%2011.2Z%22%2F%3E%3Cpath%20transform%3D%22rotate(90%2012%2012)%22%20d%3D%22M10.6%2011C10.6%206%2013.6%202.6%2019.6%202.8C16%204.4%2014%207%2013.9%2011.2Z%22%2F%3E%3Cpath%20transform%3D%22rotate(180%2012%2012)%22%20d%3D%22M10.6%2011C10.6%206%2013.6%202.6%2019.6%202.8C16%204.4%2014%207%2013.9%2011.2Z%22%2F%3E%3Cpath%20transform%3D%22rotate(270%2012%2012)%22%20d%3D%22M10.6%2011C10.6%206%2013.6%202.6%2019.6%202.8C16%204.4%2014%207%2013.9%2011.2Z%22%2F%3E%3Cpath%20d%3D%22M13.6%2012a1.6%201.6%200%201%201-3.2%200a1.6%201.6%200%201%201%203.2%200Z%22%2F%3E%3C%2Fsvg%3E")}
 .m3d{position:fixed;inset:0;width:100vw;height:100vh;z-index:24;pointer-events:none}
+
+/* ---- score display: inhibitor pips with the nexus last, a minion lane beside the board (1v1), and the Rift around the table */
+.pts.rift{align-items:flex-end;gap:2px}
+.pts.rift i{width:12px;height:15px;clip-path:none;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 24'%3E%3Cpath d='M10 1l6 5v8l-6 5-6-5V6z'/%3E%3Cellipse cx='10' cy='21.5' rx='8' ry='2.5'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 24'%3E%3Cpath d='M10 1l6 5v8l-6 5-6-5V6z'/%3E%3Cellipse cx='10' cy='21.5' rx='8' ry='2.5'/%3E%3C/svg%3E") center/contain no-repeat}
+.pts.rift i.nx{width:21px;height:21px;-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M14 1l7 8-2.5 11h-9L7 9z'/%3E%3Cpath d='M2 23.5c0-2 5.4-3.5 12-3.5s12 1.5 12 3.5S20.6 27 14 27 2 25.5 2 23.5z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M14 1l7 8-2.5 11h-9L7 9z'/%3E%3Cpath d='M2 23.5c0-2 5.4-3.5 12-3.5s12 1.5 12 3.5S20.6 27 14 27 2 25.5 2 23.5z'/%3E%3C/svg%3E")}
+.pts.rift i.on{filter:drop-shadow(0 0 3px var(--sc,var(--warn)))}
+@media(max-width:700px){.pts.rift i{width:9px;height:12px}.pts.rift i.nx{width:16px;height:16px}}
+.mlane-on .hud .pts{display:none}
+.mlanes{position:fixed;inset:0;pointer-events:none;z-index:22}
+.mlanes[hidden]{display:none}
+.mlane{position:absolute;top:10px}
+.mlane svg{display:block;overflow:visible}
+.mlane-who{position:absolute;top:0;left:50%;transform:translateX(-50%);font:700 13px/1 "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:color-mix(in srgb,var(--c) 70%,#000);padding:4px 9px;border-radius:99px;box-shadow:0 2px 8px #0008;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.mlane .ob .ru{display:none}
+.mlane .ob.dead .ok{display:none}
+.mlane .ob.dead .ru{display:inline}
+.mlane .ob .gl{filter:drop-shadow(0 0 4px currentColor)}
+.mlane .ob:not(.dead) .gl{animation:lnGlow 2.4s ease-in-out infinite alternate}
+@keyframes lnGlow{to{opacity:.7}}
+.mlane .mn .lg1,.mlane .mn .lg2,.mlane .mn .sw,.mlane .mn .mb{transform-box:fill-box}
+.mlane .mn .lg1,.mlane .mn .lg2{transform-origin:50% 0}
+.mlane .mn .sw{transform-origin:50% 100%}
+.mlane .mn.walk .mb{animation:lnBob .32s ease-in-out infinite alternate}
+.mlane .mn.walk .lg1{animation:lnLeg .32s ease-in-out infinite alternate}
+.mlane .mn.walk .lg2{animation:lnLeg .32s ease-in-out infinite alternate-reverse}
+.mlane .mn.hit .sw{animation:lnSwing .3s ease-in infinite}
+@keyframes lnBob{to{transform:translateY(-1.6px)}}
+@keyframes lnLeg{from{transform:rotate(-24deg)}to{transform:rotate(24deg)}}
+@keyframes lnSwing{0%{transform:rotate(-50deg)}55%{transform:rotate(70deg)}100%{transform:rotate(-50deg)}}
+@media(prefers-reduced-motion:reduce){.mlane .mn *{animation:none!important}}
+.game.mlane-fit .table{max-width:min(1180px,calc(100% - 240px))}
+@media(min-width:1100px){
+  .game{background:url(img/rift.svg) center/cover fixed,var(--felt)}
+  :root[data-theme=light] .game,.game.lt{background:linear-gradient(#ffffff40,#ffffff40) fixed,url(img/rift.svg) center/cover fixed,var(--felt)}
+  .table{border-radius:24px;background:radial-gradient(ellipse 70% 45% at 50% 47%,color-mix(in srgb,var(--acc) 14%,transparent),transparent 70%),radial-gradient(ellipse 120% 80% at 50% 50%,transparent 55%,rgba(0,0,0,.45)),var(--hex),var(--felt);box-shadow:0 0 0 1px #0006,0 18px 60px #000a}
+}
 </style>
 <script src="engine.js"></script>
 <script src="net.js"></script>

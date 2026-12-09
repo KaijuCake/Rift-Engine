@@ -7,7 +7,7 @@ const RB = window.RB, NET = window.RiftNet;
 const IN_CLAUDE = !!(window.claude && window.claude.use);
 const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rift.' + k, JSON.stringify(v)); } catch (e) {} } };
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), m3d: store.get('m3d', true), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), m3d: store.get('m3d', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   preview: null, previewName: '', importText: '', tempDeck: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
@@ -188,6 +188,7 @@ function nav(v) {
 }
 function render() {
   if (S.view === 'game') return renderGame();
+  if (LN.el) { LN.el.hidden = true; document.body.classList.remove('mlane-on'); }
   const app = $('#app');
   if (S.view === 'decks') app.innerHTML = viewDecks();
   else if (S.view === 'community') app.innerHTML = viewComm();
@@ -963,7 +964,7 @@ function seatColor(G, pi, me) {
 function scoreOf(G, pi) { return RB.teamScore ? RB.teamScore(G, pi) : G.P[pi].pts; }
 function hudHtml(pi, side) {
   const G = S.G, p = G.P[pi], name = G.names[pi], me = S.me, tgt = G.target || RB.WIN, sc = scoreOf(G, pi);
-  const pts = Array.from({ length: tgt }, (_, i) => `<i class="${i < sc ? 'on' : ''}"></i>`).join('');
+  const pts = Array.from({ length: tgt }, (_, i) => `<i class="${i < sc ? 'on' : ''}${S.score !== 'simple' && i === tgt - 1 ? ' nx' : ''}"></i>`).join('');
   const hasPool = p.pool.e || p.pool.any || Object.values(p.pool.p).some(Boolean);
   const poolIn = `Pool ${p.pool.e ? `<span class="en">${p.pool.e}</span>` : ''}${Object.entries(p.pool.p).filter(([d, n]) => n > 0).map(([d, n]) => `<span class="rn" style="--d:var(--${d})"></span>`.repeat(n)).join('')}${'<span class="rn any"></span>'.repeat(p.pool.any)}`;
   const canAdj = side === 'me' && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net);
@@ -971,7 +972,7 @@ function hudHtml(pi, side) {
   const hand = side === 'op' && !(S.mode === 'watch' && !S.net) ? `<span class="backs" data-pile="hand${pi}" title="${p.hand.length} cards in hand">${'<i></i>'.repeat(Math.min(p.hand.length, 10))}</span><span class="stat">Hand <b>${p.hand.length}</b></span>` : '';
   const team = G.format === '2v2' ? `<span class="stat">${isAlly(G, pi, me) || pi === me ? 'Your team' : 'Opponents'}</span>` : '';
   return `<div class="hud" style="--sc:${seatColor(G, pi, me)}"><span class="who"><span class="av" style="--c:${seatColor(G, pi, me)}">${esc(String(name)[0] || '?')}</span>${esc(name)}${G.turn === pi && G.phase === 'main' && G.win === null ? `<span class="turnmark">${pi === me && !(S.mode === 'watch' && !S.net) && !(S.net && S.net.role === 'spec') ? 'Your turn' : 'Their turn'}</span>` : ''}${RB.actor(G) === pi && G.turn !== pi && G.win === null && G.phase === 'main' ? '<span class="turnmark resp">Responding</span>' : ''}</span>
-    <span class="score" aria-label="${sc} of ${tgt} points"><span class="big" data-score="${pi}">${sc}<small>/${tgt}</small></span><span class="pts">${pts}</span></span>
+    <span class="score" aria-label="${sc} of ${tgt} points"><span class="big" data-score="${pi}">${sc}<small>/${tgt}</small></span><span class="pts${S.score !== 'simple' ? ' rift' : ''}">${pts}</span></span>
     ${team}${hand}${p.xp ? `<span class="stat" data-xp="${pi}">XP <b>${p.xp}</b></span>` : ''}<span class="poolw" data-pool="${pi}">${pool}</span></div>`;
 }
 function runeRowHtml(pi) {
@@ -1084,6 +1085,7 @@ function renderGame() {
   playVfx(fresh, before && before.gid === G.gid ? before : null);
   boardEvents();
   m3dSync();
+  laneSync();
   playReveals();
   clockUI();
   if (S.sheet && S.sheetKind === 'pool') $('#sheetPn').innerHTML = poolSheetHtml();
@@ -2180,6 +2182,116 @@ function abilityFx(kind, sr, tr) {
   }
 }
 
+/* ------------------------------------------------------------ score display: inhibitor pips, or a minion lane in the side space (1v1) */
+const LN = { el: null, key: '', st: {}, raf: 0 };
+const lnCol = v => { const d = LN.cd || (LN.cd = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'position:absolute;width:0;height:0;overflow:hidden' }))); d.style.color = v; return getComputedStyle(d).color; };
+// the lane's objectives, in order: towers from the weakest, then inhibitors, then the nexus
+function lnKinds(tgt) { const inh = Math.min(3, Math.max(0, tgt - 2)), tw = tgt - 1 - inh; return Array.from({ length: tgt }, (_, k) => k < tw ? 'tw' : k < tgt - 1 ? 'inh' : 'nx'); }
+const lnT = (k, tgt) => 0.15 + k * (0.8 / Math.max(1, tgt - 1)); // where objective k sits along the lane (0 top, 1 bottom)
+function lnPt(L, t) { const top = 78, bot = L.h - 26; return { x: L.w / 2 + Math.sin(t * Math.PI * 2.6 + L.ph) * L.w * 0.2, y: top + t * (bot - top) }; }
+function lnObSvg(kind, x, y, s, col, k) {
+  const ru = `<g class="ru"><path d="M${x - s * .32} ${y} l${s * .1} ${-s * .28} l${s * .14} ${s * .1} l${s * .12} ${-s * .16} l${s * .12} ${s * .2} l${s * .1} ${s * .14}z" fill="#3b4148"/><circle cx="${x - s * .4}" cy="${y + 1}" r="${s * .07}" fill="#565e66"/><circle cx="${x + s * .38}" cy="${y}" r="${s * .06}" fill="#4a5158"/><circle cx="${x + s * .1}" cy="${y + s * .05}" r="${s * .05}" fill="#6a727a"/></g>`;
+  let ok;
+  if (kind === 'tw') ok = `<g class="ok"><ellipse cx="${x}" cy="${y}" rx="${s * .36}" ry="${s * .12}" fill="#00000055"/><path d="M${x - s * .26} ${y} L${x - s * .17} ${y - s * .9} H${x + s * .17} L${x + s * .26} ${y}z" fill="#6b7480" stroke="#2b3036" stroke-width="1.2"/><path d="M${x - s * .24} ${y - s * .9} h${s * .48} l-${s * .05} ${-s * .12} h-${s * .38}z" fill="#8a94a0"/><path d="M${x} ${y - s * 1.42} l${s * .13} ${s * .22} l-${s * .13} ${s * .2} l-${s * .13} -${s * .2}z" fill="${col}" class="gl"/><path d="M${x - s * .1} ${y - s * .55} h${s * .2}" stroke="#2b3036" stroke-width="1.2"/></g>`;
+  else if (kind === 'inh') ok = `<g class="ok"><ellipse cx="${x}" cy="${y}" rx="${s * .4}" ry="${s * .14}" fill="#4b545e" stroke="#2b3036"/><ellipse cx="${x}" cy="${y - s * .05}" rx="${s * .3}" ry="${s * .09}" fill="${col}" opacity=".35"/><path d="M${x} ${y - s * 1.05} l${s * .22} ${s * .18} v${s * .3} l-${s * .22} ${s * .18} l-${s * .22} -${s * .18} v-${s * .3}z" fill="${col}" class="gl" stroke="#ffffff88" stroke-width=".8"/><path d="M${x} ${y - s * 1.05} l${s * .22} ${s * .18} l-${s * .22} ${s * .12}z" fill="#ffffff66"/></g>`;
+  else ok = `<g class="ok"><ellipse cx="${x}" cy="${y}" rx="${s * .62}" ry="${s * .2}" fill="#4b545e" stroke="#2b3036" stroke-width="1.4"/><ellipse cx="${x}" cy="${y - s * .04}" rx="${s * .5}" ry="${s * .15}" fill="none" stroke="${col}" stroke-width="2" opacity=".7"/><path d="M${x} ${y - s * 1.4} L${x + s * .32} ${y - s * .9} L${x + s * .2} ${y - s * .25} H${x - s * .2} L${x - s * .32} ${y - s * .9}z" fill="${col}" class="gl" stroke="#ffffffaa" stroke-width="1"/><path d="M${x} ${y - s * 1.4} L${x + s * .32} ${y - s * .9} L${x} ${y - s * .7}z" fill="#ffffff70"/><path d="M${x} ${y - s * .7} L${x - s * .32} ${y - s * .9} L${x - s * .2} ${y - s * .25}z" fill="#00000030"/></g>`;
+  return `<g class="ob ${kind}" data-k="${k}">${ok}${ru}</g>`;
+}
+const LN_MINION = col => `<g class="mn"><g class="mb"><rect class="lg1" x="-4" y="-7" width="3" height="7" rx="1" fill="#3a3f46"/><rect class="lg2" x="1" y="-7" width="3" height="7" rx="1" fill="#3a3f46"/><path d="M-6 -6 h12 l-1.5 -10 h-9z" fill="${col}" stroke="#14181c" stroke-width=".8"/><path d="M-4.5 -12 h9" stroke="#d9c08a" stroke-width="1.4"/><circle cy="-20" r="5" fill="#b9c0c9" stroke="#14181c" stroke-width=".8"/><rect x="0" y="-21" width="5" height="1.8" fill="#14181c"/><path d="M-4 -24 q4 -5 8 -1" stroke="${col}" stroke-width="2.4" fill="none" stroke-linecap="round"/><ellipse cx="-6.5" cy="-11" rx="3.4" ry="5" fill="#7a5a32" stroke="#d9c08a" stroke-width="1"/><g class="sw"><rect x="5.5" y="-25" width="2" height="13" rx=".8" fill="#e8eef5" stroke="#5a6470" stroke-width=".5"/><rect x="3.8" y="-13" width="5.4" height="1.8" fill="#8a6a3a"/></g></g></g>`;
+function laneSync() {
+  const G = S.G, me = S.me, game = document.querySelector('#app .game');
+  const want = !!(G && game && S.view === 'game' && S.score === 'lane' && G.P.length === 2 && G.format !== '2v2');
+  let room = 0, fit = false, tb, lg;
+  if (want) {
+    game.classList.remove('mlane-fit');
+    tb = game.querySelector('.table').getBoundingClientRect(); const lgEl = game.querySelector('.side-log'); lg = lgEl && lgEl.offsetWidth ? lgEl.getBoundingClientRect() : null;
+    const col = (lg ? lg.left : innerWidth);
+    room = Math.min(tb.left, col - tb.right);
+    if (room < 104 && col - 240 >= 960) { game.classList.add('mlane-fit'); fit = true; tb = game.querySelector('.table').getBoundingClientRect(); room = Math.min(tb.left, col - tb.right); }
+  }
+  const on = want && room >= 104;
+  document.body.classList.toggle('mlane-on', on);
+  if (!on) { if (game) game.classList.remove('mlane-fit'); if (LN.el) LN.el.hidden = true; return; }
+  if (!LN.el) { LN.el = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'mlanes' })); LN.el.setAttribute('aria-hidden', 'true'); }
+  LN.el.hidden = false;
+  const tgt = G.target || RB.WIN, op = others(G, me)[0], w = Math.min(150, Math.round(room - 18)), h = Math.max(320, innerHeight - 20);
+  const col = lg ? lg.left : innerWidth, xs = [Math.round(tb.left / 2 - w / 2), Math.round((tb.right + col) / 2 - w / 2)];
+  const seats = [op, me], key = [G.id || '', seats.join(), w, h, xs.join(), tgt, document.documentElement.dataset.theme || ''].join('|');
+  if (key !== LN.key) { // draw both lanes again (new game, new size or new seats)
+    LN.key = key; LN.L = [];
+    LN.el.innerHTML = seats.map((pi, side) => {
+      const L = { pi, w, h, x: xs[side], ph: side ? 1.3 : 0.2 }, foe = side ? op : me, mc = lnCol(seatColor(G, pi, me)), oc = lnCol(seatColor(G, foe, me));
+      L.mc = mc; L.oc = oc; LN.L[side] = L;
+      const pts = Array.from({ length: 41 }, (_, i) => lnPt(L, i / 40)), d = 'M' + pts.map(p => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' L');
+      const s = Math.max(16, w * .2), kinds = lnKinds(tgt), sp = lnPt(L, 0);
+      const obs = kinds.map((kind, k) => { const p = lnPt(L, lnT(k, tgt)); return lnObSvg(kind, p.x, p.y, kind === 'nx' ? s * 1.25 : kind === 'inh' ? s * .85 : s, oc, k); }).join('');
+      return `<div class="mlane" style="left:${L.x}px;width:${w}px;height:${h}px;--mc:${mc}"><span class="mlane-who" style="--c:${mc}">${esc(G.names[pi])}</span><svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+        <path d="${d}" fill="none" stroke="#1f190f" stroke-width="${(w * .36).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" opacity=".75"/>
+        <path d="${d}" fill="none" stroke="#6f5c3b" stroke-width="${(w * .28).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${d}" fill="none" stroke="#8d7852" stroke-width="2" stroke-dasharray="3 14" opacity=".6"/>
+        <ellipse cx="${sp.x}" cy="${sp.y}" rx="${(w * .3).toFixed(1)}" ry="${(s * .45).toFixed(1)}" fill="${mc}" opacity=".35" stroke="${mc}" stroke-width="2"/>
+        ${obs}<g class="mnw">${LN_MINION(mc)}</g></svg></div>`;
+    }).join('');
+    seats.forEach((pi, side) => { const L = LN.L[side]; L.svg = LN.el.children[side].querySelector('svg'); L.mn = L.svg.querySelector('.mnw'); L.minion = L.svg.querySelector('.mn'); });
+    LN.st = {};
+  }
+  seats.forEach((pi, side) => {
+    const L = LN.L[side], sc = Math.max(0, Math.min(tgt, scoreOf(G, pi)));
+    let st = LN.st[pi];
+    const rest = n => n ? lnT(n - 1, tgt) - 0.045 : 0.0; // where the minion waits after taking n objectives
+    if (!st || sc < st.shown || RM()) { st = LN.st[pi] = { shown: sc, t: rest(sc), q: [] }; lnDead(L, sc); lnPlace(L, st.t, 1); return; }
+    while (st.shown + st.q.length < sc) st.q.push(st.shown + st.q.length);
+    if (st.q.length && !st.busy) lnRun(L, st, tgt);
+  });
+}
+function lnDead(L, n) { L.svg.querySelectorAll('.ob').forEach(o => o.classList.toggle('dead', +o.dataset.k < n)); }
+function lnPlace(L, t, dir) { const p = lnPt(L, t), s = Math.max(1, L.w / 66); L.mn.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${(dir < 0 ? -s : s).toFixed(2)} ${s.toFixed(2)})`); }
+function lnScreen(L, t) { const p = lnPt(L, t), r = L.svg.getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; }
+// walk to the next objective, hit it until it breaks, then go on to the next if more points came in
+function lnRun(L, st, tgt) {
+  const k = st.q.shift(); if (k === undefined) { st.busy = false; L.minion.classList.remove('walk', 'hit'); return; }
+  st.busy = true;
+  const to = lnT(k, tgt) - 0.045, from = st.t, ms = Math.max(500, Math.abs(to - from) * 5200), t0 = performance.now();
+  L.minion.classList.add('walk'); L.minion.classList.remove('hit');
+  const step = now => {
+    if (!L.svg.isConnected) { st.busy = false; return; }
+    const e = Math.min(1, (now - t0) / ms), t = from + (to - from) * e, p0 = lnPt(L, st.t), p1 = lnPt(L, t);
+    st.t = t; lnPlace(L, t, p1.x < p0.x - .05 ? -1 : 1);
+    if (e < 1) { requestAnimationFrame(step); return; }
+    L.minion.classList.remove('walk'); L.minion.classList.add('hit');
+    const ob = L.svg.querySelector(`.ob[data-k="${k}"]`), big = ob && ob.classList.contains('nx'), hits = big ? 4 : 3;
+    let n = 0;
+    const strike = () => {
+      if (!L.svg.isConnected) { st.busy = false; return; }
+      const pt = lnScreen(L, lnT(k, tgt)); pt.y -= L.w * .12;
+      pSparks(pt, '#ffe2a0', 6, { speed: 4, g: .15 });
+      if (ob) ob.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(1.5px)' }, { transform: 'translateX(-1.5px)' }, { transform: 'translateX(0)' }], { duration: 160 });
+      if (++n < hits) { setTimeout(strike, 300); return; }
+      setTimeout(() => {
+        if (ob) ob.classList.add('dead');
+        const r = { left: pt.x - L.w * .2, right: pt.x + L.w * .2, top: pt.y - L.w * .2, bottom: pt.y + L.w * .12, width: L.w * .4, height: L.w * .32 };
+        pImpact(r, L.oc, big ? 1.8 : 1); pSparks(pt, L.oc, big ? 30 : 12, { speed: big ? 9 : 5, g: .2 });
+        if (big) { pAdd({ shape: 'ring', x: pt.x, y: pt.y, r0: 8, r1: L.w * 1.1, size: 5, life: 800, color: L.oc }); pShake(6); }
+        lnSnd(big);
+        st.shown = k + 1; L.minion.classList.remove('hit');
+        setTimeout(() => lnRun(L, st, tgt), 260);
+      }, 220);
+    };
+    setTimeout(strike, 120);
+  };
+  requestAnimationFrame(step);
+}
+// a structure crumbles: a short low thud of filtered noise (the nexus a deeper, longer one)
+function lnSnd(big) {
+  const ctx = audio(); if (!ctx || !BUS) return;
+  const len = big ? 1.1 : 0.45, b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, big ? 1.6 : 2.4);
+  const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime;
+  src.buffer = b; f.type = 'lowpass'; f.frequency.setValueAtTime(big ? 900 : 1400, t); f.frequency.exponentialRampToValueAtTime(big ? 120 : 260, t + len);
+  g.gain.value = big ? 0.5 : 0.28; src.connect(f); f.connect(g); g.connect(BUS.fx); src.start(t);
+}
+addEventListener('resize', () => { if (S.view === 'game') laneSync(); });
+
 /* table-wide moments: new turn banner, scoring pops, combat and conquer flashes */
 function boardEvents() {
   const G = S.G, me = S.me;
@@ -2576,6 +2688,7 @@ function settingsHtml() {
   <div class="setrow"><span>Card size</span><span class="chips">${sz}</span></div>
   <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
   <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
+  <div class="setrow"><span>Score display <small class="muted">${S.score === 'lane' ? 'In 1v1 on a wide screen, each side sends a minion down a lane in the space beside the board, taking a tower, inhibitor or the nexus for every point. Elsewhere it shows inhibitors.' : S.score === 'simple' ? 'A plain row of points.' : 'Each point is an inhibitor, and the last one is the nexus.'}</small></span><span class="chips" role="group" aria-label="Score display">${[['rift', 'Inhibitors'], ['simple', 'Simple'], ['lane', 'Minion lane']].map(([v, t]) => `<button class="chip" data-act="score" data-v="${v}" aria-pressed="${S.score === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>3D champions <small class="muted">${M3DX.nogl ? 'This browser can\'t draw 3D, so champions stay as cards here.' : M3D_HAVE.length || M3DX.test ? 'Champions on a battlefield stand on their card as 3D models, use an ability when a fight starts and fall when they die. Turn off on slower phones.' : 'Coming soon: champions on a battlefield will stand on their card as 3D models.'}</small></span><span class="chips" role="group" aria-label="3D champions">${[[true, 'On'], [false, 'Off']].map(([v, t]) => `<button class="chip" data-act="m3d" data-v="${v ? 1 : 0}" aria-pressed="${(S.m3d !== false) === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>Cards others play pop up <small class="muted">${S.revpos === 'side' ? 'Shown above the buttons, under the log on wide screens.' : 'Shown big in the middle of the screen.'}</small></span><span class="chips" role="group" aria-label="Where played cards pop up">${[['middle', 'In the middle'], ['side', 'Above the buttons']].map(([v, t]) => `<button class="chip" data-act="revpos" data-v="${v}" aria-pressed="${(S.revpos || 'middle') === v}">${t}</button>`).join('')}</span></div>
   <h3 class="set-h">Gameplay</h3>
@@ -2899,14 +3012,15 @@ document.addEventListener('click', async e => {
     case 'csz': S.csz = +t.dataset.v || 1; store.set('csz', S.csz); rerenderForSettings(); refreshSettings(); return;
     case 'sndtest': { if (!audio()) { toast('Sound is off or the volume is at 0'); return; } if (t.dataset.k === 'alert') chime('turn'); else sfxBurn(); return; }
     case 'tipreset': S.tipSeen = []; store.set('tipseen', []); toast(S.coach ? 'Tips will show again as things come up' : 'Tips will show again once you turn on Tips while I play'); return;
+    case 'score': S.score = ['rift', 'simple', 'lane'].includes(t.dataset.v) ? t.dataset.v : 'rift'; store.set('score', S.score); if (S.G && S.view === 'game') render(); refreshSettings(); return;
     case 'm3d': S.m3d = t.dataset.v === '1'; store.set('m3d', S.m3d); if (S.G && S.view === 'game') m3dSync(); refreshSettings(); return;
     case 'revpos': S.revpos = t.dataset.v === 'side' ? 'side' : 'middle'; store.set('revpos', S.revpos); document.querySelectorAll('.playrev').forEach(x => x.remove()); refreshSettings(); return;
     case 'histtog': { S.histOpen = !S.histOpen; store.set('histopen', S.histOpen); document.querySelectorAll('.chist').forEach(x => { x.outerHTML = histHtml(); }); return; }
     case 'setreset': {
       if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
-      Object.assign(S, { layout: 'classic', revpos: 'middle', m3d: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: 650 });
+      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: 650 });
       S.art = S.artPref && S.artOk;
-      [['layout', 'classic'], ['revpos', 'middle'], ['m3d', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', 650]].forEach(([k, v]) => store.set(k, v));
+      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', 650]].forEach(([k, v]) => store.set(k, v));
       setVolumes(); render(); refreshSettings(); toast('Settings restored'); return;
     }
     case 'logsheet': openLog(); return;
@@ -2993,7 +3107,7 @@ window.addEventListener('hashchange', () => { const h = location.hash.slice(1); 
 window.addEventListener('beforeunload', e => { if (S.G && S.G.win === null && S.view === 'game' && !(S.mode === 'watch' && !S.net)) { e.preventDefault(); e.returnValue = ''; } });
 
 // test hook: ?debug exposes the UI state for automated checks
-if (/[?&]debug\b/.test(location.search)) window.__rift = { S, M3DX, m3dFight, abilityFx, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
+if (/[?&]debug\b/.test(location.search)) window.__rift = { S, LN, laneSync, M3DX, m3dFight, abilityFx, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
 // ?debug&demo=baron: once your first turn starts, put Baron Nashor in your hand with runes to pay for it (for checking its entrance)
 if (/[?&]debug\b/.test(location.search) && /[?&]demo=baron\b/.test(location.search)) {
   const iv = setInterval(() => {
