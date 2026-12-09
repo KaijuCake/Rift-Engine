@@ -3609,8 +3609,41 @@ function overlayHtml() {
     <div class="mull" style="--cw:clamp(96px,22vw,150px);--ch:calc(var(--cw) * 1.396)">${G.P[me].hand.map(u => cardHtml(G.O[u], 'big ' + (S.picks.includes(u) ? 'pick' : '')).replace('data-u=', 'data-mu=')).join('')}</div>
     <button class="btn pri" data-act="mull">${S.picks.length ? 'Redraw ' + S.picks.length : 'Keep hand'}</button></div></div>`;
   }
-  if (G.win !== null) return endScreen(G);
+  if (G.win !== null) return endReady(G) ? endScreen(G) : '';
   return '';
+}
+/* The end screen waits for the winning play to finish: a short beat after the win, then until no card, spell,
+   particle, dragon or lane animation is still running, and never longer than END_MAX. */
+const END = { key: null, ready: false, t: 0, at: 0 };
+const END_MAX = 7000;
+const endKey = G => `${G.gid}|${G.win}|${G.tn}`;
+function endMin() { return S.endMin != null ? S.endMin : RM() ? 600 : 1600; }
+function fxRunning() {
+  if (PFX.ps.length) return true;
+  if (S.elderHide && S.elderHide.until > Date.now()) return true;
+  if ((S.fxHold || 0) > Date.now() || (S.rimHold || 0) > Date.now()) return true;
+  if (Object.values(LN.st || {}).some(st => st && st.busy)) return true;
+  if (document.querySelector('.ghost:not(.dragghost),.burst,.ring,.reveal,.playrev,.drgfx,.burnc,.fxl,.sigil,.firering,.fireflash,.voidring,.voidflash,.turnban')) return true;
+  try {
+    return document.getAnimations().some(a => {
+      if (a.playState !== 'running') return false;
+      const t = a.effect && a.effect.getComputedTiming && a.effect.getComputedTiming();
+      if (!t || !isFinite(t.endTime)) return false; // looping scenery never ends, so it doesn't hold the screen back
+      const el = a.effect.target; return !(el && el.closest && el.closest('.cover'));
+    });
+  } catch (e) { return false; }
+}
+function endReady(G) {
+  const k = endKey(G);
+  if (END.key !== k) { clearTimeout(END.t); END.key = k; END.ready = false; END.at = Date.now(); END.t = setTimeout(endPoll, endMin()); }
+  return END.ready;
+}
+function endPoll() {
+  const G = S.G; if (!G || G.win === null || endKey(G) !== END.key) return;
+  if (Date.now() - END.at < END_MAX && fxRunning()) { END.t = setTimeout(endPoll, 200); return; }
+  END.ready = true;
+  if (S.view !== 'game' || document.querySelector('#app .cover')) { if (S.view === 'game') renderGame(); return; }
+  const app = $('#app'); if (app) app.insertAdjacentHTML('beforeend', steadyOverlay(endScreen(G)));
 }
 
 /* The match end screen: who won from this player's side, every final score, the best-of-3 standing, and what to do next */
@@ -4349,7 +4382,7 @@ window.addEventListener('hashchange', () => { const h = location.hash.slice(1); 
 window.addEventListener('beforeunload', e => { if (S.G && S.G.win === null && S.view === 'game' && !(S.mode === 'watch' && !S.net)) { e.preventDefault(); e.returnValue = ''; } });
 
 // test hook: ?debug exposes the UI state for automated checks
-if (/[?&]debug\b/.test(location.search)) window.__rift = { S, spellFx, LN, laneSync, M3DX, m3dFight, abilityFx, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
+if (/[?&]debug\b/.test(location.search)) window.__rift = { S, END, endReady, spellFx, LN, laneSync, M3DX, m3dFight, abilityFx, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
 // ?debug&demo=baron: once your first turn starts, put Baron Nashor in your hand with runes to pay for it (for checking its entrance)
 if (/[?&]debug\b/.test(location.search) && /[?&]demo=baron\b/.test(location.search)) {
   const iv = setInterval(() => {

@@ -69,6 +69,8 @@ function fakeNet(w, label) {
   ok(S.view === 'game' && S.G, 'Stay keeps the match going');
   // ---- end screen
   S.G.win = me; S.G.phase = 'over'; R.renderGame(); await wait(30);
+  ok(!L.document.querySelector('.endcard'), 'the end screen holds back while the last play finishes');
+  for (let k = 0; k < 60 && !L.document.querySelector('.endcard'); k++) await wait(100);
   const ec = L.document.querySelector('.endcard');
   ok(ec && ec.querySelectorAll('.erow').length === 2 && ec.querySelector('.erow.w') && ec.querySelector('[data-act="rematch"]') && ec.querySelector('[data-act="leave"]') && /Back to menu/.test(ec.textContent), 'end screen shows the winner, both scores and Rematch / Back to menu');
   S.match = { bo: 3, wins: [1, 0], game: 1 }; R.renderGame(); await wait(20);
