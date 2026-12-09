@@ -7,7 +7,7 @@ const RB = window.RB, NET = window.RiftNet;
 const IN_CLAUDE = !!(window.claude && window.claude.use);
 const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rift.' + k, JSON.stringify(v)); } catch (e) {} } };
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), m3d: store.get('m3d', true), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   preview: null, previewName: '', importText: '', tempDeck: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
@@ -1083,6 +1083,7 @@ function renderGame() {
   hideLanding();
   playVfx(fresh, before && before.gid === G.gid ? before : null);
   boardEvents();
+  m3dSync();
   playReveals();
   clockUI();
   if (S.sheet && S.sheetKind === 'pool') $('#sheetPn').innerHTML = poolSheetHtml();
@@ -1287,7 +1288,7 @@ function runAnim(before, skip) {
     const o = G.O[u];
     if (!o) { ghost(b, null, { die: true }); continue; }
     if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); if (!RM() && !document.querySelector('.playrev, .reveal')) { const cc = C_(o), at = { x: innerWidth / 2, y: innerHeight * 0.42 }, sz = Math.min(150, innerWidth * .28); pSigil(at, domCol(cc), sz, { delay: 260, ms: 950 }); pSparks(at, domCol(cc), 26, { speed: 9, g: .05, delay: 1000, white: .4 }); } continue; }
-    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { burst(b.r, '#e0483e', 'Dies'); pShatter(b.r, domCol(C_(o))); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
+    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { burst(b.r, '#e0483e', 'Dies'); pShatter(b.r, domCol(C_(o))); if (M3DX.mod) M3DX.mod.die(u, b.r); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
     else if (o.zone === 'deck') ghost(b, piles['deck' + o.own]);
     else if (o.zone === 'hand') ghost(b, piles['hand' + o.own]);
   }
@@ -2099,6 +2100,86 @@ function pShake(px) {
   const a = px || 4; el.animate([{ translate: '0 0' }, { translate: `${a}px ${-a * .5}px` }, { translate: `${-a * .8}px ${a * .4}px` }, { translate: `${a * .4}px ${a * .3}px` }, { translate: '0 0' }], { duration: 260, easing: 'ease-out' });
 }
 
+/* ------------------------------------------------------------ 3D champions (m3d.js and three.js load only when one is on a battlefield) */
+// champions with a model in /models: its file, the ability it uses when a fight begins, and words to find that animation by
+const M3D = {
+  Ahri: { file: 'ahri.glb', fx: 'charm', atk: ['spell3'] },
+  Jinx: { file: 'jinx.glb', fx: 'rocket', atk: ['spell4'] },
+  Yasuo: { file: 'yasuo.glb', fx: 'tempest', atk: ['spell1'] },
+  Garen: { file: 'garen.glb', fx: 'strike', atk: ['spell1'] },
+  Darius: { file: 'darius.glb', fx: 'guillotine', atk: ['spell4'] },
+};
+const M3D_HAVE = []; // the champions whose model file is in /models so far
+const M3DX = { p: null, mod: null, fail: false, test: /[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search) };
+const m3dOn = () => S.m3d !== false && !RM() && !M3DX.fail && !/jsdom/i.test(navigator.userAgent);
+function m3dSpec(o) {
+  const c = o && C_(o); if (!c || c.type !== 'U' || c.sup !== 'Champion' || o.fd) return null;
+  const n = c.name.split(',')[0], a = M3D[n]; if (!a || !(M3DX.test || M3D_HAVE.includes(n))) return null;
+  return { name: n, url: 'models/' + (M3DX.test ? 'test.glb' : a.file), spec: a };
+}
+function m3dLoad() { if (!M3DX.p) M3DX.p = import('./m3d.js').then(m => (M3DX.mod = m)).catch(e => { console.warn('3D champions unavailable', e); M3DX.fail = true; return null; }); return M3DX.p; }
+function m3dSync() {
+  const G = S.G;
+  if (!G || S.view !== 'game' || !m3dOn()) { if (M3DX.mod) M3DX.mod.clear(); return; }
+  const list = [];
+  for (const o of Object.values(G.O)) if (o && o.zone === 'bf') { const m = m3dSpec(o); if (m) list.push({ uid: o.uid, url: m.url, spec: m.spec }); }
+  if (!list.length && !M3DX.mod) return;
+  m3dLoad().then(m => { if (m && S.view === 'game') m.sync(list); });
+}
+const cdAt = r => [...document.querySelectorAll('#app .cd[data-u]')].find(e => { const q = e.getBoundingClientRect(); return Math.abs(q.left - r.left) < 3 && Math.abs(q.top - r.top) < 3; }); // the card now at a spot
+const cdRect = uid => { const el = document.querySelector(`#app .cd[data-u="${uid}"]`); return el ? el.getBoundingClientRect() : null; };
+// a fight begins at battlefield i: attackers use their ability first, then defenders answer
+function m3dFight(i) {
+  if (!m3dOn()) return;
+  const G = S.G, us = RB.unitsAt(G, i), role = u => RB.combatRole(G, u);
+  const order = us.filter(u => role(u) === 'att').concat(us.filter(u => role(u) !== 'att'));
+  let k = 0;
+  for (const u of order) {
+    const m = m3dSpec(u); if (!m) continue;
+    const foe = us.find(v => v.ctl !== u.ctl), fuid = foe && foe.uid;
+    setTimeout(() => m3dLoad().then(mod => {
+      if (!mod || !mod.has(u.uid)) return;
+      const tr = (fuid !== undefined && cdRect(fuid)) || bfRect(card(S.G.bfs[i].c).name); if (!tr) return;
+      mod.attack(u.uid, mid(tr), () => { const sr = cdRect(u.uid), tr2 = (fuid !== undefined && cdRect(fuid)) || tr; abilityFx(m.spec.fx, sr, tr2); });
+    }), 260 + k++ * 560);
+  }
+}
+/* each champion's ability, drawn over the table when its attack lands: from the model's chest (src card rect) to the target rect */
+function abilityFx(kind, sr, tr) {
+  if (RM() || !tr) return;
+  const t = mid(tr), a = sr ? { x: sr.left + sr.width / 2, y: sr.top + sr.height * .1 } : { x: t.x, y: t.y - 80 };
+  switch (kind) {
+    case 'charm': { // a heart flies out and wraps the target in pink
+      pAdd({ shape: 'glyph', ch: '♥', x: a.x, y: a.y, path: [a, { x: (a.x + t.x) / 2, y: Math.min(a.y, t.y) - 40 }, t], ease: k => k, trail: true, size: 30, life: 520, color: '#ff6fb5', hold: 8, end: () => {
+        pAdd({ shape: 'ring', x: t.x, y: t.y, r0: tr.width * .2, r1: tr.width * .8, size: 4, life: 600, color: '#ff6fb5' });
+        pMotes(tr, '#ff8cc6', 12, -1, { ch: '♥' }); pSparks(t, '#ffb3d9', 14, { speed: 5, g: 0 });
+        const el = cdAt(tr);
+        if (el) el.animate([{ translate: '0 0', filter: 'none' }, { translate: `${(a.x - t.x) * .08}px ${(a.y - t.y) * .08}px`, filter: 'drop-shadow(0 0 10px #ff6fb5) saturate(1.4)' }, { translate: '0 0', filter: 'none' }], { duration: 700, easing: EASE });
+      } });
+      break;
+    }
+    case 'rocket': // a rocket arcs over trailing smoke and blows up
+      pFly(a, t, '#ff7a2a', { ms: 620, size: 7, lift: 90, end: () => { pImpact(tr, '#ff7a2a', 1.6); pSparks(t, '#ffd36a', 26, { speed: 9, g: .2, white: .3 }); pShake(6); } });
+      for (let i = 0; i < 10 * lite(); i++) pAdd({ shape: 'smoke', solid: true, x: a.x, y: a.y, path: [a, { x: (a.x + t.x) / 2, y: Math.min(a.y, t.y) - 90 }, t], ease: k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2, size: rnd(6, 10), life: 620, delay: i * 30, color: 'rgba(180,180,190,.35)' });
+      break;
+    case 'tempest': { // a whirlwind rolls across to the target and throws it up
+      const n = 9;
+      for (let i = 0; i <= n; i++) { const k = i / n, x = a.x + (t.x - a.x) * k, y = a.y + (t.y - a.y) * k; for (let j = 0; j < 3; j++) pAdd({ shape: 'ring', x, y: y - j * 10, r0: 6 + j * 5, r1: 18 + j * 8, squash: .35, size: 2.5, life: 380, delay: i * 45 + j * 20, color: j ? '#bfe6ff' : '#ffffff' }); }
+      setTimeout(() => { pAdd({ shape: 'ring', x: t.x, y: t.y, r0: 8, r1: tr.width * .9, squash: .4, size: 4, life: 600, color: '#9fd8ff' }); pSparks(t, '#dff3ff', 16, { speed: 6, g: 0 }); const el = cdAt(tr); if (el) el.animate([{ translate: '0 0', rotate: '0deg' }, { translate: '0 -22px', rotate: '12deg', offset: .4 }, { translate: '0 0', rotate: '0deg' }], { duration: 640, easing: EASE }); }, n * 45);
+      break;
+    }
+    case 'strike': // a golden blade comes down on the target
+      pAdd({ shape: 'beam', x: t.x, y: t.y - tr.height * .3, h: tr.height * 1.6, size: tr.width * .3, life: 360, color: '#ffd76a', a: .7 });
+      pSlash(tr, '#ffd76a', 10); pAdd({ shape: 'ring', x: t.x, y: t.y, r0: tr.width * .2, r1: tr.width * .7, size: 4, life: 480, color: '#ffe9a8' }); pStun(tr);
+      break;
+    case 'guillotine': // a huge red axe swings down
+      pAdd({ shape: 'slash', x1: t.x - tr.width * .1, y1: tr.top - tr.height * .6, x2: t.x + tr.width * .05, y2: tr.bottom, x: 0, y: 0, size: 14, life: 460, color: '#e0182e' });
+      setTimeout(() => { pAdd({ x: t.x, y: t.y, size: tr.width * .35, life: 260, color: '#ff2a3a', a: .8 }); pSparks(t, '#b0101e', 22, { speed: 8, g: .25 }); pShake(7); }, 160);
+      break;
+    default: pSlash(tr, '#ffb347', 8);
+  }
+}
+
 /* table-wide moments: new turn banner, scoring pops, combat and conquer flashes */
 function boardEvents() {
   const G = S.G, me = S.me;
@@ -2148,6 +2229,7 @@ function fightFx(name, combat) {
     if (role === 'att' && RB.kwOf(G, u, 'assault')) { pSparks({ x: mid(ur).x, y: ur.bottom - 4 }, '#ff5a47', 12, { angle: -Math.PI / 2, spread: .5, speed: 7, g: -.02, jx: ur.width * .3 }); burst(ur, '#ff5a47', 'Assault'); }
     if (role === 'def' && RB.kwOf(G, u, 'shield')) { pAdd({ shape: 'ring', ...mid(ur), r0: ur.width * .3, r1: ur.width * .7, size: 4, life: 600, color: '#6fb0ff' }); burst(ur, '#6fb0ff', 'Shield'); }
   }
+  if (combat) m3dFight(i);
 }
 function flashBf(name, color, clash, conquer) {
   const i = S.G.bfs.findIndex(b => card(b.c).name === name); if (i < 0) return;
@@ -2494,6 +2576,7 @@ function settingsHtml() {
   <div class="setrow"><span>Card size</span><span class="chips">${sz}</span></div>
   <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
   <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
+  <div class="setrow"><span>3D champions <small class="muted">${M3D_HAVE.length || M3DX.test ? 'Champions on a battlefield stand on their card as 3D models, use an ability when a fight starts and fall when they die. Turn off on slower phones.' : 'Coming soon: champions on a battlefield will stand on their card as 3D models.'}</small></span><span class="chips" role="group" aria-label="3D champions">${[[true, 'On'], [false, 'Off']].map(([v, t]) => `<button class="chip" data-act="m3d" data-v="${v ? 1 : 0}" aria-pressed="${(S.m3d !== false) === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>Cards others play pop up <small class="muted">${S.revpos === 'side' ? 'Shown above the buttons, under the log on wide screens.' : 'Shown big in the middle of the screen.'}</small></span><span class="chips" role="group" aria-label="Where played cards pop up">${[['middle', 'In the middle'], ['side', 'Above the buttons']].map(([v, t]) => `<button class="chip" data-act="revpos" data-v="${v}" aria-pressed="${(S.revpos || 'middle') === v}">${t}</button>`).join('')}</span></div>
   <h3 class="set-h">Gameplay</h3>
   <label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
@@ -2816,13 +2899,14 @@ document.addEventListener('click', async e => {
     case 'csz': S.csz = +t.dataset.v || 1; store.set('csz', S.csz); rerenderForSettings(); refreshSettings(); return;
     case 'sndtest': { if (!audio()) { toast('Sound is off or the volume is at 0'); return; } if (t.dataset.k === 'alert') chime('turn'); else sfxBurn(); return; }
     case 'tipreset': S.tipSeen = []; store.set('tipseen', []); toast(S.coach ? 'Tips will show again as things come up' : 'Tips will show again once you turn on Tips while I play'); return;
+    case 'm3d': S.m3d = t.dataset.v === '1'; store.set('m3d', S.m3d); if (S.G && S.view === 'game') m3dSync(); refreshSettings(); return;
     case 'revpos': S.revpos = t.dataset.v === 'side' ? 'side' : 'middle'; store.set('revpos', S.revpos); document.querySelectorAll('.playrev').forEach(x => x.remove()); refreshSettings(); return;
     case 'histtog': { S.histOpen = !S.histOpen; store.set('histopen', S.histOpen); document.querySelectorAll('.chist').forEach(x => { x.outerHTML = histHtml(); }); return; }
     case 'setreset': {
       if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
-      Object.assign(S, { layout: 'classic', revpos: 'middle', tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: 650 });
+      Object.assign(S, { layout: 'classic', revpos: 'middle', m3d: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: 650 });
       S.art = S.artPref && S.artOk;
-      [['layout', 'classic'], ['revpos', 'middle'], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', 650]].forEach(([k, v]) => store.set(k, v));
+      [['layout', 'classic'], ['revpos', 'middle'], ['m3d', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', 650]].forEach(([k, v]) => store.set(k, v));
       setVolumes(); render(); refreshSettings(); toast('Settings restored'); return;
     }
     case 'logsheet': openLog(); return;
@@ -2909,7 +2993,7 @@ window.addEventListener('hashchange', () => { const h = location.hash.slice(1); 
 window.addEventListener('beforeunload', e => { if (S.G && S.G.win === null && S.view === 'game' && !(S.mode === 'watch' && !S.net)) { e.preventDefault(); e.returnValue = ''; } });
 
 // test hook: ?debug exposes the UI state for automated checks
-if (/[?&]debug\b/.test(location.search)) window.__rift = { S, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
+if (/[?&]debug\b/.test(location.search)) window.__rift = { S, M3DX, m3dFight, abilityFx, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
 // ?debug&demo=baron: once your first turn starts, put Baron Nashor in your hand with runes to pay for it (for checking its entrance)
 if (/[?&]debug\b/.test(location.search) && /[?&]demo=baron\b/.test(location.search)) {
   const iv = setInterval(() => {
@@ -2943,6 +3027,16 @@ if (/[?&]debug\b/.test(location.search) && /[?&]demo=showoff\b/.test(location.se
     const rc = d => RB.cards().find(c => c.type === 'R' && c.dom[0] === d).i;
     p.runes = ['Fury', 'Mind', 'Body', 'Order', 'Calm'].flatMap(d => Array(5).fill(0).map(() => ({ c: rc(d), exh: false })));
     renderGame(); toast('Demo: Show Off and Predict cards added to your hand');
+  }, 400);
+}
+// ?debug&demo=3d: every 3D champion uses the stand-in test model; your Ahri and Yasuo are ready at your base, enemy Darius and Jinx hold the first battlefield and Garen the second
+if (/[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search)) {
+  const iv = setInterval(() => {
+    const G = S.G; if (!G || G.phase !== 'main' || RB.actor(G) !== 0 || G.turn !== 0 || G.pend) return;
+    clearInterval(iv);
+    const put = (name, pi, where) => { const q = G.P[pi], u = q.deck.pop(), o = G.O[u], c = RB.cards().find(x => x.name.startsWith(name + ',') && x.type === 'U'); if (!c) return; o.c = c.i; o.own = pi; o.ctl = pi; o.exh = false; if (where === 'base') o.zone = 'base'; else { o.zone = 'bf'; o.bf = where; G.bfs[where].ctrl = pi; } };
+    put('Ahri', 0, 'base'); put('Yasuo', 0, 'base'); put('Darius', 1, 0); put('Jinx', 1, 0); put('Garen', 1, 1);
+    renderGame(); toast('Demo: move Ahri or Yasuo to a battlefield to start a fight');
   }, 400);
 }
 /* ------------------------------------------------------------ boot */
