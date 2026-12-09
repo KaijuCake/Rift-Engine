@@ -6,6 +6,7 @@ import { MeshoptDecoder } from './vendor/meshopt_decoder.mjs';
 const st = { r: null, scene: null, cam: null, cv: null, insts: new Map(), score: new Map(), tpl: new Map(), raf: 0, last: 0, w: 0, h: 0 };
 const PHONE = () => innerWidth < 700;
 const MAX = () => (PHONE() ? 6 : 12);
+const TEMPLATE_LIMIT = 24;
 
 function ensure() {
   if (st.r) { if (!st.cv.isConnected) document.body.appendChild(st.cv); return true; }
@@ -32,15 +33,45 @@ function size() {
 }
 
 function load(url) {
-  if (!st.tpl.has(url)) st.tpl.set(url, new Promise(res => {
+  let template = st.tpl.get(url);
+  if (template) st.tpl.delete(url); // Refresh the cached template's position.
+  else template = new Promise(res => {
     new T.GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(url, g => {
       g.scene.updateMatrixWorld(true);
       const box = new T.Box3().setFromObject(g.scene, true), sz = box.getSize(new T.Vector3()), c = box.getCenter(new T.Vector3());
       g.fit = { h: sz.y || 1, w: sz.x, d: sz.z, x: c.x, z: c.z, y: box.min.y };
       res(g);
     }, undefined, e => { console.warn('3D model failed to load', url, e); st.err = 'load ' + url + ' ' + (e && e.message || e); res(null); });
-  }));
-  return st.tpl.get(url);
+  });
+  st.tpl.set(url, template);
+  trimTemplates();
+  return template;
+}
+
+function trimTemplates() {
+  if (st.tpl.size <= TEMPLATE_LIMIT) return;
+  const active = new Set([...st.insts.values()].map(inst => inst.url));
+  for (const [url, pending] of st.tpl) {
+    if (st.tpl.size <= TEMPLATE_LIMIT) break;
+    if (active.has(url) || url.startsWith('models/score/')) continue;
+    st.tpl.delete(url);
+    pending.then(g => {
+      if (!g) return;
+      const resources = new Set(), images = new Set();
+      g.scene.traverse(o => {
+        if (o.geometry) resources.add(o.geometry);
+        for (const m of [].concat(o.material || [])) {
+          resources.add(m);
+          for (const texture of Object.values(m)) if (texture?.isTexture) {
+            resources.add(texture);
+            if (texture.source.data?.close) images.add(texture.source.data);
+          }
+        }
+      });
+      for (const resource of resources) resource.dispose();
+      for (const img of images) img.close();
+    });
+  }
 }
 
 // the first clip whose name contains one of the wanted words, else the first matching the fallback pattern
@@ -84,6 +115,7 @@ function drop(inst) {
     if (o.material) for (const m of [].concat(o.material)) m.dispose();
     if (o.isSkinnedMesh) o.skeleton.dispose();
   });
+  trimTemplates();
 }
 
 /* the champions that should be standing on the board now: [{ uid, url, spec }] */

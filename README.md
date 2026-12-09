@@ -8,6 +8,7 @@ A browser table for the **Riftbound** trading card game that runs the rules for 
 - **Community board:** share decks and play other players' decks.
 - **Ways to play:** 1v1, 3- and 4-player free-for-all, and 2v2, vs bots, pass-and-play, or online rooms of up to 4 with a 5-letter code (spectators, chat, rejoin, bots fill empty seats). Optional battlefield pick at game start and best-of-3 matches for 1v1. Roll for turn order, autopilot, hints and rewind.
 - **Table:** a mirrored playmat (legend and champion, base, deck and trash, rune row) with full-art battlefields on the centre line, drag a card to play or move it, card animations for draws, plays, moves, reveals, deaths and spell casts, and hover zoom.
+- **3D champions:** 104 full-size models from the champion pack, loaded on demand when a matching champion unit reaches a battlefield. Turn off 3D champions in Settings to show the cards alone.
 - **Card images** on the standalone site.
 - **How to play:** an optional guide on its own tab (12 short chapters, each with a three-line summary and the fine print folded away), a keyword glossary with search, a Rules button at the table, tappable keywords on cards, and opt-in tips for practice games that explain each new thing once.
 - **Settings:** one menu (the gear in the top bar, or Settings at the table) for sound on/off, master, card-effect and alert volume, board layout, card size, card images, animations, response skipping, bot speed and tips. Saved on the device.

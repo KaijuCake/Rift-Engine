@@ -2110,20 +2110,30 @@ function pShake(px) {
 }
 
 /* ------------------------------------------------------------ 3D champions */
-// champions with a model in /models: its file, the ability it uses when a fight begins, and words to find that animation by
-const M3D = {
-  Ahri: { file: 'ahri.glb', fx: 'charm', atk: ['Spell3_south'] },
-  Jinx: { file: 'jinx.glb', fx: 'rocket', atk: ['spell4'] },
-  Yasuo: { file: 'yasuo.glb', fx: 'tempest', atk: ['Spell1A'] },
-  Garen: { file: 'garen.glb', fx: 'strike', atk: ['spell1'] },
-  Darius: { file: 'darius.glb', fx: 'guillotine', atk: ['spell4'] },
+// Full-size model names in /models, with spaces and punctuation removed from the card's champion name.
+const CHAMPION_MODELS = new Set(`
+  ahri akali akshan ambessa anivia annie aphelios ashe azir bard blitzcrank caitlyn darius diana draven drmundo
+  ekko evelynn ezreal fiora fizz galio gangplank garen graves heimerdinger hwei illaoi irelia ivern janna
+  jarvaniv jax jayce jhin jinx kaisa karma karthus katarina kayle kayn kennen khazix kogmaw ksante leblanc
+  leesin leona lillia lucian lulu lux malzahar masteryi mel missfortune mordekaiser morgana nami nasus neeko
+  nidalee nilah nocturne orianna ornn poppy pyke qiyana reksai rell renataglasc renekton rengar riven rumble
+  seraphine sett shen sivir sona soraka swain syndra taric teemo tryndamere twistedfate udyr vayne vex vi
+  viktor volibear warwick xerath xinzhao yasuo yone yuumi zed ziggs zilean
+`.trim().split(/\s+/));
+const CHAMPION_ANIMATIONS = {
+  ahri: { fx: 'charm', atk: ['Spell3_south'] },
+  darius: { fx: 'guillotine', atk: ['spell4'] },
+  garen: { fx: 'strike', atk: ['spell1'] },
+  jinx: { fx: 'rocket', atk: ['spell4'] },
+  yasuo: { fx: 'tempest', atk: ['Spell1A'] },
 };
 const M3DX = { p: null, mod: null, fail: false, test: /[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search) };
 const m3dOn = () => S.m3d !== false && !RM() && !M3DX.fail && !/jsdom/i.test(navigator.userAgent);
 function m3dSpec(o) {
   const c = o && C_(o); if (!c || c.type !== 'U' || c.sup !== 'Champion' || o.fd) return null;
-  const a = M3D[c.name.split(',')[0]]; if (!a) return null;
-  return { url: 'models/' + a.file, spec: a };
+  const name = c.name.split(',')[0].normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!CHAMPION_MODELS.has(name)) return null;
+  return { url: 'models/' + name + '.glb', spec: CHAMPION_ANIMATIONS[name] || {} };
 }
 function m3dLoad() { if (!M3DX.p) M3DX.p = import('./m3d.js').then(m => (M3DX.mod = m)).catch(e => { console.warn('3D renderer unavailable', e); M3DX.fail = true; return null; }); return M3DX.p; }
 function m3dNoGL() { M3DX.fail = true; M3DX.nogl = true; }
