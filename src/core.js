@@ -404,6 +404,15 @@ const CFX = {
   'Sandstone Chimera': { when: /players only channel 1 rune at the start of their Channel Phase/i, f: fx => { fx.statics.push({ k: 'channelOne' }); fx.manual = []; } },
   'Otterpus': { when: /during their first or second turn, they draw 1 instead/i, f: fx => { fx.statics.push({ k: 'otterpus' }); fx.manual = []; } },
   // round 27: The Zero Drive (printed card: "+2 {M}. [Deathknell] — Banish me." on the equipped unit, missing from cards.json)
+  // round 28: Neeko, Blending In ("If Neeko is in your deck, choose up to 3 different legends in addition to your starting
+  // legend. When you play me, choose one of those Legends and add it to your Legend Zone while I'm on the board.")
+  // The extra legends are registered with the deck (deck.extra). Rulings: riftjudge #13156 (they aren't Champion Legends and
+  // don't change Domain Identity; they go when Neeko leaves), #13165 (verified: a replayed Neeko adds a new, ready legend).
+  'Neeko, Blending In': { when: /choose one of those Legends and add it to your Legend Zone while I'm on the board/i, f: fx => { fx.play = [{ op: 'neeko' }]; fx.manual = []; } },
+  // round 28: Svellsongur ("As this is attached to a unit, copy that unit's text to this Equipment's effect text ...")
+  // Ruling (riftjudge #567, #1975): only the unit's printed text is copied. The copy is Equipment effect text, which the unit
+  // has, so the unit's printed triggers fire again, its [Shield]/[Assault] add again and its auras count again.
+  'Svellsongur': { when: /copy that unit's text to this Equipment's effect text/i, f: fx => { fx.statics.push({ k: 'svCopy' }); fx.manual = []; } },
   'The Zero Drive': { when: /Play all units banished with this, ignoring their costs/i, f: fx => { fx.statics.push({ k: 'zeroDrive' }); fx.abilities.push({ cost: parseCost('{3}{Mind}'), ops: [{ op: 'zdPlay' }], restrict: 'Use only if unattached.', text: '{3}{Mind}, Banish this: Play all units banished with this, ignoring their costs. (Use only if unattached.)', manual: [] }); fx.manual = []; } },
   // round 26: Divine Judgment, Endless Riches, Orianna, Lady of Clockwork
   'Divine Judgment': { when: /Each player chooses 2 units, 2 gear, 2 runes, and 2 cards in their hands/i, f: fx => { fx.play = [{ op: 'divine' }]; fx.manual = []; } },
@@ -1407,14 +1416,15 @@ function decodeDeckCode(code) {
   if (ver >= 6) { const n = vi(); for (let k = 0; k < n; k++) legends.push(ref()); }
   return { main, side, champ, legends };
 }
-function encodeDeckCode(main, side, champ) {
+function encodeDeckCode(main, side, champ, legends) {
+  legends = legends || [];
   const parse = code => { const m = code.match(/^([A-Z0-9]+)-((?:R|SP)?\d+)([a-z*]?)$/); return m && { set: m[1], num: m[2], v: m[3] }; };
-  const all = [...main, ...side];
+  const all = [...main, ...side, ...legends.map(code => ({ code, count: 1 }))];
   if (all.some(c => !parse(c.code) || !(parse(c.code).set in SETS))) return null;
   const runeOrSp = all.some(c => /^(R|SP)/.test(parse(c.code).num)) || (champ && /^(R|SP)/.test(parse(champ).num));
   const special = all.some(c => /^SP/.test(parse(c.code).num));
   const hi = main.some(c => c.count > 12) || side.some(c => c.count > 3);
-  const ver = hi || special ? 5 : runeOrSp ? 4 : 3, flagged = runeOrSp;
+  const ver = legends.length ? 6 : hi || special ? 5 : runeOrSp ? 4 : 3, flagged = runeOrSp; // round 28: version 6 carries Neeko's legends
   const numBytes = n => { if (ver < 4 && !flagged) return varint(parseInt(n)); if (ver >= 5 && !flagged) return varint(parseInt(n));
     if (n.startsWith('SP')) return [2, ...varint(parseInt(n.slice(2)))]; if (n.startsWith('R')) return [1, ...varint(parseInt(n.slice(1)))]; return [0, ...varint(parseInt(n))]; };
   const groups = cards => { const g = new Map(); for (const c of cards) { const p = parse(c.code), k = SETS[p.set] * 10 + VARS[p.v]; if (!g.has(k)) g.set(k, { set: SETS[p.set], v: VARS[p.v], nums: [] }); g.get(k).nums.push(p.num); }
@@ -1429,20 +1439,21 @@ function encodeDeckCode(main, side, champ) {
   if (ver >= 5) out.push(flagged ? 1 : 0);
   section(main, 12); section(side, 3);
   if (champ) { const p = parse(champ); out.push(1, SETS[p.set], VARS[p.v], ...numBytes(p.num)); } else out.push(0);
+  if (ver >= 6) { out.push(...varint(legends.length)); for (const code of legends) { const p = parse(code); out.push(SETS[p.set], VARS[p.v], ...numBytes(p.num)); } }
   return b32enc(out);
 }
 
 /* ------------------------------------------------------------ deck model
    deck = {name, legend, champ, main:[idx...], runes:[idx...], bfs:[idx...], side:[idx...]} */
 function deckFromEntries(entries, champCode, name) {
-  const d = { name: name || '', legend: -1, champ: -1, main: [], runes: [], bfs: [], side: [], unknown: [] };
+  const d = { name: name || '', legend: -1, champ: -1, main: [], runes: [], bfs: [], side: [], extra: [], unknown: [] };
   for (const e of entries) {
     const idx = e.idx !== undefined ? e.idx : (e.code ? (CODES[e.code] ?? CODES[e.code.replace(/s$/, '*')] ?? -1) : findCard(e.name));
     if (idx < 0 || idx === undefined) { d.unknown.push(e.name || e.code); continue; }
     const c = CARDS[idx];
     for (let k = 0; k < e.count; k++) {
       if (e.section === 'side') d.side.push(idx);
-      else if (c.type === 'L') { if (d.legend < 0) d.legend = idx; }
+      else if (c.type === 'L') { if (d.legend < 0) d.legend = idx; else if (!d.extra.includes(idx)) d.extra.push(idx); } // round 28: more legends are Neeko's
       else if (c.type === 'R') d.runes.push(idx);
       else if (c.type === 'B') d.bfs.push(idx);
       else if (e.section === 'champ' && d.champ < 0) d.champ = idx;
@@ -1463,7 +1474,9 @@ function importDeck(input, name) {
   if (!s) throw new Error('Paste a deck code or a card list.');
   if (/^[A-Z2-7]{20,}=*$/i.test(s.replace(/\s/g, '')) && !/\d+\s*x?\s+[a-z]/i.test(s)) {
     const r = decodeDeckCode(s.replace(/\s/g, ''));
-    return deckFromEntries([...r.main.map(c => ({ code: c.code, count: c.count })), ...r.side.map(c => ({ code: c.code, count: c.count, section: 'side' }))], r.champ, name);
+    const d = deckFromEntries([...r.main.map(c => ({ code: c.code, count: c.count })), ...r.side.map(c => ({ code: c.code, count: c.count, section: 'side' }))], r.champ, name);
+    for (const code of r.legends || []) { const i = CODES[code] ?? CODES[code.replace(/s$/, '*')]; if (i !== undefined && CARDS[i].type === 'L' && i !== d.legend && !d.extra.includes(i)) d.extra.push(i); } // round 28: Neeko's legends
+    return d;
   }
   // text list
   let section = 'main'; const entries = [];
@@ -1499,12 +1512,12 @@ function exportDeckCode(d) {
     for (const [i, n] of E.runes) push(i, n);
     for (const [i, n] of E.bfs) push(i, n);
     const side = E.side.map(([i, n]) => ({ code: codeFor(i), count: n }));
-    return encodeDeckCode(main, side, d.champ >= 0 ? codeFor(d.champ) : null);
+    return encodeDeckCode(main, side, d.champ >= 0 ? codeFor(d.champ) : null, (d.extra || []).map(codeFor).filter(Boolean));
   } catch (e) { return null; }
 }
 function exportDeckText(d) {
   const E = deckEntries(d), L = [];
-  if (d.legend >= 0) L.push('Legend:', '1 ' + CARDS[d.legend].name);
+  if (d.legend >= 0) L.push('Legend:', '1 ' + CARDS[d.legend].name, ...(d.extra || []).map(i => '1 ' + CARDS[i].name)); // round 28: Neeko's legends follow the first
   if (d.champ >= 0) L.push('Champion:', '1 ' + CARDS[d.champ].name);
   L.push('MainDeck:', ...E.main.map(([i, n]) => n + ' ' + CARDS[i].name));
   if (E.bfs.length) L.push('Battlefields:', ...E.bfs.map(([i, n]) => n + ' ' + CARDS[i].name));
@@ -1518,6 +1531,10 @@ function validateDeck(d) {
   if (d.legend < 0) errs.push('No legend.');
   const L = d.legend >= 0 ? CARDS[d.legend] : null;
   if (d.champ < 0) warns.push('No chosen champion; the first matching champion unit will be used if any.');
+  { const nk = [...d.main, ...(d.champ >= 0 ? [d.champ] : []), ...(d.side || [])].some(i => CARDS[i] && CARDS[i].name === 'Neeko, Blending In'), ex = d.extra || []; // round 28
+    if (ex.length && !nk) warns.push('Extra legends only count with Neeko, Blending In in the deck.');
+    if (ex.length > 3) warns.push(`Neeko allows up to 3 extra legends (this deck has ${ex.length}).`);
+    if (nk && !ex.length) warns.push('Neeko, Blending In has no extra legends chosen.'); }
   const total = d.main.length + (d.champ >= 0 ? 1 : 0);
   if (total < 40) errs.push(`Main deck has ${total} cards (40 needed, counting the champion).`);
   if (d.runes.length !== 12) (d.runes.length ? warns : errs).push(`Rune deck has ${d.runes.length} runes (12 needed).`);

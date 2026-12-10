@@ -81,6 +81,8 @@ const click = el => { if (typeof el === 'string') { const x = doc.querySelector(
   ok(seen.includes('mull') && seen.includes('turn'), 'opening hand and first turn tips showed');
   // turn tips off from the tip itself
   S.tipSeen = []; G.pend = null; R.renderGame();
+  // a tip only shows on the viewer's own decision, so wait for one if the bot is mid-turn (this used to fail now and then)
+  for (let k = 0; k < 200 && !doc.querySelector('.coach [data-act="tipsoff"]') && G.win === null; k++) { S.tipSeen = []; await wait(20); R.renderGame(); }
   const tc = doc.querySelector('.coach [data-act="tipsoff"]'); if (tc) { click(tc); await wait(5); }
   ok(!S.coach && !doc.querySelector('.coach'), 'Turn off tips works and sticks');
   console.log(fails ? fails + ' failed' : 'all passed', '· ERRORS', errs.length); if (errs.length) console.log(errs.slice(0, 5).join('\n'));

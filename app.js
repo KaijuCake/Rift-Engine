@@ -356,11 +356,11 @@ function viewDecks() {
    and on touch screens by pressing and holding a card for a moment before dragging it. */
 const GL_TYPES = [['all', 'All types'], ['legend', 'Legends'], ['champion', 'Champions'], ['unit', 'Units'], ['spell', 'Spells'], ['gear', 'Gear'], ['equip', 'Equipment'], ['signature', 'Signature'], ['bf', 'Battlefields'], ['rune', 'Runes']];
 const GL_PAGE = 96;
-function bdBlank() { return { name: '', legend: -1, champ: -1, main: [], runes: [], bfs: [], side: [] }; }
+function bdBlank() { return { name: '', legend: -1, champ: -1, main: [], runes: [], bfs: [], side: [], extra: [] }; }
 function bdLoad() {
   const r = store.get('bdraft', null); if (!r) return bdBlank();
   const ok = i => Number.isInteger(i) && i >= 0 && !!card(i);
-  return { name: String(r.name || '').slice(0, 60), legend: ok(r.legend) ? r.legend : -1, champ: ok(r.champ) ? r.champ : -1, main: (r.main || []).filter(ok), runes: (r.runes || []).filter(ok), bfs: (r.bfs || []).filter(ok), side: (r.side || []).filter(ok) };
+  return { name: String(r.name || '').slice(0, 60), legend: ok(r.legend) ? r.legend : -1, champ: ok(r.champ) ? r.champ : -1, main: (r.main || []).filter(ok), runes: (r.runes || []).filter(ok), bfs: (r.bfs || []).filter(ok), side: (r.side || []).filter(ok), extra: (r.extra || []).filter(i => ok(i) && card(i).type === 'L').slice(0, 3) };
 }
 function bdSave() { store.set('bdraft', S.bd); }
 function glState() { if (!S.gl) S.gl = { q: '', type: 'all', dom: [], might: '', cost: '', fit: false, n: 1, lim: GL_PAGE }; return S.gl; }
@@ -410,7 +410,14 @@ function bdAdd(ci, n, zone) {
     if (k < n) toast(`Added ${k} to the sideboard.`);
     bdSave(); bdRefresh(); return;
   }
-  if (c.type === 'L') { d.legend = ci; if (!d.name) d.name = c.name.split(',')[0] + ' deck'; toast('Legend: ' + c.name); if (glState().fit) setTimeout(glRefresh, 0); }
+  if (c.type === 'L' && !zone && d.legend >= 0 && card(d.legend).name !== c.name && neekoIn(d) && (d.extra || []).length < 3) zone = 'extra'; // with Neeko in the deck, a tapped legend joins her legends
+  if (c.type === 'L' && zone === 'extra') { // round 28: Neeko, Blending In's extra legends
+    const ex = d.extra || (d.extra = []);
+    if ((d.legend >= 0 && card(d.legend).name === c.name) || ex.some(i => card(i).name === c.name)) { toast(c.name + ' is already one of your legends.'); return; }
+    if (ex.length >= 3) { toast('Neeko allows up to 3 extra legends. Take one out first.'); return; }
+    ex.push(ci); toast('Neeko legend: ' + c.name); bdSave(); bdRefresh(); return;
+  }
+  if (c.type === 'L') { d.legend = ci; if (d.extra) d.extra = d.extra.filter(i => card(i).name !== c.name); if (!d.name) d.name = c.name.split(',')[0] + ' deck'; toast('Legend: ' + c.name); if (glState().fit) setTimeout(glRefresh, 0); }
   else if (c.type === 'B') {
     if (d.bfs.some(i => card(i).name === c.name)) { toast(c.name + ' is already in the deck.'); return; }
     if (d.bfs.length >= 3) { toast('A deck takes 3 battlefields. Take one out first.'); return; }
@@ -438,6 +445,7 @@ function bdRemove(ci, zone, n) {
   const d = S.bd; n = Math.max(1, n | 0 || 1);
   const take = arr => { for (let j = 0; j < n; j++) { const at = arr.lastIndexOf(ci); if (at < 0) break; arr.splice(at, 1); } };
   if (zone === 'legend') d.legend = -1;
+  else if (zone === 'extra') take(d.extra || (d.extra = []));
   else if (zone === 'champ') { d.champ = -1; }
   else if (zone === 'bfs') take(d.bfs);
   else if (zone === 'runes') take(d.runes);
@@ -490,6 +498,7 @@ function bdRow(i, n, zone) {
   return `<li class="bdr" data-dci="${i}" data-dz="${zone}" style="${domStyle(c)}"><span class="bdn">${n}×</span><span class="bdnm" data-ci="${i}">${esc(c.name)}</span>${['U', 'S', 'G'].includes(c.type) ? `<span class="bde">${c.e}</span>` : ''}
     ${zone === 'main' || zone === 'runes' || zone === 'side' ? `<button class="bdb" data-act="bd-plus" data-ci="${i}" data-z="${zone}" aria-label="One more ${esc(c.name)}">+</button>` : ''}${(zone === 'main' && ['U', 'S', 'G'].includes(c.type)) || zone === 'side' ? `<button class="bdb" data-act="bd-shift" data-ci="${i}" data-z="${zone}" title="${zone === 'side' ? 'Move one to the main deck' : 'Move one to the sideboard'}" aria-label="${zone === 'side' ? 'Move one ' + esc(c.name) + ' to the main deck' : 'Move one ' + esc(c.name) + ' to the sideboard'}">⇄</button>` : ''}<button class="bdb" data-act="bd-minus" data-ci="${i}" data-z="${zone}" aria-label="One less ${esc(c.name)}">−</button></li>`;
 }
+function neekoIn(d) { return [...d.main, ...(d.champ >= 0 ? [d.champ] : []), ...(d.side || [])].some(i => card(i) && card(i).name === 'Neeko, Blending In'); }
 function bdDeckHtml() {
   const d = S.bd, E = RB.deckEntries(d), v = RB.validateDeck(d);
   const L = d.legend >= 0 ? card(d.legend) : null, ch = d.champ >= 0 ? card(d.champ) : null;
@@ -499,6 +508,7 @@ function bdDeckHtml() {
   return `<input type="text" id="bdname" placeholder="Deck name" value="${esc(d.name)}" aria-label="Deck name">
     <div class="bdsec"><div class="bdh">Legend ${L ? dots(L.dom) : ''}</div>${slot('legend', L, 'Drag a legend here')}</div>
     <div class="bdsec"><div class="bdh">Chosen champion</div>${slot('champ', ch, 'Drag a champion unit here')}</div>
+    ${neekoIn(d) || (d.extra || []).length ? `<div class="bdsec bdzone" data-bz="extra"><div class="bdh">Neeko's legends <b>${(d.extra || []).length}/3</b></div><ul>${(d.extra || []).map(i => bdRow(i, 1, 'extra')).join('') || '<li class="muted bdph">Neeko, Blending In: drag up to 3 other legends here</li>'}</ul></div>` : ''}
     <div class="bdsec bdzone" data-bz="main"><div class="bdh">Main deck <b class="${total === 40 ? 'ok' : ''}">${total}/40</b></div><ul>${mainSorted.map(([i, n]) => bdRow(i, n, 'main')).join('') || '<li class="muted bdph">Drag units, spells and gear here</li>'}</ul></div>
     <div class="bdsec bdzone" data-bz="bfs"><div class="bdh">Battlefields <b class="${d.bfs.length === 3 ? 'ok' : ''}">${d.bfs.length}/3</b></div><ul>${E.bfs.map(([i, n]) => bdRow(i, n, 'bfs')).join('') || '<li class="muted bdph">Drag battlefields here</li>'}</ul></div>
     <div class="bdsec bdzone" data-bz="runes"><div class="bdh">Runes <b class="${d.runes.length === 12 ? 'ok' : ''}">${d.runes.length}/12</b></div><ul>${E.runes.map(([i, n]) => bdRow(i, n, 'runes')).join('') || '<li class="muted bdph">Drag runes here</li>'}</ul></div>
@@ -1303,7 +1313,7 @@ function matParts(pi, objs, withGear) {
   const top = p.trash.length ? G.O[p.trash[p.trash.length - 1]] : null;
   const topImg = top && S.art && card(top.c) && card(top.c).img ? img(card(top.c), 160) : '';
   return {
-    lc: `<div class="slot lc"><label>${ch && ch.zone === 'champ' ? 'Legend · Champion' : 'Legend'}</label>${L ? cardHtml(L, 'small ' + cardState(L)) : ''}${ch && ch.zone === 'champ' ? cardHtml(ch, 'small ' + cardState(ch)) : ''}</div>`,
+    lc: `<div class="slot lc"><label>${ch && ch.zone === 'champ' ? 'Legend · Champion' : 'Legend'}</label>${L ? cardHtml(L, 'small ' + cardState(L)) : ''}${(p.xLeg || []).map(u => G.O[u]).filter(Boolean).map(x => cardHtml(x, 'small ' + cardState(x))).join('')}${ch && ch.zone === 'champ' ? cardHtml(ch, 'small ' + cardState(ch)) : ''}</div>`,
     base: `<div class="slot base" data-lane="base${pi}"${pi === me ? ' data-drop="base"' : ''}><label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>`,
     piles: `<div class="slot piles"><label>Deck · Trash</label><span class="pile" data-pile="deck${pi}" title="${p.deck.length} cards in deck"><span class="n">${p.deck.length}</span><span class="t">Deck</span></span><button class="pile trash" data-pile="trash${pi}" data-act="trash" data-p="${pi}" title="${p.trash.length} cards in trash">${topImg}<span class="n">${p.trash.length}</span><span class="t">Trash</span></button></div>`,
   };
@@ -4436,7 +4446,7 @@ document.addEventListener('click', async e => {
     case 'pv-share': { if (!S.preview) return; const v = RB.validateDeck(S.preview); if (!v.ok) { toast('Fix the deck first: ' + v.errs[0]); return; } await publish(deckRecord(S.preview, S.previewName || S.preview.name)); return; }
     case 'pv-code': { if (!S.preview) return; const c = RB.exportDeckCode(S.preview); c ? copy(c) : toast('This deck has cards without codes; copy the list instead.'); return; }
     case 'pv-text': if (S.preview) copy(RB.exportDeckText(S.preview)); return;
-    case 'pv-edit': { if (!S.preview) return; const d = S.preview; S.bd = { name: d.name || S.previewName || '', legend: d.legend, champ: d.champ, main: d.main.slice(), runes: d.runes.slice(), bfs: d.bfs.slice(), side: (d.side || []).slice() }; bdSave(); S.deckTab = 'build'; store.set('decktab', 'build'); render(); scrollTo(0, 0); return; }
+    case 'pv-edit': { if (!S.preview) return; const d = S.preview; S.bd = { name: d.name || S.previewName || '', legend: d.legend, champ: d.champ, main: d.main.slice(), runes: d.runes.slice(), bfs: d.bfs.slice(), side: (d.side || []).slice(), extra: (d.extra || []).slice() }; bdSave(); S.deckTab = 'build'; store.set('decktab', 'build'); render(); scrollTo(0, 0); return; }
     case 'deck-tab': { S.deckTab = t.dataset.v === 'import' ? 'import' : 'build'; store.set('decktab', S.deckTab); render(); return; }
     case 'gl-add': { const ci = +t.dataset.ci; if (t.dataset.close) closeSheet(); bdAdd(ci, glState().n); return; }
     case 'gl-more': { glState().lim += GL_PAGE; glRefresh(); return; }
@@ -4447,7 +4457,7 @@ document.addEventListener('click', async e => {
     case 'bd-minus': bdRemove(+t.dataset.ci, t.dataset.z, 1); return;
     case 'bd-shift': bdShift(+t.dataset.ci, t.dataset.z, t.dataset.z === 'side' ? 'main' : 'side'); return;
     case 'bd-clear': { S.bd = bdBlank(); bdSave(); bdRefresh(); if (glState().fit) glRefresh(); return; }
-    case 'bd-use': { const d = S.bd; S.preview = { name: d.name || '', legend: d.legend, champ: d.champ, main: d.main.slice(), runes: d.runes.slice(), bfs: d.bfs.slice(), side: (d.side || []).slice() }; S.previewName = d.name || ''; const pv = $('#pv'); if (pv) { pv.innerHTML = previewHtml(S.preview); pv.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth', block: 'start' }); } return; }
+    case 'bd-use': { const d = S.bd; S.preview = { name: d.name || '', legend: d.legend, champ: d.champ, main: d.main.slice(), runes: d.runes.slice(), bfs: d.bfs.slice(), side: (d.side || []).slice(), extra: (d.extra || []).slice() }; S.previewName = d.name || ''; const pv = $('#pv'); if (pv) { pv.innerHTML = previewHtml(S.preview); pv.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth', block: 'start' }); } return; }
     case 'mine-play': case 'comm-play': case 'starter-play': { const src = act.split('-')[0]; S.seat[0] = { src, id: src === 'starter' ? +t.dataset.id : t.dataset.id }; closeSheet(); nav('play'); toast('Deck selected — pick a mode and start'); return; }
     case 'mine-copy': case 'comm-copy': case 'starter-copy': { const r = commRec(act.split('-')[0], t.dataset.id); if (r) copy(r.code || r.text); return; }
     case 'comm-view': case 'starter-view': deckSheet(act.split('-')[0], t.dataset.id); return;

@@ -1633,7 +1633,7 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
   G = setup(); const j2 = atBf(give(G, 0, 'Jarvan IV, Martial Paragon', 'base'), 0); const r2 = G.P[0].runes.length; runOps(G, JSON.parse(JSON.stringify(jv.fx.conquer)).map(x => Object.assign(x, { src: j2.uid })));
   check(G.P[0].runes.length === r2, 'and not without one');
   // Aphelios, Exalted: each choice once a turn
-  G = setup(); const ap = give(G, 0, 'Aphelios, Exalted', 'base'); const eqs = RB.cards().filter(c => c.type === 'G' && c.kw.equipCost).slice(0, 2);
+  G = setup(); const ap = give(G, 0, 'Aphelios, Exalted', 'base'); const eqs = RB.cards().filter(c => c.type === 'G' && c.kw.equipCost && c.name !== 'Svellsongur').slice(0, 2);
   const r3 = G.P[0].runes.length; const e1 = give(G, 0, eqs[0].name, 'base'); RB.act(G, 0, { t: 'manual', op: 'attach', uid: e1.uid, to: ap.uid }); drainT(G, undefined, P => P.what === 'modal' ? P.options.indexOf('Channel 1 rune exhausted') : 0);
   check(G.P[0].runes.length === r3 + 1 && G.P[0].runes[r3].exh, 'Aphelios, Exalted: attaching lets you channel 1 rune exhausted');
   let opts2 = null; const e2 = give(G, 0, eqs[1].name, 'base'); RB.act(G, 0, { t: 'manual', op: 'attach', uid: e2.uid, to: ap.uid }); drainT(G, undefined, P => { if (P.what === 'modal') opts2 = P.options; return 0; });
@@ -2279,6 +2279,10 @@ function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type ===
   G = setup(); give(G, 0, 'Void Hatchling', 'base'); const vt = onTop(G, 0, give(G, 0, 'Mega-Mech')); G.q.push({ op: 'revealIf', test: 'unit', ctl: 0, src: null, here: -1 }); RB.settle(G);
   check(G.pend && G.pend.what === 'vhLook', 'Void Hatchling: asks before the reveal'); RB.act(G, 0, { t: 'answer', choice: 0 }); drainT(G);
   check(vt.zone === 'deck' && G.P[0].deck[G.P[0].deck.length - 1] !== undefined && G.P[0].deck.indexOf(vt.uid) > 0, 'Void Hatchling: the top card was recycled before the reveal');
+  { const H = setup(); give(H, 0, 'Void Hatchling', 'base'); give(H, 0, 'Void Hatchling', 'base'); const a = onTop(H, 0, give(H, 0, 'Mega-Mech')); H.q.push({ op: 'revealIf', test: 'unit', ctl: 0, src: null, here: -1 }); RB.settle(H);
+    check(H.pend && H.pend.what === 'vhLook' && H.pend.u === a.uid, 'Void Hatchling x2: the first looks at the top card'); RB.act(H, 0, { t: 'answer', choice: 0 });
+    check(H.pend && H.pend.what === 'vhLook' && H.pend.u !== a.uid, 'Void Hatchling x2: the second looks at the new top card'); RB.act(H, 0, { t: 'answer', choice: 1 }); drainT(H);
+    check(!H.pend || H.pend.what !== 'vhLook', 'Void Hatchling x2: then the reveal happens'); }
   // Karma, Channeler: recycling to the Main Deck buffs a friendly unit
   G = setup(); const ka = give(G, 0, 'Karma, Channeler', 'base'); const kr = give(G, 0, 'Clockwork Keeper', 'base'); RB.settle(G); kr.zone = 'deck'; G.P[0].deck.push(kr.uid); RB.settle(G);
   check(ka.buff > 0, 'Karma: a recycle buffs a friendly unit');
@@ -2348,13 +2352,19 @@ function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type ===
 }
 
 {
-  // Orianna ruling (riftjudge #13251, verified): an animated Equipment keeps Equip; attaching it ends its time as a unit
-  const G = setup(); const g = give(G, 0, "Doran's Shield", 'base'), u = give(G, 0, 'Clockwork Keeper', 'base');
+  // round 28 (riftboundfaq Lady of Clockwork rulings, riftjudge #13598): Equip on the gear-unit does nothing, so it isn't
+  // offered; an attached gear can be picked and detaches where it is; the old one goes back to base with its Equipment
+  let G = setup(); const g = give(G, 0, "Doran's Shield", 'base'), u = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0);
   runOps(G, [{ op: 'oriPick', tg: [g.uid], t: { side: 'friend', kinds: ['G'], where: 'any', n: 1 } }]); runes(G, 0, ['Body', 'Body', 'Calm', 'Calm']);
-  const eo = RB.abilityOptions(G, 0, g.uid).filter(i => String(i).startsWith('equip'));
-  check(g.oriU && eo.length > 0, 'Orianna: the animated Equipment can still Equip');
-  RB.act(G, 0, { t: 'ability', uid: g.uid, i: eo[0] }); for (let k = 0; k < 6 && (G.pend || G.prio || G.q.length); k++) { if (G.pend && G.pend.kind === 'equip') RB.act(G, 0, { t: 'answer', uids: [u.uid] }); else drainT(G); }
-  check(g.att === u.uid && !g.oriU, 'Orianna: once attached it is no longer a unit');
+  check(g.oriU && !RB.abilityOptions(G, 0, g.uid).some(i => String(i).startsWith('equip')), 'Orianna: the gear-unit isn\'t offered Equip');
+  G = setup(); const g2 = give(G, 0, "Doran's Shield", 'base'), u2 = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0);
+  RB.act(G, 0, { t: 'manual', op: 'attach', uid: g2.uid, to: u2.uid }); drainT(G);
+  check(g2.att === u2.uid, 'setup: the shield is attached');
+  runOps(G, [{ op: 'oriPick', tg: [g2.uid], t: { side: 'friend', kinds: ['G'], where: 'any', n: 1 } }]);
+  check(g2.oriU && !g2.att && g2.zone === 'bf' && g2.bf === 0, 'Orianna: an attached gear can be picked, detaches and stays at the battlefield');
+  const dk = give(G, 0, 'Serrated Dirk', 'base'); RB.act(G, 0, { t: 'manual', op: 'attach', uid: dk.uid, to: g2.uid }); drainT(G);
+  const g3 = give(G, 0, 'The Zero Drive', 'base'); runOps(G, [{ op: 'oriPick', tg: [g3.uid], t: { side: 'friend', kinds: ['G'], where: 'any', n: 1 } }]);
+  check(!g2.oriU && g2.zone === 'base' && dk.att === g2.uid && dk.zone === 'base', 'Orianna: the old gear goes back to base and keeps its Equipment');
 }
 
 /* round 27 */
@@ -2368,6 +2378,65 @@ function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type ===
   runes(G, 0, ['Mind', 'Mind', 'Mind', 'Mind']); const ab = RB.abilityOptions(G, 0, zd.uid).find(i => !String(i).startsWith('equip'));
   check(ab !== undefined, 'The Zero Drive: unattached, the ability is offered'); RB.act(G, 0, { t: 'ability', uid: zd.uid, i: ab }); settleChain(G); drainT(G);
   check(zu.zone === 'base' && zd.zone === 'banish', 'The Zero Drive: banish it to play the units banished with it');
+}
+
+/* round 28 */
+{ // Svellsongur copies the unit's printed text (riftjudge #567, #1975)
+  check(!manual('Svellsongur').length, 'Svellsongur: no longer by hand');
+  const att = (G, g, u) => RB.act(G, 0, { t: 'manual', op: 'attach', uid: g.uid, to: u.uid });
+  let G = setup(); const ks = atBf(give(G, 0, "Kai'Sa, Survivor", 'base'), 0); const sv = give(G, 0, 'Svellsongur', 'base'); att(G, sv, ks); drainT(G);
+  let h0 = G.P[0].hand.length; runOps(G, [{ op: 'conquerFx', here: 0 }]);
+  check(G.P[0].hand.length === h0 + 2, 'Svellsongur: the unit\'s conquer trigger fires twice');
+  G = setup(); const sp = give(G, 0, 'Stalwart Poro', 'base'); check(RB.kwOf(G, sp, 'shield') === 1, 'Stalwart Poro has Shield 1');
+  const sv2 = give(G, 0, 'Svellsongur', 'base'); att(G, sv2, sp); drainT(G);
+  check(RB.kwOf(G, sp, 'shield') === 2, 'Svellsongur: a copied Shield adds up (Shield 2)');
+  G = setup(); const ws = give(G, 0, 'Watchful Sentry', 'base'); const sv3 = give(G, 0, 'Svellsongur', 'base'); att(G, sv3, ws); drainT(G);
+  h0 = G.P[0].hand.length; G.lastTg = [ws.uid]; runOps(G, [{ op: 'kill', t: { prev: true } }]);
+  check(G.P[0].hand.length === h0 + 2, 'Svellsongur: Deathknell triggers twice');
+  check(sv3.zone === 'base' && !sv3.att, 'Svellsongur stays on the board unattached');
+  G = setup(); const ws2 = give(G, 0, 'Watchful Sentry', 'base'); h0 = G.P[0].hand.length; G.lastTg = [ws2.uid]; runOps(G, [{ op: 'kill', t: { prev: true } }]);
+  check(G.P[0].hand.length === h0 + 1, 'without Svellsongur, Deathknell triggers once');
+  G = setup(); const ap = give(G, 0, 'Aphelios, Exalted', 'base'); const sv4 = give(G, 0, 'Svellsongur', 'base'); let mods = 0;
+  att(G, sv4, ap); drainT(G, undefined, P => { if (P.what === 'modal') mods++; return 0; });
+  check(mods === 2, 'Svellsongur on Aphelios, Exalted: the attach trigger happens twice');
+}
+
+{ // Neeko, Blending In (riftjudge #13156, #13165)
+  check(!manual('Neeko, Blending In').length, 'Neeko: no longer by hand');
+  const L2 = RB.cards().filter(c => c.type === 'L' && c.fx.abilities.length && c.name !== legends[0].name && c.name !== legends[1].name)[0];
+  const L3 = RB.cards().filter(c => c.type === 'L' && c.name !== legends[0].name && c.name !== legends[1].name && c.name !== L2.name)[0];
+  // deck registration: the extra legends ride in the deck, its text list and its deck code
+  const d = RB.buildStarter(legends[0].i, 1); d.main[0] = byName('Neeko, Blending In').i; d.extra = [L2.i, L3.i];
+  const tx = RB.exportDeckText(d), d2 = RB.importDeck(tx);
+  check(d2.legend === d.legend && d2.extra.length === 2 && d2.extra.includes(L2.i), 'Neeko: extra legends survive a text list');
+  const code = RB.exportDeckCode(d); check(!!code, 'Neeko: a deck with extra legends still exports a code');
+  const d3 = code && RB.importDeck(code); check(d3 && d3.legend === d.legend && d3.extra.length === 2 && d3.extra.includes(L3.i), 'Neeko: extra legends survive a deck code');
+  const plain = RB.exportDeckCode(RB.buildStarter(legends[0].i, 1)); check(plain && RB.decodeDeckCode(plain).legends.length === 0, 'decks without Neeko keep their old code format');
+  check(!RB.validateDeck(d).warns.some(w => /Neeko/.test(w)), 'Neeko: no warning with her legends chosen');
+  const d4 = RB.buildStarter(legends[0].i, 1); d4.main[0] = byName('Neeko, Blending In').i;
+  check(RB.validateDeck(d4).warns.some(w => /no extra legends/.test(w)), 'Neeko: a warning when none are chosen');
+  const G0 = RB.newGame([d, RB.buildStarter(legends[1].i, 2)], { seed: 3, bots: [false, false], first: 0 });
+  check(G0.P[0].neekoL.length === 2 && G0.P[1].neekoL.length === 0, 'Neeko: the game reads the registered legends');
+  // playing her adds a ready legend, which goes when she leaves
+  let G = setup(); G.P[0].neekoL = [L2.i, L3.i]; const nk = give(G, 0, 'Neeko, Blending In'); payFor(G, 0, nk, 2);
+  cast(G, 0, nk, x => x.dest === undefined || x.dest === 'base' || x.dest === -1); settleChain(G);
+  let picked = null; drainT(G, undefined, P => { if (P.what === 'modal') { picked = P.options; return P.options.indexOf('Add ' + L2.name); } return 0; });
+  check(picked && picked.length === 2, 'Neeko: choose one of the registered legends');
+  const xl = G.P[0].xLeg.map(u => G.O[u]);
+  check(xl.length === 1 && xl[0].c === L2.i && xl[0].zone === 'legend' && !xl[0].exh, 'Neeko: the legend joins the Legend Zone ready');
+  check(RB.abilityOptions(G, 0, xl[0].uid).length > 0, 'Neeko: the added legend\'s abilities can be offered');
+  G.lastTg = [nk.uid]; runOps(G, [{ op: 'kill', t: { prev: true } }]);
+  check(!G.P[0].xLeg.length && !G.O[xl[0].uid], 'Neeko: the legend leaves when she does');
+  G = setup(); const nk2 = give(G, 0, 'Neeko, Blending In'); payFor(G, 0, nk2, 2); cast(G, 0, nk2, x => x.dest === undefined || x.dest === 'base' || x.dest === -1); settleChain(G); drainT(G);
+  check(G.log.some(l => /no extra legends were chosen/.test(l.t || l)), 'Neeko: with none registered, the log says so');
+}
+
+{ // Deflect from different sources adds up (riftjudge #4629); two copies of one aura don't (riftjudge #7690)
+  const G = setup(); const pp = give(G, 0, 'Pouty Poro', 'base'); check(RB.kwOf(G, pp, 'deflect') === 1, 'Pouty Poro has Deflect 1');
+  give(G, 0, 'Petricite Monument', 'base'); check(RB.kwOf(G, pp, 'deflect') === 2, 'Deflect: printed Deflect plus Petricite Monument is Deflect 2');
+  give(G, 0, 'Petricite Monument', 'base'); check(RB.kwOf(G, pp, 'deflect') === 2, 'Deflect: a second Petricite Monument adds nothing');
+  pp.buff = 1; give(G, 0, "Spirit's Refuge", 'base'); give(G, 0, "Spirit's Refuge", 'base'); check(RB.kwOf(G, pp, 'deflect') === 3, "Deflect: Spirit's Refuge adds one more however many there are");
+  const en = give(G, 1, 'Pouty Poro', 'base'); check(RB.kwOf(G, en, 'deflect') === 1, 'Deflect: auras only reach their own side');
 }
 
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
