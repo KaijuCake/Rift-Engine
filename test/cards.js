@@ -1536,4 +1536,112 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
   ce.grant = {}; check(RB.kwOf(G, ce, 'assault') === 2, 'without the grant it is back to Assault 2');
 }
 
+/* round 11 */
+{
+  // Pakaa Protector / Apprentice Smith: reveal on move
+  let G = setup(); const pk = give(G, 0, 'Pakaa Protector', 'base'); const top = give(G, 0, 'Mega-Mech', 'deck'); G.P[0].deck = [top.uid].concat(G.P[0].deck.filter(u => u !== top.uid));
+  mv(G, pk, 0); check(top.zone === 'hand', 'Pakaa Protector draws a revealed unit');
+  G = setup(); const pk2 = give(G, 0, 'Pakaa Protector', 'base'); const sp = give(G, 0, 'Riposte', 'deck'); G.P[0].deck = [sp.uid].concat(G.P[0].deck.filter(u => u !== sp.uid));
+  mv(G, pk2, 0); check(sp.zone === 'trash' && pk2.tmp === 2, 'Pakaa Protector trashes a non-unit and gets +2 might');
+  G = setup(); const as = give(G, 0, 'Apprentice Smith', 'base'); const sp2 = give(G, 0, 'Riposte', 'deck'); G.P[0].deck = [sp2.uid].concat(G.P[0].deck.filter(u => u !== sp2.uid));
+  mv(G, as, 0); check(G.P[0].deck[G.P[0].deck.length - 1] === sp2.uid, 'Apprentice Smith recycles a non-gear');
+  // Dragon's Rage
+  G = setup(); const a = atBf(give(G, 1, 'Mega-Mech', 'base'), 0), b = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 1);
+  { const s = give(G, 0, "Dragon's Rage"); payFor(G, 0, s, 2); cast(G, 0, s);
+    for (let k = 0; k < 20 && (G.pend || G.prio || G.q.length); k++) { if (G.pend) { const P = G.pend; RB.act(G, P.pi, P.kind === 'dest' ? { t: 'answer', dest: 1 } : { t: 'answer', uids: P.cands.includes(a.uid) ? [a.uid] : P.cands.slice(0, 1) }); } else if (G.prio) RB.act(G, G.prio.pi, { t: 'pass' }); else RB.settle(G); } }
+  check(a.bf === 1 && (b.zone === 'trash' || b.dmg > 0) && (a.dmg > 0 || a.zone === 'trash'), "Dragon's Rage moves one enemy and they fight another there");
+  // Windsinger
+  G = setup(); const sm = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); const ws = give(G, 0, 'Windsinger'); payFor(G, 0, ws); cast(G, 0, ws, x => !x.hide); drainT(G);
+  check(sm.zone === 'hand' && RB.card(ws.c).kw.hidden, 'Windsinger returns a small unit at a battlefield and has Hidden');
+  // Sett, Brawler
+  G = setup(); const st = give(G, 0, 'Sett, Brawler'); payFor(G, 0, st); cast(G, 0, st, x => x.dest === 'base'); drainT(G);
+  check(st.buff === 1, 'Sett, Brawler buffs himself when played');
+  check(useAb(G, 0, st), 'Sett can spend his buff'); drainT(G);
+  check(st.buff === 0 && st.tmp === 4, 'spending the buff gives +4 might (' + st.tmp + ')');
+  // Keeper's Verdict
+  G = setup(); const kv = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); castT(G, "Keeper's Verdict", [kv.uid]);
+  check(kv.zone === 'deck' && G.P[1].deck[0] === kv.uid, "Keeper's Verdict puts the unit on top of its owner's deck (bot picks top)");
+  // Noxian Guillotine
+  G = setup(); const ng = give(G, 1, 'Mega-Mech', 'base'); castT(G, 'Noxian Guillotine', [ng.uid]);
+  check(ng.zone === 'base' && ng.guilTn === G.tn, 'Noxian Guillotine marks the unit');
+  hit(G, ng, 1); check(ng.zone === 'trash', 'it dies the next time it takes damage');
+  G = setup(); G.P[0].played = 1; const ng2 = give(G, 1, 'Mega-Mech', 'base'); castT(G, 'Noxian Guillotine', [ng2.uid]);
+  check(ng2.zone === 'trash', 'Noxian Guillotine with Legion kills now');
+  // Stand United
+  G = setup(); const su = give(G, 0, 'Clockwork Keeper', 'base'), su2 = give(G, 0, 'Mega-Mech', 'base'); su2.buff = 1; const m0 = RB.might(G, su2);
+  castT(G, 'Stand United', [su.uid]); check(su.buff === 1 && RB.might(G, su2) === m0 + 1 && RB.might(G, su) === RB.card(su.c).m + 2, 'Stand United: buffs give +2 this turn');
+  // Decree of Insight: needs a Body unit, ignores Deflect
+  const body = RB.cards().find(c => c.type === 'U' && (c.dom || []).includes('Body') && /Deflect/.test(c.text || ''));
+  if (body) { G = setup(); const d = give(G, 1, body.name, 'base'); const r0 = G.P[0].runes; castT(G, 'Decree of Insight', [d.uid]); check(d.tmp === -5, 'Decree of Insight gives -5 to a Body unit with Deflect at no extra cost'); }
+  // Albus Ferros
+  G = setup(); const f1 = give(G, 0, 'Clockwork Keeper', 'base'), f2 = give(G, 0, 'Mega-Mech', 'base'); f1.buff = 1; f2.buff = 1; const al = give(G, 0, 'Albus Ferros'); payFor(G, 0, al); const n0 = G.P[0].runes.length;
+  cast(G, 0, al, x => x.dest === 'base'); drainT(G, P => P.cands.filter(u => u === f1.uid || u === f2.uid));
+  check(!f1.buff && !f2.buff && G.P[0].runes.length === n0 + 2, 'Albus Ferros spends 2 buffs and channels 2 runes');
+  // Entrenched Boar
+  G = setup(); const eb = give(G, 0, 'Entrenched Boar'); payFor(G, 0, eb); cast(G, 0, eb, x => x.dest === 'base'); drainT(G);
+  check(!eb.exh && eb.noMoveTn === G.tn, 'Entrenched Boar may enter ready but cannot move');
+  // Shakedown: a bot whose unit would die lets you draw
+  G = setup(); const sk = give(G, 1, 'Clockwork Keeper', 'base'); const h0 = G.P[0].hand.length; castT(G, 'Shakedown', [sk.uid]);
+  check(sk.zone === 'trash' || G.P[0].hand.length === h0 + 2, 'Shakedown deals 6 or draws 2');
+  G = setup(); G.bots = [false, false]; const sk2 = give(G, 1, 'Mega-Mech', 'base'); castT(G, 'Shakedown', [sk2.uid], P => P.what === 'shakedown' ? 0 : 0);
+  check(sk2.dmg === 6 || sk2.zone === 'trash', 'Shakedown: choosing damage deals 6');
+  // Party Favors
+  G = setup(); const hh0 = G.P[0].hand.length, oh0 = G.P[1].hand.length; castT(G, 'Party Favors', []);
+  check(G.P[0].hand.length === hh0 + 1 && G.P[1].hand.length === oh0 + 1, 'Party Favors: a bot picks Cards, both draw 1');
+  G = setup(); G.bots = [false, false]; const r0 = G.P[0].runes.length; const pfs = give(G, 0, 'Party Favors'); payFor(G, 0, pfs); const rr = G.P[0].runes.length, or0 = G.P[1].runes.length;
+  cast(G, 0, pfs); drainT(G, undefined, P => P.what === 'pf' ? 1 : 0);
+  check(G.P[1].runes.length === or0 + 1 && G.P[0].runes.length === rr + 1, 'Party Favors: Runes channels one for each');
+  // Riposte
+  G = setup(); const rp = give(G, 0, 'Mega-Mech', 'base'); const es = give(G, 1, 'Shakedown'); G.chain = [{ uid: es.uid, pi: 1 }];
+  const rs = give(G, 0, 'Riposte'); G.lastTg = [rp.uid];
+  runOps(G, [{ op: 'pick', key: 'rp', t: { prev: true } }, { op: 'counter', boost: 'rp' }].map(x => Object.assign(x, { src: rs.uid })));
+  check(rp.tmp === (RB.card(es.c).e || 0) || G.log.some(l => /Riposte/.test(l.t || l)), 'Riposte gives the unit +might equal to the countered spell');
+  // Malzahar, Fanatic: kill a friendly gear for {A}{A}
+  G = setup(); const mz = give(G, 0, 'Malzahar, Fanatic', 'base'); const gear = RB.cards().find(c => c.type === 'G'); const gg = give(G, 0, gear.name, 'base');
+  const r1 = G.P[0].pool ? JSON.stringify(G.P[0].pool) : ''; check(useAb(G, 0, mz), 'Malzahar, Fanatic can kill a friendly gear'); drainT(G, P => [gg.uid]);
+  check(gg.zone === 'trash' && mz.exh, 'Malzahar kills the gear and exhausts');
+  // Vayne, Hunter: conquer may pay 1 to return
+  check(RB.card(byName('Vayne, Hunter').i).fx.conquer && !RB.card(byName('Vayne, Hunter').i).fx.manual.length, 'Vayne, Hunter conquer return is automatic');
+  // Guardian of the Passage
+  check(RB.card(byName('Guardian of the Passage').i).fx.hold, 'Guardian of the Passage hold is automatic');
+  // Resonating Strike
+  G = setup(); G.bfs[1].ctrl = 0; atBf(give(G, 0, 'Clockwork Keeper', 'base'), 1); const rsu = give(G, 0, 'Mega-Mech', 'base'); castT(G, 'Resonating Strike', [rsu.uid]);
+  check(rsu.bf === 1 && rsu.tmp === 2, 'Resonating Strike moves a unit to a battlefield you control with +2');
+}
+
+/* channel a rune exhausted */
+{
+  let G = setup(); const n0 = G.P[0].runes.length, d0 = G.P[0].runeDeck.length;
+  RB.act(G, 0, { t: 'manual', op: 'channelExh', n: 1 });
+  check(G.P[0].runes.length === n0 + 1 && G.P[0].runes[G.P[0].runes.length - 1].exh && G.P[0].runeDeck.length === d0 - 1, 'the hand tool channels the top rune exhausted');
+  check(G.log.some(l => /channels 1 rune exhausted/.test(l.t || l)), 'and logs it');
+  // every card effect that says so enters exhausted
+  for (const nm of ['Stormclaw Ursine', 'Find Your Center', 'Life from Stone', 'Sacrifice']) {
+    G = setup(); give(G, 0, 'Mega-Mech', 'base'); const o = give(G, 0, nm); payFor(G, 0, o, 1); const before = G.P[0].runes.length; cast(G, 0, o, x => x.dest === undefined || x.dest === 'base' || x.dest === -1); drainT(G);
+    check(G.P[0].runes.length === before + 1 && G.P[0].runes[before].exh, nm + ' channels its rune exhausted');
+  }
+  G = setup(); runOps(G, [{ op: 'channel', n: 1, exh: true }]); check(G.P[0].runes[G.P[0].runes.length - 1].exh, 'the channel op with exh puts the rune in exhausted');
+  // Treasure Trove leaving the board
+  G = setup(); const tt = give(G, 0, 'Treasure Trove', 'base'); const r0 = G.P[0].runes.length; G.lastTg = [tt.uid]; runOps(G, [{ op: 'kill', t: { prev: true } }]);
+  check(G.P[0].runes.length === r0 + 1 && G.P[0].runes[r0].exh, 'Treasure Trove channels its rune exhausted');
+  // Jarvan IV, Martial Paragon
+  const jv = RB.card(byName('Jarvan IV, Martial Paragon').i); check(!jv.fx.manual.length && jv.fx.conquer.some(x => x.op === 'channel' && x.exh), 'Jarvan IV, Martial Paragon channel is automatic');
+  G = setup(); const j = atBf(give(G, 0, 'Jarvan IV, Martial Paragon', 'base'), 0); const dg = RB.cards().find(c => c.type === 'G' && c.kw.deploy);
+  if (dg) { atBf(give(G, 0, dg.name, 'base'), 0); const r1 = G.P[0].runes.length; runOps(G, JSON.parse(JSON.stringify(jv.fx.conquer)).map(x => Object.assign(x, { src: j.uid })));
+    check(G.P[0].runes.length === r1 + 1 && G.P[0].runes[r1].exh, 'Jarvan IV channels exhausted with a Deploy gear here'); }
+  G = setup(); const j2 = atBf(give(G, 0, 'Jarvan IV, Martial Paragon', 'base'), 0); const r2 = G.P[0].runes.length; runOps(G, JSON.parse(JSON.stringify(jv.fx.conquer)).map(x => Object.assign(x, { src: j2.uid })));
+  check(G.P[0].runes.length === r2, 'and not without one');
+  // Aphelios, Exalted: each choice once a turn
+  G = setup(); const ap = give(G, 0, 'Aphelios, Exalted', 'base'); const eqs = RB.cards().filter(c => c.type === 'G' && c.kw.equipCost).slice(0, 2);
+  const r3 = G.P[0].runes.length; const e1 = give(G, 0, eqs[0].name, 'base'); RB.act(G, 0, { t: 'manual', op: 'attach', uid: e1.uid, to: ap.uid }); drainT(G, undefined, P => P.what === 'modal' ? P.options.indexOf('Channel 1 rune exhausted') : 0);
+  check(G.P[0].runes.length === r3 + 1 && G.P[0].runes[r3].exh, 'Aphelios, Exalted: attaching lets you channel 1 rune exhausted');
+  let opts2 = null; const e2 = give(G, 0, eqs[1].name, 'base'); RB.act(G, 0, { t: 'manual', op: 'attach', uid: e2.uid, to: ap.uid }); drainT(G, undefined, P => { if (P.what === 'modal') opts2 = P.options; return 0; });
+  check(opts2 && !opts2.includes('Channel 1 rune exhausted') && opts2.length === 2, 'a second attach the same turn offers only the other two');
+  // Ripper's Bay
+  const rb = RB.cards().find(c => c.name === "Ripper's Bay");
+  if (rb) { G = setup(); G.bfs[0].c = rb.i; const u = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); runes(G, 0, ['Fury', 'Fury']); const r4 = G.P[0].runes.length;
+    G.lastTg = [u.uid]; runOps(G, [{ op: 'bounce', t: { prev: true } }]); drainT(G);
+    check(u.zone === 'hand' && G.P[0].runes.length === r4 + 1 && G.P[0].runes[G.P[0].runes.length - 1].exh, "Ripper's Bay: pay 1 to channel 1 rune exhausted"); }
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

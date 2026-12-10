@@ -84,6 +84,14 @@ function fakeNet(w, label) {
   for (let k = 0; k < 8 && H.__rift.S.G.prio; k++) { const g = H.__rift.S.G; (g.prio.pi === 0 ? H : A).__rift.doAct({ t: 'pass' }); await wait(120); }
   G = H.__rift.S.G; const toks = Object.values(G.O).filter(o => o.tok && o.ctl === 1 && (o.zone === 'base' || o.zone === 'bf')).length;
   ok(toks === 2, 'declining makes 2 Recruit tokens (got ' + toks + ')');
+  // channel a rune exhausted from the rune row (guest), seen on the host
+  A.__rift.render(); await wait(100);
+  const rb = A.document.querySelector('.rchx'); ok(!!rb && /Exhausted rune/.test(rb.textContent), 'the rune row has a + Exhausted rune button');
+  const nr = H.__rift.S.G.P[1].runes.length; if (rb) { click(A, rb); await wait(300); }
+  G = H.__rift.S.G; ok(G.P[1].runes.length === nr + 1 && G.P[1].runes[nr].exh, 'it channels the top rune exhausted, and the host sees it');
+  ok(!H.document.querySelector('.runerow .rchx[data-n]') || H.__rift.S.me === 0, 'the host only sees the button on its own row');
+  A.__rift.S.toolsOpen = true; A.__rift.render(); await wait(50);
+  const tb = [...A.document.querySelectorAll('[data-op="channelExh"]')]; ok(tb.length >= 1, 'hand tools offer Channel 1 rune exhausted');
   console.log(`${fails ? 'FAILED ' + fails : 'all passed'} · ERRORS ${errs.length}`); errs.slice(0, 8).forEach(e => console.log(e));
   process.exit(0);
 })();
