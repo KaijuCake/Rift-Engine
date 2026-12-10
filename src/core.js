@@ -99,6 +99,9 @@ const CFX = {
   'Jayce, Brilliant Inventor': { when: /first time you play a non-token gear each turn/i, f: fx => { fx.play = [{ op: 'ready', t: TG('friend', ['U', 'G'], { upTo: true, notSelf: true, exhausted: true }) }]; fx.statics.push({ k: 'jayce' }); fx.manual = []; } },
   'Zed, Without a Sound': { when: /Move me and a Shadow Clone you control/i, f: fx => { const a = fx.abilities.find(x => x.manual.length); if (a) { a.ops = [{ op: 'swapClone', t: TG('friend', ['U'], { tok: true, name: 'Shadow Clone' }) }]; a.manual = []; } unman(fx, /Shadow Clone you control/); } },
   'Brush': { when: /replace this with the battlefield it replaced/i, f: fx => { const m = [{ op: 'mayDo', label: 'Swap Brush back to the battlefield it replaced?', yes: 'Swap back', cond: 'brushOrig', ops: [{ op: 'unbrush' }] }]; fx.bfConquer = m; fx.bfHold = JSON.parse(JSON.stringify(m)); fx.manual = []; } },
+  'Command: Attack': { when: /^Choose one —\s*Move a friendly gear with \[Deploy\] to a battlefield/i, f: fx => { fx.play = [{ op: 'modal', pick: 1, modes: [
+    { label: 'Move a Deploy gear to a battlefield', ops: [{ op: 'pick', t: TG('friend', ['G'], { hasKw: 'deploy' }), key: 'A', harm: false, label: 'Choose a friendly gear with Deploy' }, { op: 'bfPick', label: 'a battlefield for it', ops: [{ op: 'gearTo', a: 'A' }] }] },
+    { label: 'Look at the top 5 for a gear', ops: [{ op: 'dig', n: 5, f: { G: true } }] }] }]; fx.manual = []; } },
   'Void Gate': { when: /deal 1 Bonus Damage to units here/i, f: fx => { fx.statics.push({ k: 'voidGate', n: 1 }); fx.manual = []; } },
   'The Dreaming Tree': { when: /chooses a friendly unit here with a spell for the first time/i, f: fx => { fx.statics.push({ k: 'dreamTree' }); fx.manual = []; } },
   'Azir, Sovereign': { when: /move any number of your token units to this battlefield/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'moveToHere', t: TG('friend', ['U'], { tok: true, n: 9, upTo: true, notHere: true }) }]); unman(fx, /token units/); } },
@@ -293,6 +296,9 @@ function parseClause(c) {
   let m;
   const T = (ph) => parseTarget(ph);
   if ((m = c.match(/^draw (\d+|a card|one)$/))) return [{ op: 'draw', n: +m[1] || 1 }];
+  if ((m = c.match(/^gain (\d+) xp for each friendly unit$/i))) return [{ op: 'xp', n: +m[1], per: 'friendUnits' }];
+  // "look at the top N cards ... reveal X from among them and draw it ... recycle the rest", folded into one token before parsing
+  if ((m = c.match(/^dig (\d+) (\S+)$/))) { const f = {}; for (const part of m[2].split('/')) { const k = part.match(/^([a-z]+)(\d*)$/i); if (k) f[k[1]] = k[2] === '' ? true : +k[2]; } return [{ op: 'dig', n: +m[1], f }]; }
   if ((m = c.match(/^discard (\d+)$/))) return [{ op: 'discard', n: +m[1] }];
   if ((m = c.match(/^discard (\d+), then draw (\d+)$/))) return [{ op: 'discard', n: +m[1] }, { op: 'draw', n: +m[2] }];
   if ((m = c.match(/^deal (\d+) to (.+)$/))) { const t = T(m[2]); return t ? [{ op: 'dmg', n: +m[1], t }] : null; }
@@ -328,7 +334,7 @@ function parseClause(c) {
   if ((m = c.match(/^(?:\[add\]|add) ((?:\{[^}]+\})+)$/i))) return [{ op: 'add', cost: parseCost(m[1]) }];
   if ((m = c.match(/^(?:you )?(?:score|gain) (\d+|a) points?$/))) return [{ op: 'score', n: +m[1] || 1 }];
   if (/^counter (?:a|that|an enemy) spell$/.test(c)) return [{ op: 'counter' }];
-  if ((m = c.match(/^gain (\d+) xp$/))) return [{ op: 'xp', n: +m[1] }];
+  if ((m = c.match(/^gain (\d+) xp$/i))) return [{ op: 'xp', n: +m[1] }];
   if (/^empower (?:me|this)$/.test(c)) return [{ op: 'empower', t: { self: true } }];
   if (/^disempower (?:me|this)$/.test(c)) return [{ op: 'disempower', t: { self: true } }];
   { const pm = c.match(/^\[?predict(?: (\d+))?\]?$/i); if (pm) return [{ op: 'predict', n: +pm[1] || 1 }]; }
@@ -359,6 +365,15 @@ function parseHandPick(body) {
   if (b.match(R('OPP\\. Choose a card revealed this way and banish it\\. When they hold, return it to their hand'))) return { op: 'handPick', act: 'banishHold' };
   if ((m = b.match(R('OPP\\. You may pay (\\d+) XP to choose a card from their hand\\. If you do, they discard that card and draw (\\d+)')))) return { op: 'handPick', act: 'discardDraw', xp: +m[1], n: +m[2], may: true };
   if (b.match(/^Choose a battlefield\. An opponent reveals their hand\. You may choose a unit from it\. They play that unit to that battlefield, ignoring any and all costs\. If they do, then do this: stun it\.?$/i)) return { op: 'handPick', act: 'playStun', filter: 'unit', may: true };
+  return null;
+}
+/* what a dig may draw: "a gear", "a unit", "a spell with Energy cost {4} or more", "a unit or gear with Energy cost no more than {3} and with Power cost no more than {A}" */
+function digFilter(w) {
+  let m;
+  const kinds = { 'a unit': 'U', 'a gear': 'G', 'a spell': 'S', 'a unit or gear': 'UG', 'a card': 'any' };
+  if (kinds[w]) return kinds[w];
+  if ((m = w.match(/^a spell with Energy cost \{(\d+)\} or more$/))) return 'S/minE' + m[1];
+  if ((m = w.match(/^a (unit|gear|unit or gear) with Energy cost no more than \{(\d+)\}(?: and with Power cost no more than \{A\})?$/))) return kinds['a ' + m[1]] + '/maxE' + m[2] + (/Power cost/.test(w) ? '/maxP1' : '');
   return null;
 }
 function parseOps(text) {
@@ -408,6 +423,9 @@ function parseOps(text) {
     // Detonate, An Offer You Can't Refuse: "Kill a gear. Its controller draws 2 / plays a Gold gear token exhausted."
     const icm = low.match(/^its controller (?:draws (\d+)|plays a gold gear token exhausted)[.!]?$/);
     if (icm && ops.length && ops[ops.length - 1].op === 'kill') { if (icm[1]) ops[ops.length - 1].ctlDraw = +icm[1]; else ops[ops.length - 1].ctlGold = 1; continue; }
+    // Poppy, Paragon: "if an opponent's score is within 3 points of the Victory Score, X"
+    const onr = low.match(/^if an opponent's score is within (\d+) points of the victory score, (.+?)[.!]?$/i);
+    if (onr) { const r = parseOps(onr[2].charAt(0).toUpperCase() + onr[2].slice(1) + '.'); if (!r.manual.length && r.ops.length) { ops.push(...r.ops.map(o => Object.assign(o, { cond: 'oppNear' + onr[1] }))); continue; } }
     // Resource Extractor: "if you control this battlefield, X"
     const ych = low.match(/^if you control this battlefield, (.+?)[.!]?$/);
     if (ych) { const r = parseOps(ych[1].charAt(0).toUpperCase() + ych[1].slice(1) + '.'); if (!r.manual.length && r.ops.length) { ops.push(...r.ops.map(o => Object.assign(o, { cond: 'ctrlHere' }))); continue; } }
@@ -513,6 +531,12 @@ function parseCard(c) {
   body = body.replace(/Choose a unit and an Equipment with the same controller\. Attach that Equipment to that unit or detach that Equipment from that unit\./i, 'Attach or detach an Equipment.');
   body = body.replace(/reveal the top card of your Main Deck\. If it's an? (spell|unit|gear), draw it\./gi, "reveal the top card of your Main Deck, drawing it if it's a $1.");
   body = body.replace(/When you play me, choose up to (one|two) (enemy|friendly)? ?units? at each location\. Deal (\d+) to (?:them|it)\./gi, (x, n, side, d) => `When you play me, deal ${d} to up to ${n} ${side ? side + ' ' : ''}unit at each location.`);
+  // "Look at the top N cards of your Main Deck. You may reveal a gear from among them and draw it. Recycle the rest." -> one effect
+  body = body.replace(/\b([Ll])ook at the top (\d+) cards of your Main Deck\. You may reveal (?:from among them )?(.+?) (?:from among them )?and draw it\. (?:Then )?[Rr]ecycle the rest\.(?: Then if you revealed a Bird, Cat, Dog, or Poro, do this: \[Buff\] a friendly unit\.(?: \([^()]*\))?)?/g, (x, L, n, what) => {
+    const f = digFilter(what); if (!f) return x;
+    return `${L === 'L' ? 'Dig' : 'dig'} ${n} ${f}${/Bird, Cat, Dog, or Poro/.test(x) ? '/pet' : ''}.`;
+  }).replace(/\b([Ll])ook at the top (\d+) cards of your Main Deck\. (?:Put 1 into your hand and recycle the rest|Draw one and recycle the other)\./g, (x, L, n) => `${L === 'L' ? 'Dig' : 'dig'} ${n} any/must.`)
+    .replace(/\b([Ll])ook at the top (\d+) cards of your Main Deck\. You may choose a card from among them and draw it\. Put the rest into your trash\./g, (x, L, n) => `${L === 'L' ? 'Dig' : 'dig'} ${n} any/trash.`);
   // Counter Strike, Highlander, Tactical Retreat: a one-time shield on a chosen unit for this turn
   body = body.replace(/Choose (an? (?:friendly |enemy )?unit)\. The next time that unit would be dealt damage this turn, prevent it\./i, 'PREVENTNEXT: $1.')
     .replace(/Choose (an? (?:friendly |enemy )?unit)\. The next time it would die this turn, heal it, exhaust it, and recall it instead\./i, 'SAVENEXT: $1.')
@@ -550,6 +574,9 @@ function parseCard(c) {
     [/^(?:Other friendly|Your) units enter ready\.?$/i, () => ({ k: 'enterReady' })],
     [/^Units you play to battlefields you control enter ready\.?$/i, () => ({ k: 'enterReadyBf' })],
     [/^I enter ready\.?$/i, () => ({ k: 'selfReady' })],
+    [/^If an opponent's score is within (\d+) points of the Victory Score, I enter ready\.?$/i, m => ({ k: 'readyIfNear', who: 'opp', n: +m[1] })], // Leona, Zealot
+    [/^If your score is not within (\d+) points of the Victory Score, I enter ready\.?$/i, m => ({ k: 'readyIfNear', who: 'meNot', n: +m[1] })], // Corrupted Dragon
+    [/^If an opponent's score is within (\d+) points of the Victory Score, this costs \{(\d+)\} less\.?$/i, m => ({ k: 'cutIfNear', n: +m[1], e: +m[2] })], // Find Your Center
     [/^Stunned enemy units here have -(\d+) \{M\}, to a minimum of 1 \{M\}\.?$/i, m => ({ k: 'stunnedEnemyHereM', n: +m[1] })],
     [/^While there's a stunned enemy unit here, I have \+(\d+) \{M\}\.?$/i, m => ({ k: 'stunHereSelfM', n: +m[1] })],
     [/^If an opponent controls a stunned unit, I cost \{(\d+)\} less and enter ready\.?$/i, m => ({ k: 'stunDiscount', n: +m[1] })],
@@ -594,6 +621,8 @@ function parseCard(c) {
     [/^Abilities of friendly gear deal (\d+) Bonus Damage\.?$/i, m => ({ k: 'gearBonus', n: +m[1] })], // Ziggs, Short-Fused
     [/^While your score is within (\d+) points of the Victory Score, your Gold \[ADD\] an additional \{(\d+)\}\.?$/i, m => ({ k: 'goldExtra', within: +m[1], n: +m[2] })], // Renata Glasc
     [/^At the start of your Beginning Phase, if you have exactly 4 cards in hand and exactly 4 units at battlefields, you win the game\.?$/i, () => ({ k: 'win44' })], // Gutter Palace
+    [/^You may play me to an open battlefield\.?$/i, () => ({ k: 'playOpen' })], [/^You may play me to an occupied enemy battlefield\.?$/i, () => ({ k: 'playOccEnemy' })],
+    [/^Friendly units may be played to open battlefields\.?$/i, () => ({ k: 'allPlayOpen' })],
     [/^Spells with \[Flow\] you play from your trash cost \{(\d+)\} less, to a minimum of \{(\d+)\}\.?$/i, m => ({ k: 'flowDiscount', n: +m[1], min: +m[2] })], // Stargazer
   ];
   const ABIL = /^(?:\[(Reaction|Action)\](?:, \[Legion\])? (?:\[>\] )?)?((?:(?:Discard \d+|Kill this|Spend \d+ XP|Exhaust me|Disempower (?:me|this)|Recycle (?:\d+|a unit) from your trash|Kill a friendly (?:unit|gear)|Exhaust a friendly \[Mighty\] unit|Exhaust a unit you control|\{[^}]+\})(?:, | )?)+): (?:\[(Reaction|Action)\](?:, \[Legion\])? — )?(.+)$/;
@@ -713,6 +742,7 @@ function parseCard(c) {
         [/^When you spend a buff, (.+)$/i, 'spendBuff'], [/^When you play a card from face down, (.+)$/i, 'fdPlay'],
         [/^Once each turn, when an enemy unit dies while I'm at a battlefield, (.+)$/i, 'enemyDiesOnce'], [/^When you hide a card here, (.+)$/i, 'bfHide'],
         [/^When one or more enemy units die, (.+)$/i, 'enemiesDie'],
+        [/^When another friendly unit dies, (.+)$/i, 'otherDiesAll'], [/^When you win a combat, (.+)$/i, 'youWin'],
       ];
       let wk = null;
       for (const [re, k] of W) { const m = s.match(re); if (!m) continue; const r = /^ready me\.?$/i.test(m[1]) ? { ops: [{ op: 'ready', t: { self: true } }], manual: [] } : parseOps(m[1].charAt(0).toUpperCase() + m[1].slice(1)); if (!r.manual.length && r.ops.length) { fx.statics.push({ k, ops: r.ops }); wk = k; } break; }
@@ -726,7 +756,7 @@ function parseCard(c) {
     const am = s.match(ABIL);
     if (am) {
       const cost = parseCost(am[2]);
-      if (cost.tap || cost.e || cost.any || Object.keys(cost.p).length || cost.killThis || cost.disemp) {
+      if (cost.tap || cost.e || cost.any || Object.keys(cost.p).length || cost.killThis || cost.disemp || cost.xp) {
         const r = parseOps(am[4].replace(KWL, '').trim());
         lastAbility = { cost, ops: r.ops, manual: r.manual, text: s, speed: (am[1] || am[3] || speed0).toLowerCase() };
         fx.abilities.push(lastAbility); if (r.manual.length) { fx.manual.push('Ability: ' + r.manual.join(' ')); trigIdx = [fx.manual.length - 1]; }

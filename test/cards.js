@@ -642,4 +642,59 @@ function drain(G, pick) { for (let k = 0; k < 20 && (G.pend || G.prio || G.q.len
   check(z.zone === 'bf' && z.bf === 1 && cl.zone === 'base', 'Zed, Without a Sound swaps places with a Shadow Clone (' + z.zone + ' ' + z.bf + ', clone ' + cl.zone + ')');
 }
 
+/* video audit batch: look at the top N, XP gains, play to open / occupied battlefields, near-victory conditions */
+{
+  const G = setup(); const tc = give(G, 0, 'Trifarian Captain'); const dk = G.P[0].deck;
+  const cheap = RB.cards().find(c => c.type === 'U' && c.e <= 3 && costLen(c) <= 1 && !c.tok && !/token/i.test(c.name)), big = RB.cards().find(c => c.type === 'U' && c.e >= 6);
+  [cheap, big, big, big].forEach((c, k) => { G.O[dk[k]].c = c.i; });
+  const want = dk[0], h = G.P[0].hand.length, n0 = dk.length; runes(G, 0, Array(8).fill(RB.card(tc.c).dom[0]));
+  cast(G, 0, tc); drain(G);
+  check(G.O[want].zone === 'hand' && G.P[0].deck.length === n0 - 1 && G.P[0].deck.slice(-3).every(u => G.O[u].c === big.i), 'Trifarian Captain draws the cheap unit from the top 4 and recycles the rest (' + G.O[want].zone + ')');
+}
+function costLen(c) { return Object.values(c.p || {}).reduce((a, b) => a + b, 0) + (c.any || 0); }
+{
+  const G = setup(); const ld = give(G, 0, 'Lightning Rush'); runes(G, 0, Array(6).fill(RB.card(ld.c).dom[0])); const t0 = G.P[0].trash.length, h = G.P[0].hand.length;
+  cast(G, 0, ld); drain(G);
+  check(G.P[0].hand.length === h && G.P[0].trash.length === t0 + 3, 'Lightning Rush draws one of the top 3 and trashes the other two (hand ' + (G.P[0].hand.length - h) + ', trash +' + (G.P[0].trash.length - t0) + ')');
+}
+{
+  const G = setup(); const hs = give(G, 0, 'Herald of Spring'); runes(G, 0, Array(8).fill(RB.card(hs.c).dom[0])); const x0 = G.P[0].xp;
+  cast(G, 0, hs); drain(G);
+  check(G.P[0].xp === x0 + 2, 'Herald of Spring gains 2 XP when played (' + (G.P[0].xp - x0) + ')');
+}
+{
+  const G = setup(); const cf = give(G, 0, 'Crowd Favorite', 'base'); G.P[0].xp = 2;
+  RB.act(G, 0, { t: 'ability', uid: cf.uid, i: 0 }); drain(G);
+  check(cf.buff && G.P[0].xp === 0, 'Crowd Favorite: spend 2 XP to buff itself');
+}
+{
+  const G = setup(); const vs = give(G, 0, 'Vicious Snapjaws', 'base'); const u = give(G, 0, 'Clockwork Keeper', 'base'); const x0 = G.P[0].xp;
+  G.q.push({ op: 'kill', tg: [u.uid], ctl: 1, src: null, here: -1 }); RB.settle(G); drain(G);
+  check(G.P[0].xp === x0 + 1, 'Vicious Snapjaws gains 1 XP when another friendly unit dies');
+}
+{
+  const G = setup(); G.bfs.forEach(b => { b.ctrl = null; }); const ss = give(G, 0, 'Sai Scout'); runes(G, 0, Array(6).fill(RB.card(ss.c).dom[0]));
+  const os = RB.playOptions(G, 0, ss.uid);
+  check(os.some(o => o.dest === 0) && os.some(o => o.dest === 1), 'Sai Scout can be played to an open battlefield');
+  const dv = give(G, 0, 'Dauntless Vanguard'); const foe = give(G, 1, 'Clockwork Keeper', 'base'); foe.zone = 'bf'; foe.bf = 1; G.bfs[1].ctrl = 1;
+  runes(G, 0, Array(8).fill(RB.card(dv.c).dom[0]));
+  const o2 = RB.playOptions(G, 0, dv.uid);
+  check(o2.some(o => o.dest === 1) && !o2.some(o => o.dest === 0), 'Dauntless Vanguard can be played to an occupied enemy battlefield, not an empty one');
+  RB.act(G, 0, Object.assign({ t: 'play', uid: dv.uid }, o2.find(o => o.dest === 1)));
+  check(G.sd || G.sdQ || G.cmb || foe.zone !== 'bf', 'and that starts a showdown there');
+}
+{
+  const G = setup(); const lz = give(G, 0, 'Leona, Zealot'); runes(G, 0, Array(8).fill(RB.card(lz.c).dom[0]));
+  G.P[1].pts = G.teamPts[1] = G.target - 3;
+  cast(G, 0, lz); drain(G);
+  check(!lz.exh, 'Leona, Zealot enters ready when an opponent is within 3 points of winning');
+  const G2 = setup(); const fc = give(G2, 0, 'Find Your Center'); const e0 = RB.playCost(G2, 0, fc).e; G2.P[1].pts = G2.teamPts[1] = G2.target - 2;
+  check(RB.playCost(G2, 0, fc).e === Math.max(0, e0 - 2), 'Find Your Center costs 2 less when an opponent is close to winning');
+}
+{
+  const G = setup(); const ca = give(G, 0, 'Command: Attack'); const g = give(G, 0, 'Pillaged Armory', 'base'); runes(G, 0, Array(8).fill(RB.card(ca.c).dom[0]));
+  G.bfs[0].ctrl = 0; cast(G, 0, ca); drain(G);
+  check(g.zone === 'bf', 'Command: Attack can move a friendly Deploy gear to a battlefield (' + g.zone + ')');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
