@@ -2261,4 +2261,43 @@ function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type ===
   check(G.P[0].hand.length === h0 && cu.dmg === 2, 'Curtain Call with one repeat: draw 1 and deal 2');
 }
 
+/* round 25 */
+{
+  let G;
+  const onTop = (G, pi, o) => { const p = G.P[pi]; for (const k of ['hand', 'trash', 'deck']) { const j = p[k].indexOf(o.uid); if (j >= 0) p[k].splice(j, 1); } o.zone = 'deck'; p.deck.unshift(o.uid); return o; };
+  // Undertitan: revealed from the deck, add {2}
+  G = setup(); const ut = onTop(G, 0, give(G, 0, 'Undertitan')); G.P[0].pool.e = 0; runOps(G, [{ op: 'revealIf', test: 'unit' }]);
+  check(G.P[0].pool.e === 2 && ut.zone === 'hand', 'Undertitan: revealed from the deck, add {2}');
+  // Nocturne, Horrifying: revealed from the deck, pay {A} to banish and play it
+  G = setup(); const nc = onTop(G, 0, give(G, 0, 'Nocturne, Horrifying')); runes(G, 0, ['Chaos']); runOps(G, [{ op: 'revealIf', test: 'gear' }]); drainT(G, null, P => 0);
+  check(nc.zone === 'base', 'Nocturne: revealed and recycled, then played for {A}');
+  // Void Hatchling: look at the top card first and maybe recycle it
+  G = setup(); give(G, 0, 'Void Hatchling', 'base'); const vt = onTop(G, 0, give(G, 0, 'Mega-Mech')); G.q.push({ op: 'revealIf', test: 'unit', ctl: 0, src: null, here: -1 }); RB.settle(G);
+  check(G.pend && G.pend.what === 'vhLook', 'Void Hatchling: asks before the reveal'); RB.act(G, 0, { t: 'answer', choice: 0 }); drainT(G);
+  check(vt.zone === 'deck' && G.P[0].deck[G.P[0].deck.length - 1] !== undefined && G.P[0].deck.indexOf(vt.uid) > 0, 'Void Hatchling: the top card was recycled before the reveal');
+  // Karma, Channeler: recycling to the Main Deck buffs a friendly unit
+  G = setup(); const ka = give(G, 0, 'Karma, Channeler', 'base'); const kr = give(G, 0, 'Clockwork Keeper', 'base'); RB.settle(G); kr.zone = 'deck'; G.P[0].deck.push(kr.uid); RB.settle(G);
+  check(ka.buff > 0, 'Karma: a recycle buffs a friendly unit');
+  // LeBlanc, Everywhere At Once: Temporary units at her battlefield don't expire
+  G = setup(); G.bots[1] = true; const lb = atBf(give(G, 0, 'LeBlanc, Everywhere At Once', 'base'), 0); const tu = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); tu.temp = true; const tb = give(G, 0, 'Clockwork Keeper', 'base'); tb.temp = true;
+  RB.act(G, 0, { t: 'end' }); drainT(G); RB.act(G, 1, { t: 'end' }); for (let k = 0; k < 20 && (G.pend || G.prio || G.q.length); k++) drainT(G);
+  check(lb.zone === 'bf' && tu.zone === 'bf' && tb.zone === 'trash', 'LeBlanc: Temporary at her battlefield stays, elsewhere it expires');
+  // Rumble, Hotheaded: recycle another unit to play a Mech from the trash for less
+  G = setup(); G.bots[0] = true; const rb = atBf(give(G, 0, 'Rumble, Hotheaded', 'base'), 0); const rr = give(G, 0, 'Mega-Mech', 'base'); rr.tmp = 3; const rm = give(G, 0, 'Scrapyard Champion', 'trash'); runes(G, 0, ['Fury']);
+  runOps(G, [{ op: 'rumbleRec', tg: [rr.uid], t: { side: 'friend', kinds: ['U'], where: 'any', n: 1, notSelf: true } }]);
+  check(rr.zone === 'deck' && rm.zone === 'base', 'Rumble: recycle a unit, play a Mech from the trash for less');
+  // Azir, Ascendant: swap places and take an Equipment
+  G = setup(); const az = give(G, 0, 'Azir, Ascendant', 'base'); const zu = atBf(give(G, 0, 'Mega-Mech', 'base'), 0); const zg = give(G, 0, "Doran's Shield", 'base'); RB.act(G, 0, { t: 'manual', op: 'attach', uid: zg.uid, to: zu.uid }); drainT(G);
+  runes(G, 0, ['Calm']); RB.act(G, 0, { t: 'ability', uid: az.uid, i: 0 }); drainT(G, null, P => 0); settleChain(G); drainT(G, null, P => 0);
+  check(az.zone === 'bf' && az.bf === 0 && zu.zone === 'base' && zg.att === az.uid, 'Azir: swaps with the unit and takes its Equipment');
+  // Akshan, Mischievous: take an enemy gear until he leaves
+  G = setup(); const ak = give(G, 0, 'Akshan, Mischievous'); const eg = give(G, 1, "Doran's Shield", 'base'); runes(G, 0, ['Body', 'Body', 'Body', 'Body', 'Body', 'Body']);
+  cast(G, 0, ak, x => x.addl && x.dest === 'base'); drainT(G, P => [eg.uid]);
+  check(eg.ctl === 0 && eg.att === ak.uid, 'Akshan: takes the enemy Equipment and attaches it');
+  runOps(G, [{ op: 'kill', tg: [ak.uid], t: { side: 'any', kinds: ['U'], where: 'any', n: 1 } }]); check(eg.ctl === 1 && !eg.att, 'Akshan: the gear goes back when he leaves');
+  // Sandswept Tomb: a spell that can choose your unit there costs {A} less
+  G = setup(); const ps = give(G, 0, 'Portal Rescue'); const k0 = RB.playCost(G, 0, ps); G.bfs[0].c = byName('Sandswept Tomb').i; atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0);
+  const k1 = RB.playCost(G, 0, ps), rn = k => k.reqs.reduce((a, r) => a + r.n, 0); check(rn(k1) === rn(k0) - 1, 'Sandswept Tomb: {A} less with a unit there');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

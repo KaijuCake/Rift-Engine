@@ -78,7 +78,6 @@ const CFX = {
   'Keeper of Masks': { when: /They become copies of me/i, f: fx => { fx.play = [{ op: 'reflectSelf', n: 2 }]; unman(fx, /Reflection|copies/); } },
   'Bubble Bot': { when: /ready another friendly Mech/i, f: fx => { fx.play = [{ op: 'ready', t: TG('friend', ['U'], { tag: 'Mech', notSelf: true }) }]; fx.manual = []; } },
   'Breakneck Mech': { when: /Your Mechs have \[Deflect\] and \[Ganking\]/i, f: fx => { fx.statics.push({ k: 'tagKw', tag: 'Mech', kw: 'deflect' }, { k: 'tagKw', tag: 'Mech', kw: 'ganking' }, { k: 'readyIfTag', tag: 'Mech' }); fx.manual = []; } },
-  'Rumble, Hotheaded': { when: /Your Mechs each have \[Assault\]/i, f: fx => { fx.statics.push({ k: 'tagKw', tag: 'Mech', kw: 'assault' }); unman(fx, /Assault/); } },
   'Encore': { when: /^Choose two/i, f: fx => { fx.play = [{ op: 'modal', pick: 2, modes: [
     { label: 'Deal 2 to a unit', ops: [{ op: 'dmg', n: 2, t: TG('any', ['U']) }] },
     { label: 'Play two 1-might Recruits', ops: [{ op: 'token', name: 'Recruit', n: 2, m: 1, ready: false, where: 'base' }] },
@@ -397,7 +396,6 @@ const CFX = {
   'Annie, Fiery': { when: /Your spells and abilities deal 1 Bonus Damage/i, f: fx => { fx.statics.push({ k: 'saBonus', n: 1 }); fx.manual = []; } },
   'Ravenborn Tome': { when: /The next spell you play this turn deals 1 Bonus Damage/i, f: fx => { const a = fx.abilities[0]; if (a) { a.ops = [{ op: 'tome', n: 1 }]; a.manual = []; } fx.manual = []; } },
   'Strike Down': { when: /Choose an equipped friendly unit\. It deals damage equal to its Might to an enemy unit\. Then detach an Equipment from it/i, f: fx => { fx.play = [{ op: 'pick', key: 'sd', t: TG('friend', ['U'], { equipped: true }), label: 'Choose an equipped friendly unit' }, { op: 'dmg', n: 0, nx: { mightKey: 'sd' }, t: TG('enemy', ['U']) }, { op: 'detachOne', t: { key: 'sd' } }]; fx.manual = []; } },
-  'Undertitan': { when: /When you play me, give your other units \+2 \{M\} this turn/i, f: fx => { fx.play = [{ op: 'might', n: 2, t: TG('friend', ['U'], { all: true, notSelf: true }) }]; unman(fx, /When you play me/); } },
   'Sky Cruiser': { when: /Discard a gear, \{1\}, \{T\}: Deal 4 to a unit at a battlefield/i, f: fx => { fx.abilities.push({ cost: Object.assign(parseCost('{1}{T}'), { discard: 1, discardType: 'G' }), ops: [{ op: 'dmg', n: 4, t: TG('any', ['U'], { where: 'bf' }) }], text: '{1}, {T}, discard a gear: Deal 4 to a unit at a battlefield.', manual: [] }); fx.manual = []; } },
   'Overzealous Fan': { when: /When I defend, you may kill me to move an attacking unit to its base/i, f: fx => { fx.defend = [{ op: 'mayDo', label: 'Kill Overzealous Fan to send an attacker to its base?', yes: 'Kill it', ops: [{ op: 'pick', key: 'oz', t: TG('enemy', ['U'], { attacking: true }), label: 'Choose an attacking unit' }, { op: 'kill', t: { self: true } }, { op: 'moveU', t: { key: 'oz' }, dest: 'base' }] }]; fx.manual = []; } },
   'Hard Bargain': { when: /Counter a spell unless its controller pays \{2\}/i, f: fx => { fx.play = [{ op: 'counter', unless: { e: 2, p: {}, any: 0 } }]; fx.manual = []; } },
@@ -405,6 +403,16 @@ const CFX = {
   'Mageseeker Warden': { when: /opponents can only play units to their base/i, f: fx => { fx.statics.push({ k: 'wardenBase' }, { k: 'wardenNoReady' }); fx.manual = []; } },
   'Sandstone Chimera': { when: /players only channel 1 rune at the start of their Channel Phase/i, f: fx => { fx.statics.push({ k: 'channelOne' }); fx.manual = []; } },
   'Otterpus': { when: /during their first or second turn, they draw 1 instead/i, f: fx => { fx.statics.push({ k: 'otterpus' }); fx.manual = []; } },
+  // round 25: reveal hooks, Karma, LeBlanc, Rumble, Azir, Akshan, Sandswept Tomb
+  'Undertitan': { when: /As I'm revealed from your deck, \[Add\] \{2\}/i, f: fx => { fx.play = [{ op: 'might', n: 2, t: TG('friend', ['U'], { all: true, notSelf: true }) }]; fx.statics.push({ k: 'undertitan' }); fx.manual = []; } },
+  'Nocturne, Horrifying': { when: /As you look at or reveal me from the top of your deck, you may banish me/i, f: fx => { fx.statics.push({ k: 'nocturne' }); fx.manual = []; } },
+  'Void Hatchling': { when: /If you would reveal cards from a deck, look at the top card first\. You may recycle it/i, f: fx => { fx.statics.push({ k: 'hatchling' }); fx.manual = []; } },
+  'Karma, Channeler': { when: /When you recycle one or more cards to your Main Deck, buff a friendly unit/i, f: fx => { fx.statics.push({ k: 'karma' }); fx.manual = []; } },
+  'LeBlanc, Everywhere At Once': { when: /Your \[Temporary\] effects at my battlefield don't trigger/i, f: fx => { fx.statics.push({ k: 'leblanc' }); fx.manual = []; } },
+  'Rumble, Hotheaded': { when: /you may recycle another friendly unit to play a Mech from your trash\. Reduce its Energy cost by the Might/i, f: fx => { if (!fx.statics.some(x => x.k === 'tagKw')) fx.statics.push({ k: 'tagKw', tag: 'Mech', kw: 'assault' }); fx.conquer = [{ op: 'mayDo', label: 'recycle another friendly unit to play a Mech from your trash for less?', yes: 'Recycle a unit', botIf: true, ops: [{ op: 'rumbleRec', t: { side: 'friend', kinds: ['U'], where: 'any', all: false, n: 1, upTo: false, notSelf: true } }] }]; fx.manual = []; } },
+  'Azir, Ascendant': { when: /Move me to its location and it to my original location\. If it's equipped, you may attach one of its Equipment to me/i, f: fx => { const a = fx.abilities[0]; if (a) { a.ops = [{ op: 'azirSwap', t: { side: 'friend', kinds: ['U'], where: 'any', all: false, n: 1, upTo: false, notSelf: true } }]; a.manual = []; a.restrict = 'Use only once each turn.'; } fx.manual = []; } },
+  'Akshan, Mischievous': { when: /move an enemy gear to your base\. You control it until I leave the board\. If it's an Equipment, attach it to me/i, f: fx => { if (fx.addl) fx.addl.paid = [{ op: 'akshan', t: { side: 'enemy', kinds: ['G'], where: 'any', all: false, n: 1, upTo: false } }]; fx.manual = []; } },
+  'Sandswept Tomb': { when: /Each spell that chooses one or more units here that are friendly to it costs \{A\} less/i, f: fx => { fx.statics.push({ k: 'sandTomb' }); fx.manual = []; } },
   // round 24: spell control, Dancing Grenade, Curtain Call
   'Mystic Reversal': { when: /Gain control of a spell\. You may make new choices for it/i, f: fx => { fx.play = [{ op: 'stealSp' }]; fx.manual = []; } },
   'Rebuttal': { when: /Choose a spell with Energy cost no more than \{4\}\. You may pay \{A\}\. If you do, gain control of it/i, f: fx => { fx.play = [{ op: 'rebuttal', maxE: 4 }]; fx.manual = []; } },
