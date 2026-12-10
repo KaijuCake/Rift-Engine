@@ -1299,10 +1299,30 @@ function validateDeck(d) {
   const cnt = {}; for (const i of [...d.main, ...(d.champ >= 0 ? [d.champ] : [])]) cnt[CARDS[i].name] = (cnt[CARDS[i].name] || 0) + 1;
   const over = Object.keys(cnt).filter(n => cnt[n] > 3 && !/any number/i.test(CARDS[findCard(n)].text));
   if (over.length) warns.push('More than 3 copies: ' + over.join(', '));
+  const side = d.side || [];
+  if (side.length > SIDE_MAX) warns.push(`Sideboard has ${side.length} cards (${SIDE_MAX} at most).`);
+  const sideOdd = [...new Set(side.filter(i => !['U', 'S', 'G'].includes(CARDS[i].type)).map(i => CARDS[i].name))];
+  if (sideOdd.length) warns.push('Only units, spells and gear go in a sideboard: ' + sideOdd.slice(0, 4).join(', '));
+  if (side.length) {
+    const all = {}; for (const i of [...d.main, ...(d.champ >= 0 ? [d.champ] : []), ...side]) all[CARDS[i].name] = (all[CARDS[i].name] || 0) + 1;
+    const ov = Object.keys(all).filter(n => all[n] > 3 && !(cnt[n] > 3) && !/any number/i.test(CARDS[findCard(n)].text));
+    if (ov.length) warns.push('More than 3 copies counting the sideboard: ' + ov.join(', '));
+  }
   const banned = [...new Set([...d.main].filter(i => CARDS[i].banned).map(i => CARDS[i].name))];
   if (banned.length) warns.push('Banned: ' + banned.join(', '));
   const auto = d.main.filter(i => CARDS[i].fx.auto).length;
   return { ok: !errs.length, errs, warns, autoPct: d.main.length ? Math.round(100 * auto / d.main.length) : 0 };
+}
+/* Sideboarding between games of a match: swap cards between the main deck and the sideboard.
+   The main deck keeps its size and the chosen champion, so the copy limits that held before still hold. */
+const SIDE_MAX = 8;
+function sideSwap(d, main, side) {
+  const tally = arr => { const m = {}; for (const i of arr) m[i] = (m[i] || 0) + 1; return m; };
+  const same = (a, b) => { const x = tally(a), y = tally(b), ks = new Set([...Object.keys(x), ...Object.keys(y)]); for (const k of ks) if ((x[k] || 0) !== (y[k] || 0)) return false; return true; };
+  if (!Array.isArray(main) || !Array.isArray(side) || !main.every(Number.isInteger) || !side.every(Number.isInteger)) return { err: 'That sideboard change could not be read.' };
+  if (main.length !== d.main.length) return { err: `The main deck has to stay at ${d.main.length + (d.champ >= 0 ? 1 : 0)} cards.` };
+  if (!same([...main, ...side], [...d.main, ...(d.side || [])])) return { err: 'Only cards from this deck and its sideboard can be swapped.' };
+  return { deck: Object.assign({}, d, { main: main.slice(), side: side.slice() }) };
 }
 function buildStarter(legendIdx, seed) {
   const L = CARDS[legendIdx], rng = mkRng(seed || (legendIdx * 7919 + 13));
@@ -1522,7 +1542,36 @@ function setFirst(G, pi) {
 
 /* --------------------------------------------------------- might & keywords */
 const GEAR_KW = ['tank', 'ganking', 'assault', 'shield', 'deflect', 'backline'];
+/* [Shield] and [Assault] are cumulative: every instance a unit has adds up (Shield 2 from a spell on a unit with
+   Shield 3 is Shield 5). Other keywords are on or off, or take the biggest value. */
+const STACK_KW = ['shield', 'assault'];
+function kwSum(G, o, k) {
+  const c = C(o), num = x => (typeof x === 'number' ? x : x ? 1 : 0), unitIn = G && G.O && isUnit(o) && inPlay(o);
+  let v = 0;
+  if (o.grant && o.grant[k]) v += num(o.grant[k]);
+  if (o.tkw && o.tkw[k]) v += num(o.tkw[k]);
+  if (unitIn) for (const x of friendlySrcs(G, o.ctl)) for (const s of C(x).fx.statics) {
+    if (s.k === 'tagKw' && s.kw === k && (c.tags || []).includes(s.tag)) v += 1;
+    if (s.k === 'hereKw' && s.kw === k && o.zone === 'bf' && x.zone === 'bf' && x.bf === o.bf && !x.att && !(s.other && x.uid === o.uid)) v += s.n;
+    if (s.k === 'allKw' && s.kw === k && !(s.other && x.uid === o.uid)) v += s.n;
+    if (s.k === 'buffedKw' && s.kw === k && o.buff) v += s.n;
+  }
+  if (G && G.bfs && o.zone === 'bf') for (const s of bfStat(G, o.bf, 'bfKw')) if (s.kw === k && (!s.f || (s.f === 'temporary' && (c.kw.temporary || o.temp)))) v += 1;
+  // the card's own keyword; a conditional "I have [X]" only counts while its condition holds
+  const cond = G && G.P && c.fx.statics.filter(s => s.k === 'selfKw' && s.kws.includes(k));
+  if (cond && cond.length) { if (unitIn && cond.some(s => selfWhen(G, o, s.when))) v += num(c.kw[k]) || 1; }
+  else v += num(c.kw[k]);
+  if (G && G.P && c.fx.statics.some(s => s.k === 'spentPBoost' && s.kw === k && spentP(G, o.ctl) >= s.n)) v += 1;
+  if (k === 'assault' && o.ksTn !== undefined && G && o.ksTn === G.tn) v += kwSum(G, o, 'shield');
+  if (k === 'assault' && unitIn && friendlySrcs(G, o.ctl).some(x => C(x).fx.statics.some(s => s.k === 'eqAssault'))) v += Object.values(G.O).filter(x => x.att === o.uid && isEquip(x)).length;
+  if (k === 'shield' && o.zone === 'bf' && G && G.bfs) for (const s of c.fx.statics) if (s.k === 'pairShield' && unitsAt(G, o.bf, o.ctl).filter(u => u.uid !== o.uid).length === 1) v += s.n;
+  if (k === 'assault' && G && G.O && inPlay(o)) for (const s of c.fx.statics) if (s.k === 'assaultPer') v += s.per === 'gear' ? all(G, x => inPlay(x) && !x.fd && x.ctl === o.ctl && C(x).type === 'G').length : o.zone === 'bf' ? all(G, x => inPlay(x) && isUnit(x) && x.zone === 'bf' && x.bf === o.bf && isEnemy(G, x.ctl, o.ctl)).length : 0;
+  if (o.emp && c.fx.empKw && c.fx.empKw[k]) v += num(c.fx.empKw[k]);
+  if (c.type === 'U' && G && G.O) for (const g in G.O) { const x = G.O[g]; if (x.att === o.uid) v += num(C(x).kw[k]); }
+  return v;
+}
 function kwOf(G, o, k) {
+  if (STACK_KW.includes(k)) return kwSum(G, o, k);
   const c = C(o);
   // round 9: Watchful Curator ("Your gear have [Deflect].")
   if (k === 'deflect' && c.type === 'G' && G && G.O && inPlay(o) && !o.fd && friendlySrcs(G, o.ctl).some(x => C(x).fx.statics.some(s => s.k === 'gearDeflect'))) return Math.max(1, c.kw.deflect || 0);
@@ -3443,7 +3492,7 @@ function runOp(G, op0) {
     }
     case 'might': if (op.empN && src && src.emp) op = Object.assign({}, op, { n: op.empN });
       /* Combat Experience */ if (op.up && condOk(G, Object.assign({}, op, { cond: op.up.cond }))) op = Object.assign({}, op, { n: op.up.n }); for (const o of T) { if (op.empTN && o.emp && op.n === op0.n) { o.tmp += op.empTN; log(G, `${nm(o)} is Empowered, so it gets +${op.empTN} might this turn.`, pi); continue; } if (op.n < 0 && !(op.t && op.t.all) && o.emp && C(o).fx.empNoHarm && isEnemy(G, o.ctl, pi)) { o.tmp += C(o).fx.empNoHarm; log(G, `${nm(o)} shrugs it off and gets +${C(o).fx.empNoHarm} might this turn.`, o.ctl); continue; } o.tmp += op.n; log(G, `${nm(o)} gets ${op.n > 0 ? '+' : ''}${op.n} might this turn.`, pi); } break;
-    case 'grant': for (const o of T) { o.grant[op.k] = op.n; log(G, `${nm(o)} gains ${op.k} this turn.`, pi); } break;
+    case 'grant': for (const o of T) { if (STACK_KW.includes(op.k)) { o.grant[op.k] = (+o.grant[op.k] || 0) + op.n; log(G, `${nm(o)} gains ${op.k[0].toUpperCase() + op.k.slice(1)} ${op.n} this turn (${op.k[0].toUpperCase() + op.k.slice(1)} ${kwOf(G, o, op.k)} in all).`, pi); } else { o.grant[op.k] = op.n; log(G, `${nm(o)} gains ${op.k} this turn.`, pi); } } break;
     case 'buff': for (const o of T) { if (o.buff && C(o).fx.statics.some(s => s.k === 'anyBuffs')) { o.buff++; log(G, `${nm(o)} gets another buff (${o.buff}).`, pi); continue; } if (!o.buff) { o.buff = 1; log(G, `${nm(o)} is buffed.`, pi); if (!isEnemy(G, o.ctl, pi)) gearWatch(G, pi, 'buff', o); if (o.exh && !isEnemy(G, o.ctl, pi) && C(o).fx.statics.some(s => s.k === 'buffedReady')) { o.exh = false; log(G, `${nm(o)} readies (it was buffed).`, pi); } } } break;
     case 'stun': {
       let hit = false;
@@ -4569,7 +4618,7 @@ function redact(G, seat, logN) {
 
 
 const API = { DOMAINS, WIN, loadDB, card, cards: () => CARDS.slice(0, HIDDEN < 0 ? CARDS.length : HIDDEN), hiddenIdx: () => HIDDEN, imgUrl, codes: () => CODES, dbVersion: () => DBV, findCard, normName,
-  parseCard, parseOps, decodeDeckCode, encodeDeckCode, importDeck, exportDeckCode, exportDeckText, validateDeck, buildStarter, deckEntries };
+  parseCard, parseOps, decodeDeckCode, encodeDeckCode, importDeck, exportDeckCode, exportDeckText, validateDeck, buildStarter, deckEntries, sideSwap, SIDE_MAX };
 Object.assign(API, { newGame, act, conquer, actor, phaseWindow: window_, playOptions, abilityOptions, moveOptions, might, kwOf, botAction, botStep, settle, suggest, planPay, playCost, hasResponse, unitsAt, cands, labelTrig, redact, addlText, addlOk, handToolsAllowed, dmgSplit, dmgCheck, combatRole, isEquip, eqMoves, parseOps, bfAbilOptions, LIM_TEXT, dealsCombat });
 Object.assign(API, { opponents, allies, isEnemy, nextSeat, teamScore });
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RB = API;

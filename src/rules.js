@@ -184,7 +184,36 @@ function setFirst(G, pi) {
 
 /* --------------------------------------------------------- might & keywords */
 const GEAR_KW = ['tank', 'ganking', 'assault', 'shield', 'deflect', 'backline'];
+/* [Shield] and [Assault] are cumulative: every instance a unit has adds up (Shield 2 from a spell on a unit with
+   Shield 3 is Shield 5). Other keywords are on or off, or take the biggest value. */
+const STACK_KW = ['shield', 'assault'];
+function kwSum(G, o, k) {
+  const c = C(o), num = x => (typeof x === 'number' ? x : x ? 1 : 0), unitIn = G && G.O && isUnit(o) && inPlay(o);
+  let v = 0;
+  if (o.grant && o.grant[k]) v += num(o.grant[k]);
+  if (o.tkw && o.tkw[k]) v += num(o.tkw[k]);
+  if (unitIn) for (const x of friendlySrcs(G, o.ctl)) for (const s of C(x).fx.statics) {
+    if (s.k === 'tagKw' && s.kw === k && (c.tags || []).includes(s.tag)) v += 1;
+    if (s.k === 'hereKw' && s.kw === k && o.zone === 'bf' && x.zone === 'bf' && x.bf === o.bf && !x.att && !(s.other && x.uid === o.uid)) v += s.n;
+    if (s.k === 'allKw' && s.kw === k && !(s.other && x.uid === o.uid)) v += s.n;
+    if (s.k === 'buffedKw' && s.kw === k && o.buff) v += s.n;
+  }
+  if (G && G.bfs && o.zone === 'bf') for (const s of bfStat(G, o.bf, 'bfKw')) if (s.kw === k && (!s.f || (s.f === 'temporary' && (c.kw.temporary || o.temp)))) v += 1;
+  // the card's own keyword; a conditional "I have [X]" only counts while its condition holds
+  const cond = G && G.P && c.fx.statics.filter(s => s.k === 'selfKw' && s.kws.includes(k));
+  if (cond && cond.length) { if (unitIn && cond.some(s => selfWhen(G, o, s.when))) v += num(c.kw[k]) || 1; }
+  else v += num(c.kw[k]);
+  if (G && G.P && c.fx.statics.some(s => s.k === 'spentPBoost' && s.kw === k && spentP(G, o.ctl) >= s.n)) v += 1;
+  if (k === 'assault' && o.ksTn !== undefined && G && o.ksTn === G.tn) v += kwSum(G, o, 'shield');
+  if (k === 'assault' && unitIn && friendlySrcs(G, o.ctl).some(x => C(x).fx.statics.some(s => s.k === 'eqAssault'))) v += Object.values(G.O).filter(x => x.att === o.uid && isEquip(x)).length;
+  if (k === 'shield' && o.zone === 'bf' && G && G.bfs) for (const s of c.fx.statics) if (s.k === 'pairShield' && unitsAt(G, o.bf, o.ctl).filter(u => u.uid !== o.uid).length === 1) v += s.n;
+  if (k === 'assault' && G && G.O && inPlay(o)) for (const s of c.fx.statics) if (s.k === 'assaultPer') v += s.per === 'gear' ? all(G, x => inPlay(x) && !x.fd && x.ctl === o.ctl && C(x).type === 'G').length : o.zone === 'bf' ? all(G, x => inPlay(x) && isUnit(x) && x.zone === 'bf' && x.bf === o.bf && isEnemy(G, x.ctl, o.ctl)).length : 0;
+  if (o.emp && c.fx.empKw && c.fx.empKw[k]) v += num(c.fx.empKw[k]);
+  if (c.type === 'U' && G && G.O) for (const g in G.O) { const x = G.O[g]; if (x.att === o.uid) v += num(C(x).kw[k]); }
+  return v;
+}
 function kwOf(G, o, k) {
+  if (STACK_KW.includes(k)) return kwSum(G, o, k);
   const c = C(o);
   // round 9: Watchful Curator ("Your gear have [Deflect].")
   if (k === 'deflect' && c.type === 'G' && G && G.O && inPlay(o) && !o.fd && friendlySrcs(G, o.ctl).some(x => C(x).fx.statics.some(s => s.k === 'gearDeflect'))) return Math.max(1, c.kw.deflect || 0);
@@ -2105,7 +2134,7 @@ function runOp(G, op0) {
     }
     case 'might': if (op.empN && src && src.emp) op = Object.assign({}, op, { n: op.empN });
       /* Combat Experience */ if (op.up && condOk(G, Object.assign({}, op, { cond: op.up.cond }))) op = Object.assign({}, op, { n: op.up.n }); for (const o of T) { if (op.empTN && o.emp && op.n === op0.n) { o.tmp += op.empTN; log(G, `${nm(o)} is Empowered, so it gets +${op.empTN} might this turn.`, pi); continue; } if (op.n < 0 && !(op.t && op.t.all) && o.emp && C(o).fx.empNoHarm && isEnemy(G, o.ctl, pi)) { o.tmp += C(o).fx.empNoHarm; log(G, `${nm(o)} shrugs it off and gets +${C(o).fx.empNoHarm} might this turn.`, o.ctl); continue; } o.tmp += op.n; log(G, `${nm(o)} gets ${op.n > 0 ? '+' : ''}${op.n} might this turn.`, pi); } break;
-    case 'grant': for (const o of T) { o.grant[op.k] = op.n; log(G, `${nm(o)} gains ${op.k} this turn.`, pi); } break;
+    case 'grant': for (const o of T) { if (STACK_KW.includes(op.k)) { o.grant[op.k] = (+o.grant[op.k] || 0) + op.n; log(G, `${nm(o)} gains ${op.k[0].toUpperCase() + op.k.slice(1)} ${op.n} this turn (${op.k[0].toUpperCase() + op.k.slice(1)} ${kwOf(G, o, op.k)} in all).`, pi); } else { o.grant[op.k] = op.n; log(G, `${nm(o)} gains ${op.k} this turn.`, pi); } } break;
     case 'buff': for (const o of T) { if (o.buff && C(o).fx.statics.some(s => s.k === 'anyBuffs')) { o.buff++; log(G, `${nm(o)} gets another buff (${o.buff}).`, pi); continue; } if (!o.buff) { o.buff = 1; log(G, `${nm(o)} is buffed.`, pi); if (!isEnemy(G, o.ctl, pi)) gearWatch(G, pi, 'buff', o); if (o.exh && !isEnemy(G, o.ctl, pi) && C(o).fx.statics.some(s => s.k === 'buffedReady')) { o.exh = false; log(G, `${nm(o)} readies (it was buffed).`, pi); } } } break;
     case 'stun': {
       let hit = false;

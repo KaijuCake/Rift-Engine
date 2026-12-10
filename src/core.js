@@ -1298,10 +1298,30 @@ function validateDeck(d) {
   const cnt = {}; for (const i of [...d.main, ...(d.champ >= 0 ? [d.champ] : [])]) cnt[CARDS[i].name] = (cnt[CARDS[i].name] || 0) + 1;
   const over = Object.keys(cnt).filter(n => cnt[n] > 3 && !/any number/i.test(CARDS[findCard(n)].text));
   if (over.length) warns.push('More than 3 copies: ' + over.join(', '));
+  const side = d.side || [];
+  if (side.length > SIDE_MAX) warns.push(`Sideboard has ${side.length} cards (${SIDE_MAX} at most).`);
+  const sideOdd = [...new Set(side.filter(i => !['U', 'S', 'G'].includes(CARDS[i].type)).map(i => CARDS[i].name))];
+  if (sideOdd.length) warns.push('Only units, spells and gear go in a sideboard: ' + sideOdd.slice(0, 4).join(', '));
+  if (side.length) {
+    const all = {}; for (const i of [...d.main, ...(d.champ >= 0 ? [d.champ] : []), ...side]) all[CARDS[i].name] = (all[CARDS[i].name] || 0) + 1;
+    const ov = Object.keys(all).filter(n => all[n] > 3 && !(cnt[n] > 3) && !/any number/i.test(CARDS[findCard(n)].text));
+    if (ov.length) warns.push('More than 3 copies counting the sideboard: ' + ov.join(', '));
+  }
   const banned = [...new Set([...d.main].filter(i => CARDS[i].banned).map(i => CARDS[i].name))];
   if (banned.length) warns.push('Banned: ' + banned.join(', '));
   const auto = d.main.filter(i => CARDS[i].fx.auto).length;
   return { ok: !errs.length, errs, warns, autoPct: d.main.length ? Math.round(100 * auto / d.main.length) : 0 };
+}
+/* Sideboarding between games of a match: swap cards between the main deck and the sideboard.
+   The main deck keeps its size and the chosen champion, so the copy limits that held before still hold. */
+const SIDE_MAX = 8;
+function sideSwap(d, main, side) {
+  const tally = arr => { const m = {}; for (const i of arr) m[i] = (m[i] || 0) + 1; return m; };
+  const same = (a, b) => { const x = tally(a), y = tally(b), ks = new Set([...Object.keys(x), ...Object.keys(y)]); for (const k of ks) if ((x[k] || 0) !== (y[k] || 0)) return false; return true; };
+  if (!Array.isArray(main) || !Array.isArray(side) || !main.every(Number.isInteger) || !side.every(Number.isInteger)) return { err: 'That sideboard change could not be read.' };
+  if (main.length !== d.main.length) return { err: `The main deck has to stay at ${d.main.length + (d.champ >= 0 ? 1 : 0)} cards.` };
+  if (!same([...main, ...side], [...d.main, ...(d.side || [])])) return { err: 'Only cards from this deck and its sideboard can be swapped.' };
+  return { deck: Object.assign({}, d, { main: main.slice(), side: side.slice() }) };
 }
 function buildStarter(legendIdx, seed) {
   const L = CARDS[legendIdx], rng = mkRng(seed || (legendIdx * 7919 + 13));
@@ -1338,7 +1358,7 @@ function shuffle(G, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math
 /*__RULES__*/
 
 const API = { DOMAINS, WIN, loadDB, card, cards: () => CARDS.slice(0, HIDDEN < 0 ? CARDS.length : HIDDEN), hiddenIdx: () => HIDDEN, imgUrl, codes: () => CODES, dbVersion: () => DBV, findCard, normName,
-  parseCard, parseOps, decodeDeckCode, encodeDeckCode, importDeck, exportDeckCode, exportDeckText, validateDeck, buildStarter, deckEntries };
+  parseCard, parseOps, decodeDeckCode, encodeDeckCode, importDeck, exportDeckCode, exportDeckText, validateDeck, buildStarter, deckEntries, sideSwap, SIDE_MAX };
 /*__EXPORTS__*/
 Object.assign(API, { opponents, allies, isEnemy, nextSeat, teamScore });
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RB = API;

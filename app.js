@@ -293,7 +293,7 @@ function onlinePanel() {
   for (let k = (n.guests || []).length + 1; k < max; k++) people.push(`<div class="muted"><span class="av" style="--c:var(--line)">·</span>${n.botFill ? 'Open seat — a bot plays if nobody joins' : 'Open seat'}</div>`);
   if (n.specs && n.specs.length) people.push(`<div class="muted">${n.specs.length} watching</div>`);
   const link = S.netKind === 'peer' ? location.origin + location.pathname + '?room=' + n.code : '';
-  const hostCtl = n.role === 'host' && !S.G ? `${formatPicker()}<label class="chk"><input type="checkbox" id="botfill" ${n.botFill ? 'checked' : ''}> Bots take empty seats</label>${gameOpts().replace(/<label class="chk"><input type="checkbox" id="bo3"[\s\S]*?<\/label>/, '')}` : `<p class="muted" style="margin:6px 0">${esc(F.label)} · ${esc(F.note)}</p>`;
+  const hostCtl = n.role === 'host' && !S.G ? `${formatPicker()}<label class="chk"><input type="checkbox" id="botfill" ${n.botFill ? 'checked' : ''}> Bots take empty seats</label>${gameOpts()}` : `<p class="muted" style="margin:6px 0">${esc(F.label)}${n.bo === 3 ? ' · Best of 3' : ''} · ${esc(F.note)}</p>`;
   const ready = (n.guests || []).length >= 1 && ((n.guests || []).length + 1 >= max || n.botFill);
   return `<div class="lab">Room code</div><div class="row" style="justify-content:space-between"><span class="roomcode">${esc(n.code)}</span><span class="netpill ${n.status === 'open' ? 'ok' : ''}">${esc(n.status === 'open' ? 'Connected' : n.status || 'Connecting')}</span></div>
     <div class="row" style="margin:8px 0"><button class="btn sm" data-act="copycode">Copy code</button>${link ? '<button class="btn sm" data-act="copylink">Copy invite link</button>' : ''}</div>
@@ -313,10 +313,10 @@ function previewHtml(d) {
   return `<div class="card-panel preview" style="margin-top:14px">
     <div class="row" style="justify-content:space-between"><h3 class="cn" style="font-size:24px">${esc(d.name || 'Deck')}</h3>${L ? dots(L.dom) : ''}</div>
     <p style="margin:4px 0">${L ? 'Legend: <b>' + esc(L.name) + '</b>' : '<b>No legend</b>'} · ${ch ? 'Champion: <b>' + esc(ch.name) + '</b>' : 'No champion'}<br>
-    ${d.main.length + (ch ? 1 : 0)} main · ${d.runes.length} runes · ${d.bfs.length} battlefields · ${v.autoPct}% of main deck fully automated</p>
+    ${d.main.length + (ch ? 1 : 0)} main · ${d.runes.length} runes · ${d.bfs.length} battlefields${(d.side || []).length ? ' · ' + d.side.length + ' sideboard' : ''} · ${v.autoPct}% of main deck fully automated</p>
     ${thumbs}
     ${v.errs.map(e => `<p class="msg err">${esc(e)}</p>`).join('')}${v.warns.map(e => `<p class="msg">${esc(e)}</p>`).join('')}${v.ok && !v.warns.length ? '<p class="msg ok">Legal and ready.</p>' : ''}
-    <details style="margin-top:8px"><summary>Card list</summary><ul>${li(E.main)}</ul>${E.bfs.length ? '<b>Battlefields</b><ul>' + li(E.bfs) + '</ul>' : ''}${E.runes.length ? '<b>Runes</b><ul>' + li(E.runes) + '</ul>' : ''}<p class="muted">✋ = you'll resolve part of its text by hand.</p></details>
+    <details style="margin-top:8px"><summary>Card list</summary><ul>${li(E.main)}</ul>${E.bfs.length ? '<b>Battlefields</b><ul>' + li(E.bfs) + '</ul>' : ''}${E.runes.length ? '<b>Runes</b><ul>' + li(E.runes) + '</ul>' : ''}${E.side.length ? '<b>Sideboard</b><ul>' + li(E.side) + '</ul>' : ''}<p class="muted">✋ = you'll resolve part of its text by hand.</p></details>
     <div class="row" style="margin-top:10px">
       <button class="btn pri sm" data-act="pv-play">Play with it</button>
       <button class="btn sm" data-act="pv-save">Save to my decks</button>
@@ -360,7 +360,7 @@ function bdBlank() { return { name: '', legend: -1, champ: -1, main: [], runes: 
 function bdLoad() {
   const r = store.get('bdraft', null); if (!r) return bdBlank();
   const ok = i => Number.isInteger(i) && i >= 0 && !!card(i);
-  return { name: String(r.name || '').slice(0, 60), legend: ok(r.legend) ? r.legend : -1, champ: ok(r.champ) ? r.champ : -1, main: (r.main || []).filter(ok), runes: (r.runes || []).filter(ok), bfs: (r.bfs || []).filter(ok), side: [] };
+  return { name: String(r.name || '').slice(0, 60), legend: ok(r.legend) ? r.legend : -1, champ: ok(r.champ) ? r.champ : -1, main: (r.main || []).filter(ok), runes: (r.runes || []).filter(ok), bfs: (r.bfs || []).filter(ok), side: (r.side || []).filter(ok) };
 }
 function bdSave() { store.set('bdraft', S.bd); }
 function glState() { if (!S.gl) S.gl = { q: '', type: 'all', dom: [], might: '', cost: '', fit: false, n: 1, lim: GL_PAGE }; return S.gl; }
@@ -393,13 +393,23 @@ function glCards() {
 // how many copies of this card (by name, so alternate arts count together) the deck holds
 function bdCount(ci) {
   const d = S.bd, nm = card(ci).name, same = i => card(i).name === nm;
-  return d.main.filter(same).length + (d.champ >= 0 && same(d.champ) ? 1 : 0) + d.runes.filter(same).length + d.bfs.filter(same).length + (d.legend >= 0 && same(d.legend) ? 1 : 0);
+  return d.main.filter(same).length + (d.champ >= 0 && same(d.champ) ? 1 : 0) + d.runes.filter(same).length + d.bfs.filter(same).length + (d.legend >= 0 && same(d.legend) ? 1 : 0) + (d.side || []).filter(same).length;
 }
 const anyNumber = c => /any number/i.test(c.text || '');
 function bdAdd(ci, n, zone) {
   const c = card(ci), d = S.bd; n = Math.max(1, Math.min(12, n | 0 || 1));
   if (!c) return;
   if (c.sup === 'Token') { toast('Tokens can’t go in a deck.'); return; }
+  if (zone === 'side') {
+    if (!['U', 'S', 'G'].includes(c.type)) { toast('Only units, spells and gear go in the sideboard.'); return; }
+    if (!d.side) d.side = [];
+    const cap = anyNumber(c) ? 99 : 3, room = Math.min(cap - bdCount(ci), RB.SIDE_MAX - d.side.length);
+    if (RB.SIDE_MAX - d.side.length <= 0) { toast(`The sideboard is full at ${RB.SIDE_MAX}.`); return; }
+    if (room <= 0) { toast(`${c.name} is at ${cap} copies, counting the sideboard.`); return; }
+    const k = Math.min(n, room); for (let j = 0; j < k; j++) d.side.push(ci);
+    if (k < n) toast(`Added ${k} to the sideboard.`);
+    bdSave(); bdRefresh(); return;
+  }
   if (c.type === 'L') { d.legend = ci; if (!d.name) d.name = c.name.split(',')[0] + ' deck'; toast('Legend: ' + c.name); if (glState().fit) setTimeout(glRefresh, 0); }
   else if (c.type === 'B') {
     if (d.bfs.some(i => card(i).name === c.name)) { toast(c.name + ' is already in the deck.'); return; }
@@ -431,6 +441,7 @@ function bdRemove(ci, zone, n) {
   else if (zone === 'champ') { d.champ = -1; }
   else if (zone === 'bfs') take(d.bfs);
   else if (zone === 'runes') take(d.runes);
+  else if (zone === 'side') take(d.side || (d.side = []));
   else take(d.main);
   bdSave(); bdRefresh();
 }
@@ -466,10 +477,18 @@ function glFiltersHtml() {
     ${f.q || f.type !== 'all' || f.dom.length || f.might !== '' || f.cost !== '' || f.fit ? '<button class="btn sm" data-act="gl-clear">Clear filters</button>' : ''}
   </div>`;
 }
+// move one copy between the main deck and the sideboard (the copy count doesn't change)
+function bdShift(ci, from, to) {
+  const d = S.bd, src = from === 'side' ? d.side : d.main, dst = to === 'side' ? (d.side || (d.side = [])) : d.main;
+  const at = src.lastIndexOf(ci); if (at < 0) return;
+  if (to === 'side' && !['U', 'S', 'G'].includes(card(ci).type)) return;
+  if (to === 'side' && d.side.length >= RB.SIDE_MAX) { toast(`The sideboard is full at ${RB.SIDE_MAX}.`); return; }
+  src.splice(at, 1); dst.push(ci); bdSave(); bdRefresh();
+}
 function bdRow(i, n, zone) {
   const c = card(i);
   return `<li class="bdr" data-dci="${i}" data-dz="${zone}" style="${domStyle(c)}"><span class="bdn">${n}×</span><span class="bdnm" data-ci="${i}">${esc(c.name)}</span>${['U', 'S', 'G'].includes(c.type) ? `<span class="bde">${c.e}</span>` : ''}
-    ${zone === 'main' || zone === 'runes' ? `<button class="bdb" data-act="bd-plus" data-ci="${i}" data-z="${zone}" aria-label="One more ${esc(c.name)}">+</button>` : ''}<button class="bdb" data-act="bd-minus" data-ci="${i}" data-z="${zone}" aria-label="One less ${esc(c.name)}">−</button></li>`;
+    ${zone === 'main' || zone === 'runes' || zone === 'side' ? `<button class="bdb" data-act="bd-plus" data-ci="${i}" data-z="${zone}" aria-label="One more ${esc(c.name)}">+</button>` : ''}${(zone === 'main' && ['U', 'S', 'G'].includes(c.type)) || zone === 'side' ? `<button class="bdb" data-act="bd-shift" data-ci="${i}" data-z="${zone}" title="${zone === 'side' ? 'Move one to the main deck' : 'Move one to the sideboard'}" aria-label="${zone === 'side' ? 'Move one ' + esc(c.name) + ' to the main deck' : 'Move one ' + esc(c.name) + ' to the sideboard'}">⇄</button>` : ''}<button class="bdb" data-act="bd-minus" data-ci="${i}" data-z="${zone}" aria-label="One less ${esc(c.name)}">−</button></li>`;
 }
 function bdDeckHtml() {
   const d = S.bd, E = RB.deckEntries(d), v = RB.validateDeck(d);
@@ -483,8 +502,9 @@ function bdDeckHtml() {
     <div class="bdsec bdzone" data-bz="main"><div class="bdh">Main deck <b class="${total === 40 ? 'ok' : ''}">${total}/40</b></div><ul>${mainSorted.map(([i, n]) => bdRow(i, n, 'main')).join('') || '<li class="muted bdph">Drag units, spells and gear here</li>'}</ul></div>
     <div class="bdsec bdzone" data-bz="bfs"><div class="bdh">Battlefields <b class="${d.bfs.length === 3 ? 'ok' : ''}">${d.bfs.length}/3</b></div><ul>${E.bfs.map(([i, n]) => bdRow(i, n, 'bfs')).join('') || '<li class="muted bdph">Drag battlefields here</li>'}</ul></div>
     <div class="bdsec bdzone" data-bz="runes"><div class="bdh">Runes <b class="${d.runes.length === 12 ? 'ok' : ''}">${d.runes.length}/12</b></div><ul>${E.runes.map(([i, n]) => bdRow(i, n, 'runes')).join('') || '<li class="muted bdph">Drag runes here</li>'}</ul></div>
+    <div class="bdsec bdzone" data-bz="side"><div class="bdh">Sideboard <b>${(d.side || []).length}/${RB.SIDE_MAX}</b></div><ul>${E.side.map(([i, n]) => bdRow(i, n, 'side')).join('') || '<li class="muted bdph">Optional: drag up to ' + RB.SIDE_MAX + ' cards here to swap in between games of a best of 3</li>'}</ul></div>
     <div class="bdmsgs">${v.errs.map(e => `<p class="msg err">${esc(e)}</p>`).join('')}${v.warns.filter(w => !/^Not found/.test(w)).map(e => `<p class="msg">${esc(e)}</p>`).join('')}${v.ok && !v.warns.length ? '<p class="msg ok">Legal and ready.</p>' : ''}</div>
-    <div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn pri sm" data-act="bd-use"${d.legend < 0 && !d.main.length ? ' disabled' : ''}>Use this deck</button><button class="btn sm" data-act="bd-clear"${d.legend < 0 && !d.main.length && !d.runes.length && !d.bfs.length ? ' disabled' : ''}>Clear</button></div>`;
+    <div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn pri sm" data-act="bd-use"${d.legend < 0 && !d.main.length ? ' disabled' : ''}>Use this deck</button><button class="btn sm" data-act="bd-clear"${d.legend < 0 && !d.main.length && !d.runes.length && !d.bfs.length && !(d.side || []).length ? ' disabled' : ''}>Clear</button></div>`;
 }
 function viewBuilder() {
   if (!S.bd) S.bd = bdLoad();
@@ -565,6 +585,7 @@ document.addEventListener('pointerup', e => {
   S.dragEnd = Date.now(); bddEnd();
   if (g.from === 'gl' && t) bdAdd(g.ci, glState().n, t.dataset.bz);
   else if (g.from === 'deck' && !inDeck) bdRemove(g.ci, g.zone, 1);
+  else if (g.from === 'deck' && t && t.dataset.bz !== g.zone && ['main', 'side'].includes(g.zone) && ['main', 'side'].includes(t.dataset.bz)) bdShift(g.ci, g.zone, t.dataset.bz);
 });
 document.addEventListener('pointercancel', () => bddEnd());
 function legendThumb(r) {
@@ -653,8 +674,8 @@ function hostRec() { const h = store.get('hostroom', null); return h && h.G && h
 function saveHost() {
   const n = S.net; if (!n || n.role !== 'host' || !S.G) return;
   if (S.G.win !== null) { store.set('hostroom', null); return; }
-  store.set('hostroom', { code: n.code, hostName: n.hostName, deck: n.deck, botFill: n.botFill, format: S.format, match: S.match || null, G: S.G, t: Date.now(),
-    guests: n.guests.map(g => ({ pid: g.pid || '', name: g.name, deck: g.deck, deckName: g.deckName, autoPass: g.autoPass, seat: g.seat })) });
+  store.set('hostroom', { code: n.code, hostName: n.hostName, deck: n.deck, deck0: n.deck0 || null, lineup: n.lineup || null, botFill: n.botFill, format: S.format, match: S.match || null, G: S.G, t: Date.now(),
+    guests: n.guests.map(g => ({ pid: g.pid || '', name: g.name, deck: g.deck, deck0: g.deck0 || null, deckName: g.deckName, autoPass: g.autoPass, seat: g.seat })) });
 }
 function netMine() { return S.net && S.net.role !== 'spec' ? S.net.seat : null; }
 async function hostRoom() {
@@ -694,7 +715,7 @@ async function hostConnect(code) {
 function resumeHost() {
   const h = hostRec(); if (!h) { toast('That game is no longer saved on this device.'); return; }
   if (FMT[h.format]) S.format = h.format;
-  S.net = { role: 'host', seat: 0, code: h.code, hostName: h.hostName, deck: h.deck, botFill: !!h.botFill, specs: [], status: 'Connecting', seq: 0, hs: Math.random().toString(36).slice(2, 8), sent: {}, acked: {},
+  S.net = { role: 'host', seat: 0, code: h.code, hostName: h.hostName, deck: h.deck, deck0: h.deck0 || null, lineup: h.lineup || null, botFill: !!h.botFill, specs: [], status: 'Connecting', seq: 0, hs: Math.random().toString(36).slice(2, 8), sent: {}, acked: {},
     guests: (h.guests || []).map(g => Object.assign({}, g, { peer: null, away: true, lastAid: 0 })), recall: Date.now() + 180e3 };
   S.G = h.G; S.match = h.match || null; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = S.G.manualFlag || 0; S.chat = []; S.cover = false;
   nav('game'); afterChange();
@@ -740,6 +761,11 @@ function hostOnMsg(m, from) {
     if (r.err) n.ep.send({ t: 'err', msg: r.err }, from);
     afterChange(); return;
   }
+  if (m.t === 'side' && g && S.G && g.seat >= 0) {
+    if (!S.match || S.G.win === null || !matchOn()) return;
+    if (Array.isArray(m.main)) { const r = RB.sideSwap(g.deck, m.main, m.side); if (r.err) { n.ep.send({ t: 'err', msg: r.err }, from); return; } g.deck = r.deck; }
+    S.match.ready[g.seat] = true; broadcastState(); refresh(); return;
+  }
   if (m.t === 'pref' && g && S.G && g.seat >= 0) {
     if ('autoPass' in m) S.G.auto[g.seat] = !!m.autoPass;
     if ('autopilot' in m) S.G.bots[g.seat] = !!m.autopilot;
@@ -747,12 +773,12 @@ function hostOnMsg(m, from) {
   }
   if (m.t === 'chat') { const who = g ? g.name : 'Spectator'; addChat(who, m.text); n.ep.send({ t: 'chat', who, text: String(m.text || '').slice(0, 140) }); return; }
 }
-function lobbyInfo() { const n = S.net; return { code: n.code, hostName: n.hostName, format: S.format, max: fmt().n, botFill: !!n.botFill, guests: n.guests.map(g => ({ name: g.name, deckName: g.deckName, away: !!g.away })), specs: n.specs.length, started: !!S.G }; }
+function lobbyInfo() { const n = S.net; return { code: n.code, hostName: n.hostName, format: S.format, max: fmt().n, botFill: !!n.botFill, guests: n.guests.map(g => ({ name: g.name, deckName: g.deckName, away: !!g.away })), specs: n.specs.length, started: !!S.G, bo: S.bo === 3 && fmt().n === 2 ? 3 : 1 }; }
 function sendState(to, seat) {
   const n = S.net; if (!n || !n.ep || !S.G) return;
   const g = n.guests.find(x => x.peer === to), seq = ++n.seq;
   n.sent[to] = { seq, seat, t: Date.now() };
-  n.ep.send({ t: 'state', seq, hs: n.hs, seat, aa: g ? g.lastAid || 0 : 0, G: RB.redact(S.G, seat, 90) }, to);
+  n.ep.send({ t: 'state', seq, hs: n.hs, seat, aa: g ? g.lastAid || 0 : 0, G: RB.redact(S.G, seat, 90), m: S.match ? Object.assign({}, S.match, { wait: hostWaiting().map(x => x.seat) }) : null }, to);
 }
 function broadcastState() {
   const n = S.net; if (!n || n.role !== 'host' || !S.G) return;
@@ -764,16 +790,37 @@ function hostStart(rematch) {
   const F = fmt(), live = n.guests.filter(g => !g.away);
   if (live.length + 1 > F.n) { toast(`Too many players for ${F.label}. Pick a bigger format.`); return; }
   if (live.length + 1 < F.n && !n.botFill) { toast(`Waiting for ${F.n - live.length - 1} more player${F.n - live.length - 1 > 1 ? 's' : ''}, or turn on bots for empty seats.`); return; }
+  // a new match: everyone goes back to the deck they joined with, before any sideboarding
+  n.deck0 = n.deck0 || n.deck; n.deck = n.deck0;
   const decks = [n.deck], names = [n.hostName], bots = [false], auto = [S.autoPass];
-  n.guests = live; live.forEach(g => { g.seat = decks.length; decks.push(g.deck); names.push(g.name); bots.push(false); auto.push(g.autoPass); });
+  n.guests = live; live.forEach(g => { g.deck0 = g.deck0 || g.deck; g.deck = g.deck0; g.seat = decks.length; decks.push(g.deck); names.push(g.name); bots.push(false); auto.push(g.autoPass); });
   const ls = legends();
   while (decks.length < F.n) { const k = decks.length; decks.push(RB.buildStarter(ls[(k * 7 + n.seq) % ls.length].i, Date.now() % 9973 + k)); names.push('Bot ' + k); bots.push(true); auto.push(true); }
-  const G = RB.newGame(decks, { names, bots, format: F.f, pickBfs: S.pickBfs });
-  G.auto = auto; G.tsec = S.turnSec || 0;
-  S.G = G; S.match = null; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.chat = [];
+  n.lineup = { decks, names, bots, auto };
+  S.match = S.bo === 3 && F.n === 2 ? { bo: 3, wins: [0, 0], game: 1, ready: {}, id: Date.now().toString(36) } : null;
+  hostLaunch({});
+  if (rematch) toast(S.match ? 'New match started' : 'New game started');
+}
+// guests whose next game waits on them: a live player with a sideboard who hasn't said they're ready
+function hostWaiting() {
+  const n = S.net, M = S.match; if (!n || n.role !== 'host' || !M || !S.G || S.G.win === null || !matchOn()) return [];
+  return n.guests.filter(g => !g.away && g.seat >= 0 && g.deck && (g.deck.side || []).length && !M.ready[g.seat]);
+}
+function hostNext() {
+  const n = S.net, G = S.G, M = S.match; if (!n || !M || !G || G.win === null || !matchOn()) return;
+  if (!n.lineup) n.lineup = { decks: G.P.map((p, i) => i === 0 ? n.deck : null), names: G.names.slice(), bots: G.P.map(() => false), auto: (G.auto || []).slice() };
+  const wait = hostWaiting(); if (wait.length) { toast(`Waiting for ${wait.map(g => g.name).join(' and ')} to finish sideboarding.`); return; }
+  const L = n.lineup; L.decks[0] = n.deck; for (const g of n.guests) if (g.seat >= 0) L.decks[g.seat] = g.deck;
+  M.game++; M.ready = {};
+  hostLaunch({ chooser: (G.win + 1) % 2 });
+}
+function hostLaunch(extra) {
+  const n = S.net, F = fmt(), L = n.lineup;
+  const G = RB.newGame(L.decks, Object.assign({ names: L.names, bots: L.bots, format: F.f, pickBfs: S.pickBfs }, extra));
+  G.auto = L.auto.slice(); G.tsec = S.turnSec || 0;
+  S.G = G; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.chat = [];
   n.ep.send({ t: 'lobby', ...lobbyInfo() });
   nav('game'); afterChange();
-  if (rematch) toast('New game started');
 }
 async function joinRoom(rejoin) {
   const code = String(S.joinCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -798,6 +845,7 @@ async function joinRoom(rejoin) {
       n.pend.tries++; n.pend.t = Date.now(); n.ep.send({ t: 'act', a: n.pend.a, aid: n.pend.aid }, n.hostPeer);
     }, 500);
     ep.onPeers = ch => { if (S.net && S.net.hostPeer && ch.left.includes(S.net.hostPeer)) { S.net.status = 'Host disconnected'; toast('The host disconnected. The game picks up again when they reopen the room.'); refresh(); } };
+    S.net.myDeck0 = S.net.myDeck = deck || null;
     const rec = deck ? deckRecord(deck) : null;
     const hello = () => ep.send({ t: 'hello', name: S.name || 'Guest', pid: PID, spec, autoPass: S.autoPass, deck: rec ? { code: rec.code, text: rec.code ? '' : rec.text, name: rec.name } : null });
     S.net.hello = hello;
@@ -815,7 +863,7 @@ function guestOnMsg(m, from) {
   if (m.t === 'lobby') {
     n.hostPeer = from; n.hostName = String(m.hostName || 'Host').slice(0, 24); n.status = 'open';
     n.guests = (Array.isArray(m.guests) ? m.guests : []).slice(0, 3).map(g => ({ name: String(g && g.name || '').slice(0, 24), deckName: String(g && g.deckName || '').slice(0, 60), away: !!(g && g.away) }));
-    n.format = FMT[m.format] ? m.format : 'duel'; n.max = FMT[n.format].n; n.botFill = !!m.botFill; n.specs = Array(Math.max(0, Math.min(50, +m.specs || 0))).fill(0);
+    n.format = FMT[m.format] ? m.format : 'duel'; n.max = FMT[n.format].n; n.botFill = !!m.botFill; n.bo = m.bo === 3 ? 3 : 1; n.specs = Array(Math.max(0, Math.min(50, +m.specs || 0))).fill(0);
     refresh(); return;
   }
   if (m.t === 'state' && m.G && typeof m.G === 'object') {
@@ -828,12 +876,21 @@ function guestOnMsg(m, from) {
     if (n.pend && (+m.aa || 0) >= n.pend.aid) n.pend = null;
     if (n.role === 'guest' && Number.isInteger(m.seat) && m.seat >= 0 && m.seat < 4) n.seat = m.seat;
     S.G = m.G; S.clkRecv = Date.now(); S.picks = S.picks.filter(u => S.G.O[u]);
+    guestMatch(m.m);
     if (S.view !== 'game') nav('game'); else renderGame();
     if ((S.G.manualFlag || 0) > S.lastManual) { S.lastManual = S.G.manualFlag; toast('A card needs part of its text resolved by hand — see the log.', 3500); }
     return;
   }
   if (m.t === 'err') { n.pend = null; toast(String(m.msg || 'Error').slice(0, 160)); if (!S.G) { leaveRoom(); } return; }
   if (m.t === 'chat') { addChat(String(m.who || '').slice(0, 24), m.text); return; }
+}
+// the match score from the host; a new match puts the guest's deck back as it was before sideboarding
+function guestMatch(m) {
+  const n = S.net;
+  if (!m || typeof m !== 'object' || !Array.isArray(m.wins)) { S.match = null; return; }
+  const id = String(m.id || '');
+  if (n && id !== n.matchId) { n.matchId = id; n.myDeck = n.myDeck0; }
+  S.match = { bo: 3, wins: [+m.wins[0] || 0, +m.wins[1] || 0], game: Math.max(1, Math.min(3, +m.game || 1)), ready: m.ready && typeof m.ready === 'object' ? m.ready : {}, wait: Array.isArray(m.wait) ? m.wait : [], id };
 }
 function addChat(who, text) {
   text = String(text || '').slice(0, 140); if (!text) return;
@@ -880,6 +937,7 @@ function loop() {
 }
 function afterChange() {
   const G = S.G; if (!G) return;
+  if (G.win !== null && S.match && !G.matchCounted) { G.matchCounted = true; S.match.wins[G.win]++; } // counted before the state goes out, so guests see the new score
   if ((G.manualFlag || 0) > S.lastManual) { S.lastManual = G.manualFlag; toast('A card needs part of its text resolved by hand — see the log.', 3500); }
   clockReset(G);
   G.ucan = G.P.map((p, q) => canUndo(q)); G.uk = G.P.map((p, q) => undoCount(q)); G.ccan = G.P.map((p, q) => canCancel(q));
@@ -1106,8 +1164,8 @@ function cardHtml(o, extra, xs) {
   if (aura) cls.push('empd');
   const cost = (c.type === 'U' || c.type === 'S' || c.type === 'G') ? `<span class="co">${c.e}${c.p ? `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(Math.min(c.p, 3)) : ''}</span>` : '';
   const asl = role === 'att' ? RB.kwOf(G, o, 'assault') : 0;
-  // Shield shows while defending, and on a unit whose Shield comes and goes (Disciple of Shen); prevention left (Ki Barrier, Counter Strike)
-  const shl = live && c.type === 'U' && !o.fd && (role === 'def' || c.fx.statics.some(x => x.k === 'pairShield')) ? RB.kwOf(G, o, 'shield') : 0;
+  // Shield (its total: every instance adds up) shows while defending, and on a unit whose Shield comes and goes (Disciple of Shen); prevention left (Ki Barrier, Counter Strike)
+  const shl = live && c.type === 'U' && !o.fd && (role === 'def' || c.fx.statics.some(x => x.k === 'pairShield') || (o.grant && o.grant.shield)) ? RB.kwOf(G, o, 'shield') : 0; // and once a card has given it Shield this turn, so the total shows
   const prv = live && !o.fd ? (o.prevTn === G.tn && o.prevN > 0 ? `Prevent ${o.prevN}` : o.prevent === G.tn ? 'Prevent next' : '') : '';
   const bd = [o.buff ? '<span class="buff">+1</span>' : '', o.stun ? '<span class="stun">Stun</span>' : '', o.emp ? '<span class="emp">Empowered</span>' : '', asl ? `<span class="asl">Assault +${asl}</span>` : '',
     shl ? `<span class="shl" title="Shield: +${shl} might while defending">Shield +${shl}</span>` : '', prv ? `<span class="prv" title="Damage this unit takes this turn is prevented">${prv}</span>` : '',
@@ -3658,6 +3716,64 @@ function endPoll() {
   const app = $('#app'); if (app) app.insertAdjacentHTML('beforeend', steadyOverlay(endScreen(G)));
 }
 
+/* Between games of a best of 3: sideboarding, and who starts the next game */
+function sbDeckFor(seat) {
+  const n = S.net, L = S.lastDecks;
+  if (n && n.role === 'host') return seat === 0 ? { deck: n.deck, orig: n.deck0 || n.deck } : null;
+  if (n) return n.role === 'guest' && n.myDeck ? { deck: n.myDeck, orig: n.myDeck0 || n.myDeck } : null;
+  return L && L.decks[seat] && !L.bots[seat] ? { deck: L.decks[seat], orig: (L.orig || L.decks)[seat] } : null;
+}
+function sbSeats() { // the seats on this device that can sideboard
+  const G = S.G; if (!G) return [];
+  const seats = S.net ? (S.net.role === 'spec' ? [] : [S.net.seat]) : G.P.map((p, i) => i).filter(i => S.lastDecks && !S.lastDecks.bots[i]);
+  return seats.filter(i => { const x = sbDeckFor(i); return x && (x.deck.side || []).length; });
+}
+function nextGameCtl(G, M) {
+  const n = S.net, seats = sbSeats(), many = seats.length > 1;
+  const sb = seats.map(i => `<button class="btn" data-act="sbopen" data-seat="${i}">Sideboard${many ? ' · ' + esc(G.names[i]) : ''}</button>`).join('');
+  if (isGuest()) {
+    const me = n.seat, ready = !!(M.ready && M.ready[me]) || !(M.wait || []).includes(me);
+    return ready ? `${sb}<span class="muted ewait">Ready. Waiting for the host to start game ${M.game + 1}.</span>` : `${sb}<button class="btn pri" data-act="sbready">Ready for game ${M.game + 1}</button>`;
+  }
+  const wait = hostWaiting();
+  return wait.length ? `${sb}<button class="btn pri" disabled>Waiting for ${esc(wait.map(g => g.name).join(' and '))} to sideboard</button>`
+    : `${sb}<button class="btn pri" data-act="nextgame">Next game · game ${M.game + 1}</button>`;
+}
+function sbOpen(seat) {
+  const x = sbDeckFor(seat); if (!x) return;
+  S.sb = { seat, main: x.deck.main.slice(), side: (x.deck.side || []).slice(), need: x.deck.main.length, orig: x.orig, champ: x.deck.champ };
+  sbRender();
+}
+function sbRender() {
+  const B = S.sb; if (!B) return;
+  const cnt = arr => { const m = new Map(); for (const i of arr) m.set(i, (m.get(i) || 0) + 1); return [...m].sort((a, b) => (card(a[0]).e - card(b[0]).e) || card(a[0]).name.localeCompare(card(b[0]).name)); };
+  const row = (i, k, dir) => `<li class="bdr" style="${domStyle(card(i))}"><span class="bdn">${k}×</span><span class="bdnm" data-ci="${i}">${esc(card(i).name)}</span><span class="bde">${card(i).e}</span><button class="bdb" data-act="${dir === 'out' ? 'sb-out' : 'sb-in'}" data-ci="${i}" aria-label="${dir === 'out' ? 'Move one ' + esc(card(i).name) + ' to the sideboard' : 'Move one ' + esc(card(i).name) + ' into the deck'}">${dir === 'out' ? '→' : '←'}</button></li>`;
+  const ch = B.champ >= 0 ? 1 : 0, mainN = B.main.length + ch, need = B.need + ch, ok = B.main.length === B.need;
+  const changed = B.side.length !== (B.orig.side || []).length || cnt(B.side).join() !== cnt(B.orig.side || []).join();
+  openSheet(`<h2 class="cn">Sideboard${S.G && sbSeats().length > 1 ? ' · ' + esc(S.G.names[B.seat]) : ''}</h2>
+    <p class="muted">Swap cards between your deck and your sideboard for the next game. Your deck stays at ${need} cards${ch ? ', counting your champion' : ''}.</p>
+    <div class="sbcols"><div class="bdsec"><div class="bdh">Deck <b class="${ok ? 'ok' : ''}">${mainN}/${need}</b></div><ul>${cnt(B.main).map(([i, k]) => row(i, k, 'out')).join('')}</ul></div>
+    <div class="bdsec"><div class="bdh">Sideboard <b>${B.side.length}</b></div><ul>${cnt(B.side).map(([i, k]) => row(i, k, 'in')).join('') || '<li class="muted bdph">Empty</li>'}</ul></div></div>
+    ${ok ? '' : `<p class="msg err">${B.main.length < B.need ? `Add ${B.need - B.main.length} more from the sideboard.` : `Take ${B.main.length - B.need} more out.`}</p>`}
+    <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn pri sm" data-act="sb-done"${ok ? '' : ' disabled'}>Done</button><button class="btn sm" data-act="sb-reset"${changed || cnt(B.main).join() !== cnt(B.orig.main).join() ? '' : ' disabled'}>Back to my original deck</button><button class="btn sm" data-act="close">Cancel</button></div>`);
+  S.sheetKind = 'sideboard';
+}
+function sbMove(ci, out) {
+  const B = S.sb; if (!B) return;
+  const from = out ? B.main : B.side, to = out ? B.side : B.main, at = from.lastIndexOf(ci);
+  if (at < 0) return; from.splice(at, 1); to.push(ci); sbRender();
+}
+function sbDone() {
+  const B = S.sb; if (!B) return;
+  const x = sbDeckFor(B.seat); if (!x) { closeSheet(); return; }
+  const r = RB.sideSwap(x.deck, B.main, B.side); if (r.err) { toast(r.err); return; }
+  const n = S.net;
+  if (n && n.role === 'host') n.deck = r.deck;
+  else if (n) { n.myDeck = r.deck; n.ep.send({ t: 'side', main: B.main, side: B.side }, n.hostPeer); if (S.match) (S.match.ready = S.match.ready || {})[n.seat] = true; }
+  else S.lastDecks.decks[B.seat] = r.deck;
+  S.sb = null; closeSheet(); toast('Sideboard set for the next game.'); renderGame();
+}
+
 /* The match end screen: who won from this player's side, every final score, the best-of-3 standing, and what to do next */
 function endScreen(G) {
   const M = S.match, mdone = M && !matchOn(), me = humanSeat();
@@ -3682,8 +3798,8 @@ function endScreen(G) {
     const lead = M.wins[0] === M.wins[1] ? 'Series tied' : `${esc(G.names[M.wins[0] > M.wins[1] ? 0 : 1])} ${mdone ? (G.names[M.wins[0] > M.wins[1] ? 0 : 1] === 'You' ? 'win' : 'wins') + ' the match' : 'lead' + (G.names[M.wins[0] > M.wins[1] ? 0 : 1] === 'You' ? '' : 's')}`;
     series = `<div class="eseries"><div class="lab">Best of 3 · ${lead} ${Math.max(...M.wins)}–${Math.min(...M.wins)}</div><div class="epips">${[0, 1].map(i => `<span style="--c:${seatColor(G, i, me)}">${esc(G.names[i])} <span class="pips">${pip(M.wins[i])}</span></span>`).join('')}</div></div>`;
   }
-  const main = isGuest() ? `<span class="muted ewait">${spec ? 'Waiting for the host.' : 'The host can start a rematch.'}</span>`
-    : matchOn() ? `<button class="btn pri" data-act="nextgame">Next game · game ${M.game + 1}</button>` : `<button class="btn pri" data-act="rematch">${M ? 'New match' : 'Rematch'}</button>`;
+  const main = matchOn() && !spec ? nextGameCtl(G, M) : isGuest() ? `<span class="muted ewait">${spec ? 'Waiting for the host.' : 'The host can start a rematch.'}</span>`
+    : `<button class="btn pri" data-act="rematch">${M ? 'New match' : 'Rematch'}</button>`;
   const fxKey = `${G.win}|${G.tn}|${G.P.map(p => p.pts).join(',')}|${(G.log[G.log.length - 1] || {}).t}`;
   if (side !== 'loss' && S.endFx !== fxKey) { S.endFx = fxKey; setTimeout(() => winFireworks(['#16b3a3', '#f0b429', '#4d9bff', '#ff6b5a']), 450); }
   const confetti = side === 'loss' || RM() ? '' : `<div class="confetti" aria-hidden="true">${Array.from({ length: 36 }, (x, k) => `<i style="--x:${(k * 37) % 100}%;--d:${(k * 53) % 90 / 100 + 0.1}s;--r:${(k * 71) % 360}deg;--c:${['var(--acc)', '#e8c35a', 'var(--Mind)', 'var(--Fury)', '#fff'][k % 5]}"></i>`).join('')}</div>`;
@@ -4187,16 +4303,23 @@ document.addEventListener('click', async e => {
       for (let i = 0; i < F.n; i++) { const d = resolveSeat(S.seat[i]); if (!d) { toast('Pick a deck for every seat.'); return; } if (d.legend < 0) { toast((d.name || 'A deck') + ' has no legend.'); return; } decks.push(d); }
       const names = seatNames(F.n);
       const bots = names.map((x, i) => S.mode === 'watch' || (S.mode === 'bot' && i > 0));
-      S.lastDecks = { decks, names, bots, format: F.f };
+      S.lastDecks = { decks, names, bots, format: F.f, orig: decks.slice() };
       S.match = S.bo === 3 && F.n === 2 ? { bo: 3, wins: [0, 0], game: 1 } : null;
       startGame(decks, names, bots, F.f); return;
     }
+    case 'sbopen': sbOpen(+t.dataset.seat || 0); return;
+    case 'sb-out': sbMove(+t.dataset.ci, true); return;
+    case 'sb-in': sbMove(+t.dataset.ci, false); return;
+    case 'sb-reset': { const B = S.sb; if (!B) return; B.main = B.orig.main.slice(); B.side = (B.orig.side || []).slice(); sbRender(); return; }
+    case 'sb-done': sbDone(); return;
+    case 'sbready': { const n = S.net; if (!n || !n.ep) return; n.ep.send({ t: 'side' }, n.hostPeer); if (S.match) (S.match.ready = S.match.ready || {})[n.seat] = true; renderGame(); return; }
     case 'nextgame': {
+      if (S.net && S.net.role === 'host') { hostNext(); return; }
       const L = S.lastDecks; if (!L || !S.match || !G || G.win === null) return;
       S.match.game++; startGame(L.decks, L.names, L.bots, L.format, { chooser: (G.win + 1) % 2 }); return;
     }
     case 'resume': { const s = store.get('game', null); if (!s) return; S.G = s.G; S.mode = s.mode || 'bot'; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.coverFor = -1; S.chat = []; nav('game'); loop(); return; }
-    case 'rematch': if (S.net && S.net.role === 'host') { hostStart(true); return; } if (S.lastDecks) { const L = S.lastDecks; if (S.match) S.match = { bo: 3, wins: [0, 0], game: 1 }; startGame(L.decks, L.names, L.bots, L.format); } else nav('play'); return;
+    case 'rematch': if (S.net && S.net.role === 'host') { hostStart(true); return; } if (S.lastDecks) { const L = S.lastDecks; if (S.match) { S.match = { bo: 3, wins: [0, 0], game: 1 }; if (L.orig) L.decks = L.orig.slice(); } startGame(L.decks, L.names, L.bots, L.format); } else nav('play'); return;
     case 'leave': {
       if (G && G.win === null && t.dataset.confirm !== '1') { leaveConfirm(); return; }
       clearTimeout(S.timer); closeSheet();
@@ -4313,7 +4436,7 @@ document.addEventListener('click', async e => {
     case 'pv-share': { if (!S.preview) return; const v = RB.validateDeck(S.preview); if (!v.ok) { toast('Fix the deck first: ' + v.errs[0]); return; } await publish(deckRecord(S.preview, S.previewName || S.preview.name)); return; }
     case 'pv-code': { if (!S.preview) return; const c = RB.exportDeckCode(S.preview); c ? copy(c) : toast('This deck has cards without codes; copy the list instead.'); return; }
     case 'pv-text': if (S.preview) copy(RB.exportDeckText(S.preview)); return;
-    case 'pv-edit': { if (!S.preview) return; const d = S.preview; S.bd = { name: d.name || S.previewName || '', legend: d.legend, champ: d.champ, main: d.main.slice(), runes: d.runes.slice(), bfs: d.bfs.slice(), side: [] }; bdSave(); S.deckTab = 'build'; store.set('decktab', 'build'); render(); scrollTo(0, 0); return; }
+    case 'pv-edit': { if (!S.preview) return; const d = S.preview; S.bd = { name: d.name || S.previewName || '', legend: d.legend, champ: d.champ, main: d.main.slice(), runes: d.runes.slice(), bfs: d.bfs.slice(), side: (d.side || []).slice() }; bdSave(); S.deckTab = 'build'; store.set('decktab', 'build'); render(); scrollTo(0, 0); return; }
     case 'deck-tab': { S.deckTab = t.dataset.v === 'import' ? 'import' : 'build'; store.set('decktab', S.deckTab); render(); return; }
     case 'gl-add': { const ci = +t.dataset.ci; if (t.dataset.close) closeSheet(); bdAdd(ci, glState().n); return; }
     case 'gl-more': { glState().lim += GL_PAGE; glRefresh(); return; }
@@ -4322,8 +4445,9 @@ document.addEventListener('click', async e => {
     case 'gl-clear': { const n = glState().n; S.gl = null; glState().n = n; glUiRefresh(); return; }
     case 'bd-plus': bdAdd(+t.dataset.ci, 1, t.dataset.z); return;
     case 'bd-minus': bdRemove(+t.dataset.ci, t.dataset.z, 1); return;
+    case 'bd-shift': bdShift(+t.dataset.ci, t.dataset.z, t.dataset.z === 'side' ? 'main' : 'side'); return;
     case 'bd-clear': { S.bd = bdBlank(); bdSave(); bdRefresh(); if (glState().fit) glRefresh(); return; }
-    case 'bd-use': { const d = S.bd; S.preview = { name: d.name || '', legend: d.legend, champ: d.champ, main: d.main.slice(), runes: d.runes.slice(), bfs: d.bfs.slice(), side: [] }; S.previewName = d.name || ''; const pv = $('#pv'); if (pv) { pv.innerHTML = previewHtml(S.preview); pv.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth', block: 'start' }); } return; }
+    case 'bd-use': { const d = S.bd; S.preview = { name: d.name || '', legend: d.legend, champ: d.champ, main: d.main.slice(), runes: d.runes.slice(), bfs: d.bfs.slice(), side: (d.side || []).slice() }; S.previewName = d.name || ''; const pv = $('#pv'); if (pv) { pv.innerHTML = previewHtml(S.preview); pv.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth', block: 'start' }); } return; }
     case 'mine-play': case 'comm-play': case 'starter-play': { const src = act.split('-')[0]; S.seat[0] = { src, id: src === 'starter' ? +t.dataset.id : t.dataset.id }; closeSheet(); nav('play'); toast('Deck selected — pick a mode and start'); return; }
     case 'mine-copy': case 'comm-copy': case 'starter-copy': { const r = commRec(act.split('-')[0], t.dataset.id); if (r) copy(r.code || r.text); return; }
     case 'comm-view': case 'starter-view': deckSheet(act.split('-')[0], t.dataset.id); return;
@@ -4399,7 +4523,7 @@ window.addEventListener('hashchange', () => { const h = location.hash.slice(1); 
 window.addEventListener('beforeunload', e => { if (S.G && S.G.win === null && S.view === 'game' && !(S.mode === 'watch' && !S.net)) { e.preventDefault(); e.returnValue = ''; } });
 
 // test hook: ?debug exposes the UI state for automated checks
-if (/[?&]debug\b/.test(location.search)) window.__rift = { S, END, endReady, spellFx, LN, laneSync, M3DX, m3dFight, abilityFx, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
+if (/[?&]debug\b/.test(location.search)) window.__rift = { S, END, endReady, afterChange, hostWaiting, spellFx, LN, laneSync, M3DX, m3dFight, abilityFx, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
 // ?debug&demo=baron: once your first turn starts, put Baron Nashor in your hand with runes to pay for it (for checking its entrance)
 if (/[?&]debug\b/.test(location.search) && /[?&]demo=baron\b/.test(location.search)) {
   const iv = setInterval(() => {

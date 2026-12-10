@@ -418,6 +418,8 @@ button.netpill{border:0;cursor:pointer;font:inherit;font:600 12px Barlow,sans-se
 .log p.chat{font-style:italic}
 /* sheet */
 .sheet{position:fixed;inset:0;z-index:50;display:none}
+body:has(.endc) .sheet{z-index:70} /* sideboard and log sheets open over the end screen */
+.sbcols{display:grid;grid-template-columns:1fr 1fr;gap:10px}.sbcols ul{list-style:none;margin:0;padding:0;max-height:46vh;overflow:auto}@media (max-width:520px){.sbcols{grid-template-columns:1fr}}
 .sheet.on{display:block}
 .sheet .bg{position:absolute;inset:0;background:rgba(0,0,0,.5)}
 .sheet .pn{position:absolute;left:0;right:0;bottom:0;max-height:88dvh;overflow:auto;background:var(--panel);border-radius:18px 18px 0 0;padding:16px max(4vw,16px) calc(20px + env(safe-area-inset-bottom));max-width:680px;margin:0 auto;box-shadow:0 -10px 40px rgba(0,0,0,.4)}

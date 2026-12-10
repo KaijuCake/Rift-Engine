@@ -874,4 +874,36 @@ function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.ac
   if (cast(G, 0, ws)) { settleChain(G); check((G.vfx || []).some(v => v.id > w0 && v.k === 'spell' && v.c === ws.c), 'a hand-resolved spell still sends its animation event'); }
 }
 
+// sideboards: the deck model, validation, deck codes and the between-games swap
+{
+  const L = legends.find(c => /^Ahri/.test(c.name)) || legends[0], d = RB.buildStarter(L.i, 3);
+  const pool = RB.cards().filter(c => ['U', 'S'].includes(c.type) && !c.sup && c.dom.every(x => L.dom.includes(x)) && !d.main.includes(c.i) && c.sup !== 'Token');
+  d.side = [pool[0].i, pool[0].i, pool[1].i, pool[2].i];
+  check(RB.validateDeck(d).ok && !RB.validateDeck(d).warns.some(w => /ideboard/.test(w)), 'a 4-card sideboard is legal');
+  const code = RB.exportDeckCode(d), back = RB.importDeck(code);
+  check(back.side.length === 4 && back.side.filter(i => i === pool[0].i).length === 2, 'a deck code keeps the sideboard');
+  const back2 = RB.importDeck(RB.exportDeckText(d));
+  check(back2.side.length === 4 && back2.main.length === d.main.length, 'a card list keeps the sideboard');
+  const big = Object.assign({}, d, { side: pool.slice(0, 9).map(c => c.i) });
+  check(RB.validateDeck(big).warns.some(w => /Sideboard has 9 cards \(8 at most\)/.test(w)), 'more than 8 sideboard cards gets a warning');
+  const three = d.main.find(i => d.main.filter(x => x === i).length === 3 && !/any number/i.test(RB.cards()[i].text));
+  const over = Object.assign({}, d, { side: [three] });
+  check(RB.validateDeck(over).warns.some(w => /counting the sideboard/.test(w)), 'a fourth copy in the sideboard gets a warning');
+  const rune = Object.assign({}, d, { side: [d.runes[0]] });
+  check(RB.validateDeck(rune).warns.some(w => /Only units, spells and gear/.test(w)), 'a rune in the sideboard gets a warning');
+  // swap one card out for one in
+  const out = d.main[0], main = d.main.slice(1).concat([pool[1].i]), side = d.side.filter((x, k) => k !== d.side.indexOf(pool[1].i)).concat([out]);
+  const r = RB.sideSwap(d, main, side);
+  check(r.deck && r.deck.main.length === d.main.length && r.deck.main.includes(pool[1].i) && r.deck.side.includes(out) && r.deck.champ === d.champ, 'sideSwap trades a deck card for a sideboard card');
+  check(d.main[0] === out && d.side.length === 4, 'sideSwap leaves the original deck as it was');
+  check(/stay at/.test(RB.sideSwap(d, main.slice(1), side.concat([main[0]])).err || ''), 'sideSwap refuses a deck that shrinks');
+  check(/Only cards from this deck/.test(RB.sideSwap(d, main.slice(0, -1).concat([pool[5].i]), side).err || ''), 'sideSwap refuses a card from outside the deck and sideboard');
+  check(!!RB.sideSwap(d, 'x', side).err, 'sideSwap refuses junk');
+  // the next game of a match: the loser chooses who goes first
+  const G = RB.newGame([r.deck, RB.buildStarter(legends[1].i, 2)], { seed: 4, bots: [false, false], chooser: 1 });
+  check(G.chooserOpt === 1, 'game 2 is set up with the loser choosing who goes first');
+  const owned = Object.values(G.O).filter(o => o.own === 0 && o.c === pool[1].i).length;
+  check(owned >= 1, 'the sideboarded card is in the new game');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }

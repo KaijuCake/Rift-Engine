@@ -1508,4 +1508,32 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
   castT(G2, 'Shadow Dash', [e2.uid]); check(p1.tmp === 1 && p2.tmp === 1, 'Shadow Dash: two units there each get +1 might');
 }
 
+/* Shield and Assault stack */
+{
+  let G = setup(); const bs = give(G, 0, 'Blue Sentinel', 'base');
+  check(RB.kwOf(G, bs, 'shield') === 2, 'Blue Sentinel starts with Shield 2');
+  G.lastTg = [bs.uid]; runOps(G, [{ op: 'grant', k: 'shield', n: 2, t: { prev: true } }]);
+  check(RB.kwOf(G, bs, 'shield') === 4, 'giving it Shield 2 adds up to Shield 4 (' + RB.kwOf(G, bs, 'shield') + ')');
+  G.lastTg = [bs.uid]; runOps(G, [{ op: 'grant', k: 'shield', n: 3, t: { prev: true } }]);
+  check(RB.kwOf(G, bs, 'shield') === 7, 'a second spell\'s Shield 3 adds again: Shield 7 (' + RB.kwOf(G, bs, 'shield') + ')');
+  check(RB.might(G, bs, 'def') === RB.card(bs.c).m + 7, 'as a defender it gets +7 might');
+  check(G.log.some(l => /Shield 7 in all/.test(l.t || l)), 'the log says the total');
+  // Ntofo Strikes on a unit that already has Shield deals the total
+  G = setup(); const b2 = give(G, 0, 'Blue Sentinel', 'base'), big = give(G, 1, 'Mega-Mech', 'base'); castT(G, 'Ntofo Strikes', [b2.uid, big.uid]);
+  check(big.dmg === 4, 'Ntofo Strikes on Shield 2 Blue Sentinel deals 4 (' + big.dmg + ')');
+  // equipment and an aura add to it too
+  G = setup(); const b3 = give(G, 0, 'Blue Sentinel', 'base'), eq = give(G, 0, 'Nazuman Ntofo', 'base'); eq.att = b3.uid;
+  check(RB.kwOf(G, b3, 'shield') === 4, 'equipment with Shield 2 adds to the unit\'s Shield 2 (' + RB.kwOf(G, b3, 'shield') + ')');
+  // Fortified Position: Shield 2 for defenders there, on top of their own
+  const b4 = give(G, 0, 'Blue Sentinel', 'base'); atBf(b4, 0); G.lastTg = [b4.uid];
+  runOps(G, JSON.parse(JSON.stringify(RB.card(byName('Fortified Position').i).fx.bfDefend)).map(x => Object.assign(x, { t: { prev: true } })));
+  check(RB.kwOf(G, b4, 'shield') === 4, 'Fortified Position\'s Shield 2 stacks with the defender\'s own (' + RB.kwOf(G, b4, 'shield') + ')');
+  // Assault stacks the same way
+  G = setup(); const ce = give(G, 0, 'Chemtech Enforcer', 'base');
+  G.lastTg = [ce.uid]; runOps(G, [{ op: 'grant', k: 'assault', n: 3, t: { prev: true } }]);
+  check(RB.kwOf(G, ce, 'assault') === 5, 'Assault 2 plus a granted Assault 3 is Assault 5 (' + RB.kwOf(G, ce, 'assault') + ')');
+  // the granted part ends with the turn
+  ce.grant = {}; check(RB.kwOf(G, ce, 'assault') === 2, 'without the grant it is back to Assault 2');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
