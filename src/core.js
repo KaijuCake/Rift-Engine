@@ -19,7 +19,7 @@ function loadDB(json) {
     c.kw = parseKeywords(c.text);
     c.fx = parseCard(c);
     if (c.type === 'B') applyBfx(c);
-    if (CFX[c.name] && CFX[c.name].when.test(c.text || '')) CFX[c.name].f(c.fx);
+    if (CFX[c.name] && CFX[c.name].when.test(c.text || '')) CFX[c.name].f(c.fx, c);
     const k = normName(c.name);
     if (!(k in BYNAME) || c.sup !== 'Token') BYNAME[k] = i;
     return c;
@@ -294,6 +294,47 @@ const CFX = {
   'Crescent Strike': { when: /Choose a battlefield and an enemy unit there\. Deal 4 to that unit and 1 to each other enemy unit there/i, f: fx => { fx.play = [{ op: 'bfPick', f: 'occEnemy', label: 'a battlefield with an enemy unit', ops: [{ op: 'dmg', n: 4, t: TG('enemy', ['U'], { where: 'here' }), key: 'A' }, { op: 'dmg', n: 1, t: TG('enemy', ['U'], { where: 'here', all: true, notKey: 'A' }) }] }]; fx.manual = []; } },
   'Mask Mother': { when: /When you discard me, you may pay \{1\} to give a friendly unit \+2 \{M\} this turn/i, f: fx => { fx.discard = [{ op: 'mayPay', cost: ONE, ops: [{ op: 'might', n: 2, t: TG('friend', ['U']) }] }]; unman(fx, /discard me/); } },
   'Elnuk Herd': { when: /give a friendly unit \+3 \{M\} this turn, then recycle me if I was played from face down/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'might', n: 3, t: TG('friend', ['U']) }, { op: 'recycleMe', cond: 'wasFd' }]); fx.manual = []; } },
+  // round 9
+  'Nazuman Ntofo': { when: /^Equip \{1\}/i, f: fx => { unman(fx, /Equip/); } },
+  'Jagged Cutlass': { when: /^Equip \{Body\}/i, f: fx => { unman(fx, /Equip/); } },
+  'Retreat': { when: /Its owner channels 1 rune exhausted/i, f: fx => { fx.play = [{ op: 'bounce', t: TG('friend', ['U']), label: "Choose a friendly unit to return to its owner's hand" }, { op: 'ownerChannel', n: 1 }]; fx.manual = []; } },
+  'Flash': { when: /Move up to 2 friendly units to base/i, f: fx => { fx.play = [{ op: 'moveU', dest: 'base', t: TG('friend', ['U'], { where: 'bf', n: 2, upTo: true }), label: 'Choose up to 2 friendly units at battlefields to move to base' }]; fx.manual = []; } },
+  'Ezreal, Dashing': { when: /\{Mind\}: \[Action\] — Move me to your base/i, f: fx => { const a = fx.abilities[0]; if (a) { a.ops = [{ op: 'moveU', dest: 'base', t: { self: true } }]; a.manual = []; } unman(fx, /Move me to your base/); } },
+  'Raving Witness': { when: /When I move, reveal the top card of your Main Deck\. If it's \[Mighty\], draw it/i, f: fx => { fx.move = [{ op: 'revealMighty' }]; unman(fx, /reveal the top card/); } },
+  'Defy': { when: /Counter a spell that costs no more than \{4\} and no more than \{A\}/i, f: fx => { fx.play = [{ op: 'counter', maxE: 4, maxP: 1 }]; fx.manual = []; } },
+  'Acceptable Losses': { when: /Each player kills one of their gear/i, f: fx => { fx.play = [{ op: 'eachKill', kinds: ['G'] }]; fx.manual = []; } },
+  'Cull the Weak': { when: /Each player kills one of their units/i, f: fx => { fx.play = [{ op: 'eachKill', kinds: ['U'] }]; fx.manual = []; } },
+  'Safety Inspector': { when: /each player must kill one of their units\. If you paid my additional cost, you don't kill a unit this way/i, f: fx => { if (fx.addl) { fx.addl.paid = [{ op: 'eachKill', kinds: ['U'], others: true }]; fx.addl.unpaid = [{ op: 'eachKill', kinds: ['U'] }]; delete fx.addl.partial; fx.play = []; fx.manual = []; } } },
+  'Hunker Down': { when: /Ready a friendly unit\. It can't move this turn\. Draw 1/i, f: fx => { fx.play = [{ op: 'ready', t: TG('friend', ['U']) }, { op: 'mark', k: 'noMoveTn', t: { prev: true }, what: "can't move this turn" }, { op: 'draw', n: 1 }]; fx.manual = []; } },
+  'Smite': { when: /Deal 3 to a unit at a battlefield\. If it would die this turn, banish it instead/i, f: fx => { fx.play = [{ op: 'mark', k: 'banTn', harm: true, t: TG('any', ['U'], { where: 'bf' }), what: 'will be banished if it dies this turn', label: 'Choose a unit at a battlefield: deal 3 (banished if it dies this turn)' }, { op: 'dmg', n: 3, t: { prev: true } }]; fx.manual = []; } },
+  "Siren's Song": { when: /Move an enemy unit that moved this turn/i, f: fx => { fx.play = [{ op: 'moveU', t: TG('enemy', ['U'], { moved: true }), label: 'Choose an enemy unit that moved this turn to move' }]; fx.manual = []; } },
+  'Showstopper': { when: /Buff a friendly unit in your base, then move it to a battlefield/i, f: fx => { fx.play = [{ op: 'buff', t: TG('friend', ['U'], { where: 'base' }), label: 'Choose a friendly unit in your base to buff' }, { op: 'moveU', t: { prev: true } }]; fx.manual = []; } },
+  'Deathgrip': { when: /Kill a friendly unit\. If you do, give \+\{M\} equal to its Might to another friendly unit this turn/i, f: fx => { fx.play = [{ op: 'killGive', harm: true, t: TG('friend', ['U']), label: 'Choose a friendly unit to kill' }, { op: 'draw', n: 1 }]; fx.manual = []; } },
+  'Grim Resolve': { when: /When it wins a combat this turn, gain 2 XP/i, f: fx => { fx.play = [{ op: 'might', n: 3, t: TG('friend', ['U']) }, { op: 'mark', k: 'grimTn', t: { prev: true }, what: 'gains 2 XP for you if it wins a combat this turn' }]; fx.manual = []; } },
+  'Lotus Trap': { when: /Double all damage that would be dealt to it this turn/i, f: fx => { fx.play = [{ op: 'mark', k: 'dblTn', harm: true, t: TG('any', ['U']), what: 'takes double damage this turn', label: 'Choose a unit: double all damage dealt to it this turn' }]; fx.manual = []; } },
+  'Twilight Shroud': { when: /It can't be chosen by enemy spells and abilities this turn/i, f: fx => { fx.play = [{ op: 'might', n: 1, t: TG('friend', ['U']) }, { op: 'mark', k: 'shroudTn', t: { prev: true }, what: "can't be chosen by enemy spells and abilities this turn" }]; fx.manual = []; } },
+  'Imperial Decree': { when: /When any unit takes damage this turn, kill it/i, f: fx => { fx.play = [{ op: 'decree' }]; fx.manual = []; } },
+  'Rally the Troops': { when: /When a friendly unit is played this turn, buff it/i, f: fx => { fx.play = [{ op: 'rally' }, { op: 'draw', n: 1 }]; fx.manual = []; } },
+  'Fanfare': { when: /The next three times you play a unit this turn, draw 1/i, f: fx => { fx.play = [{ op: 'fanfare' }]; fx.manual = []; } },
+  'Yasuo, Windrider': { when: /The third time I move in a turn, you score 1 point/i, f: fx => { fx.statics.push({ k: 'thirdMoveScore' }); unman(fx, /third time/); } },
+  'Kayn, Unleashed': { when: /If I have moved twice this turn, I don't take damage/i, f: fx => { fx.statics.push({ k: 'kaynNoDmg' }); unman(fx, /moved twice/); } },
+  'Miss Fortune, Captain': { when: /The first time I move each turn, you may ready something else that's exhausted/i, f: fx => { fx.statics.push({ k: 'firstMoveOps', ops: [{ op: 'ready', t: TG('friend', ['U', 'G'], { exhausted: true, notSelf: true, upTo: true }), label: 'You may ready something else that is exhausted' }] }); unman(fx, /first time I move/); } },
+  'Blade Twirler': { when: /The first time I move each turn, choose a player\. They \[Burn 1\]/i, f: fx => { fx.statics.push({ k: 'firstMoveOps', ops: [{ op: 'pickPlayer', sub: 'burn' }] }); unman(fx, /first time I move|Burn 1/); } },
+  'Draven, Audacious': { when: /The first time I win a combat each turn, you score 1 point\. When I die in combat, choose an opponent/i, f: fx => { fx.winCombat = (fx.winCombat || []).concat([{ op: 'scoreOnce', n: 1 }]); fx.statics.push({ k: 'dravenDie' }); fx.manual = []; } },
+  'Katarina, Reckless': { when: /When you hide a card, ready me/i, f: fx => { fx.statics.push({ k: 'hideReady' }); unman(fx, /hide a card/); } },
+  'Ember Monk': { when: /When you play a card from \[Hidden\], give me \+2 \{M\} this turn/i, f: (fx, c) => { c.kw.hidden = false; fx.statics.push({ k: 'fdPlay', ops: [{ op: 'might', n: 2, t: { self: true } }] }); unman(fx, /Hidden/); } },
+  'Watchful Curator': { when: /Your gear have \[Deflect\]/i, f: fx => { fx.statics.push({ k: 'gearDeflect' }); unman(fx, /gear have/); } },
+  'Vanguard Helm': { when: /When a buffed friendly unit dies, buff another friendly unit/i, f: fx => { fx.statics.push({ k: 'buffedDiesBuff' }); unman(fx, /buffed friendly unit dies/); } },
+  'Demacian Illuminators': { when: /When one or more friendly units die, \[Buff\] a friendly unit/i, f: fx => { fx.statics.push({ k: 'friendsDieBuff' }); unman(fx, /friendly units die/); } },
+  'Volibear, Imposing': { when: /When an opponent moves to a battlefield other than mine, draw 1/i, f: fx => { fx.statics.push({ k: 'oppMoveDraw' }); unman(fx, /opponent moves/); } },
+  'Frigid Jewel': { when: /When you draw your second card each turn, give a friendly unit \+2 \{M\} this turn/i, f: fx => { fx.statics.push({ k: 'draw2Might' }); unman(fx, /second card/); } },
+  'Seraphic Wyvern': { when: /If you would channel runes, channel that many runes plus 1 exhausted rune instead/i, f: fx => { fx.statics.push({ k: 'channelPlus' }); unman(fx, /channel/); } },
+  'Blossoming Dreamroot': { when: /When you win a combat here, draw 1/i, f: fx => { fx.statics.push({ k: 'winHereDraw' }); unman(fx, /win a combat here/); } },
+  'Determined Sentry': { when: /^I can't move to base\.?$/i, f: fx => { fx.statics.push({ k: 'noBaseSelf' }); unman(fx, /move to base/); } },
+  'Minotaur Reckoner': { when: /^Units can't move to base\.?$/i, f: fx => { fx.statics.push({ k: 'noBaseAll' }); unman(fx, /move to base/); } },
+  'Crimson Pigeons': { when: /I have \+2 \{M\} while I'm attacking with another unit/i, f: fx => { fx.statics.push({ k: 'selfM', n: 2, when: 'attackPair' }); unman(fx, /attacking with another/); } },
+  'Tianna Crownguard': { when: /While I'm at a battlefield, opponents can't gain points/i, f: fx => { fx.statics.push({ k: 'noOppPoints' }); unman(fx, /gain points/); } },
+  'Jinx, Rebel': { when: /When you discard one or more cards, ready me and give me \+1 \{M\} this turn/i, f: fx => { fx.statics.push({ k: 'discardReady' }); unman(fx, /discard one or more/); } },
 };
 const FU = (where, extra) => Object.assign({ side: 'friend', where: where || 'here', kinds: ['U'], all: false, n: 1, upTo: false }, extra || {});
 const BFX = {
@@ -378,6 +419,7 @@ function parseKeywords(t) {
   if (kw.quickdraw) kw.reaction = true;
   const h = t.match(/\[Hunt(?: (\d+))?\]/); if (h) kw.hunt = +(h[1] || 1);
   const eq = t.match(/\[Equip\] ((?:\{[^}]+\})+)/); if (eq) kw.equipCost = parseCost(eq[1]);
+  else { const eq2 = t.match(/(?:^|[.)] )Equip ((?:\{[^}]+\})+)/); if (eq2) { kw.equip = true; kw.equipCost = parseCost(eq2[1]); } } // round 9: Nazuman Ntofo, Jagged Cutlass ("Equip {1}" without brackets)
   const rp = t.match(/\[Repeat\] ((?:\{[^}]+\})+)/); if (rp) kw.repeat = parseCost(rp[1]);
   const fl = t.match(/\[Flow\] ((?:\{[^}]+\})+)/); if (fl) kw.flow = parseCost(fl[1]);
   return kw;
