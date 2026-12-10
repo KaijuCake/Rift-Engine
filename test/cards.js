@@ -493,4 +493,63 @@ const pickBf = (G, pi, i) => { if (G.pend && G.pend.what === 'bfPick') RB.act(G,
   else check(false, 'found a spell to test The Dreaming Tree');
 }
 
+/* Dec 10 round 2: effects that parsed but were never dispatched */
+const golds = (G, pi) => Object.values(G.O).filter(x => x && x.own === pi && (x.zone === 'base' || x.zone === 'bf') && RB.card(x.c).name.split(' (')[0] === 'Gold').length;
+{
+  const G = setup(); const dr = give(G, 0, 'Draven, Vanquisher', 'base'); const foe = give(G, 1, 'Clockwork Keeper', 'base');
+  const g0 = golds(G, 0); fight(G, dr, foe);
+  check(foe.zone === 'trash' && golds(G, 0) === g0 + 1, 'Draven, Vanquisher: winning a combat plays a Gold token (' + (golds(G, 0) - g0) + ')');
+}
+{
+  const G = setup(); const ce = give(G, 0, 'Corrupt Enforcer', 'base'); const foe = give(G, 1, 'Clockwork Keeper', 'base');
+  give(G, 0, 'Clockwork Keeper'); const h = G.P[0].hand.length; fight(G, ce, foe);
+  check(G.P[0].hand.length === h, 'Corrupt Enforcer: discard 1 on the move, then draw 1 for winning the combat (hand ' + h + ' → ' + G.P[0].hand.length + ')');
+}
+{
+  const G = setup(); const def = give(G, 1, 'Nidalee, Cat Form', 'base'); const at = give(G, 0, 'Clockwork Keeper', 'base');
+  def.zone = 'bf'; def.bf = 0; G.bfs[0].ctrl = 1; const h = G.P[1].hand.length;
+  fight(G, at, def);
+  check(at.zone === 'trash' && G.P[1].hand.length === h + 1, 'Nidalee, Cat Form: holding the line as defender counts as winning, draw 1');
+}
+{
+  const G = setup(); const li = give(G, 0, 'Lillia, Fae Fawn', 'base'); li.zone = 'bf'; li.bf = 1; G.bfs[1].ctrl = 0;
+  RB.act(G, 0, { t: 'move', uids: [li.uid], dest: 'base' });
+  for (let k = 0; k < 8 && (G.prio || G.sd); k++) RB.act(G, G.prio ? G.prio.pi : G.sd.focus, { t: 'pass' });
+  const spr = Object.values(G.O).find(x => x && x.own === 0 && RB.card(x.c).name.split(' (')[0] === 'Sprite');
+  check(spr && spr.zone === 'bf' && spr.bf === 1, 'Lillia, Fae Fawn: moving away leaves a Sprite where she was (' + (spr ? spr.zone + ' ' + spr.bf : 'none') + ')');
+}
+{
+  const G = setup('Sivir, Battle Mistress'); const L = legendOf(G, 0); const g0 = golds(G, 0);
+  RB.act(G, 0, { t: 'rune', i: 0, mode: 'rec' });
+  if (G.pend && G.pend.kind === 'choice') RB.act(G, 0, { t: 'answer', choice: 0 });
+  check(L.exh && golds(G, 0) === g0 + 1, 'Sivir, Battle Mistress: recycling a rune lets you exhaust her for a Gold token (exh ' + L.exh + ', gold +' + (golds(G, 0) - g0) + ')');
+}
+{
+  const G = setup('Renata Glasc, Chem-Baroness'); G.P[0].pts = G.teamPts[0] = G.target - 2;
+  RB.act(G, 0, { t: 'manual', op: 'goldTok' }); const gd = Object.values(G.O).find(x => x && x.own === 0 && RB.card(x.c).name.split(' (')[0] === 'Gold');
+  gd.exh = false; const e0 = G.P[0].pool.e + G.P[0].pool.any;
+  RB.act(G, 0, { t: 'ability', uid: gd.uid, i: 0 }); if (G.pend && G.pend.kind === 'choice') RB.act(G, 0, { t: 'answer', choice: 0 });
+  const pl = G.P[0].pool; const got = pl.e + pl.any + Object.values(pl.p).reduce((a, b) => a + b, 0) - e0;
+  check(got === 2, 'Renata Glasc: near the Victory Score, a Gold adds one extra (' + got + ')');
+}
+{
+  const G = setup(); const ps = give(G, 0, 'Production Surge'); const e0 = RB.playCost(G, 0, ps).e;
+  RB.act(G, 0, { t: 'manual', op: 'mechTok' });
+  check(RB.playCost(G, 0, ps).e === e0 - 2, 'Production Surge costs 2 less with a Mech (' + e0 + ' → ' + RB.playCost(G, 0, ps).e + ')');
+}
+{
+  const G = setup(); const gear = RB.cards().find(c => c.type === 'G' && c.e === 2 && c.dom.length && !/Deploy/.test(c.text || ''));
+  const a = give(G, 0, gear.name); const e0 = RB.playCost(G, 0, a).e;
+  G.bfs[0].c = byName("Ornn's Forge").i; G.bfs[0].ctrl = 0; const e1 = RB.playCost(G, 0, a).e;
+  runes(G, 0, gear.dom.concat(gear.dom, gear.dom, gear.dom)); cast(G, 0, a); settleChain(G);
+  const b = give(G, 0, gear.name);
+  check(e1 === e0 - 1 && RB.playCost(G, 0, b).e === e0, "Ornn's Forge: the first gear each turn costs 1 less, the next full price (" + e0 + ', ' + e1 + ', ' + RB.playCost(G, 0, b).e + ')');
+}
+{
+  const G = setup(); const pa = give(G, 0, 'Pillaged Armory', 'bf'); pa.bf = 0; const u = give(G, 0, 'Clockwork Keeper', 'base'); u.zone = 'bf'; u.bf = 0;
+  RB.conquer(G, 0, 0); RB.settle(G);
+  for (let k = 0; k < 8 && (G.pend || G.prio); k++) { if (G.pend) RB.act(G, 0, { t: 'answer', uids: G.pend.cands ? [u.uid] : [], choice: 0 }); else RB.act(G, G.prio.pi, { t: 'pass' }); }
+  check(u.buff > 0, 'Pillaged Armory: conquering its battlefield buffs a friendly unit');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
