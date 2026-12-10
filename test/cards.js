@@ -1411,4 +1411,101 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
   check(!manual('Defy').length && RB.card(byName('Defy').i).fx.play[0].maxE === 4, 'Defy counters only cheap spells');
 }
 
+/* round 10 */
+{
+  const G = setup(); const me = atBf(give(G, 0, 'Mega-Mech', 'base'), 0), a = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0), b = atBf(give(G, 1, 'Mega-Mech', 'base'), 0);
+  castT(G, 'Stare Down', [me.uid]); check(a.zone === 'base' && b.zone === 'bf' && G.P[0].xp >= 1, 'Stare Down moves weaker enemies there to base and gains 1 XP');
+  const G2 = setup(); const v = give(G2, 0, 'Mega-Mech', 'base'), x = atBf(give(G2, 1, 'Clockwork Keeper', 'base'), 0), y = atBf(give(G2, 1, 'Clockwork Keeper', 'base'), 0);
+  castT(G2, 'Stormbringer', [v.uid]); check(x.zone === 'trash' && y.zone === 'trash' && v.zone === 'bf' && v.bf === 0, 'Stormbringer hits every enemy there for its Might, then moves the unit there');
+  const G3 = setup(); const s1 = atBf(give(G3, 1, 'Clockwork Keeper', 'base'), 0), s2 = atBf(give(G3, 1, 'Mega-Mech', 'base'), 0);
+  { const se = give(G3, 0, 'Scorched Earth'); payFor(G3, 0, se, 2); cast(G3, 0, se); drainT(G3, P => [s1.uid, s2.uid].filter(u => P.cands.includes(u))); } check(s1.zone === 'trash' && s2.dmg === 3, 'Scorched Earth splits 5 damage at one battlefield (' + s2.dmg + ')');
+}
+{
+  const G = setup(); const e = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); castT(G, 'Possession', [e.uid]);
+  check(e.ctl === 0 && e.zone === 'base', 'Possession takes control of an enemy unit and recalls it');
+  const a = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 1), b = atBf(give(G, 1, 'Mega-Mech', 'base'), 1); const s = give(G, 0, 'Switcheroo'); payFor(G, 0, s, 2); cast(G, 0, s, x => !x.hide);
+  drainT(G, P => P.cands.includes(a.uid) ? [a.uid] : [b.uid]); check(RB.might(G, a) === 8 && RB.might(G, b) === 2, 'Switcheroo swaps two units\' Might (' + RB.might(G, a) + '/' + RB.might(G, b) + ')');
+  const c = give(G, 0, 'Clockwork Keeper', 'base'), d = give(G, 0, 'Mega-Mech', 'base'); { const cm = give(G, 0, 'Convergent Mutation'); payFor(G, 0, cm, 2); cast(G, 0, cm); let st = 0; drainT(G, P => [st++ === 0 ? c.uid : d.uid]); }
+  check(RB.might(G, c) === RB.might(G, d), 'Convergent Mutation raises a unit to another friendly unit\'s Might');
+}
+{
+  const G = setup(); give(G, 0, 'Mega-Mech', 'base'); const s = give(G, 0, 'Sky Splitter');
+  check(RB.playCost(G, 0, s).e === 0, 'Sky Splitter costs less by your highest Might (' + RB.playCost(G, 0, s).e + ')');
+  const k = give(G, 0, 'Keeper of Law'); const e0 = RB.playCost(G, 0, k).e; atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); G.bfs[0].ctrl = 0;
+  check(RB.playCost(G, 0, k).e === e0 - 2, 'Keeper of Law costs {2} less with exactly two units at a battlefield you control');
+  check(RB.card(byName('Decree of Rage').i).fx.statics.some(x => x.k === 'noCounter') && !manual('Decree of Rage').length, "Decree of Rage can't be countered");
+  const calm = give(G, 1, 'Clockwork Keeper', 'base'), mind = give(G, 1, 'Mega-Mech', 'base');
+  const cs = RB.cands(G, Object.assign({ ctl: 0, src: null, here: -1 }, RB.card(byName('Decree of Rage').i).fx.play[0]));
+  check(cs.includes(calm.uid) && !cs.includes(mind.uid), 'Decree of Rage only chooses enemy Calm units');
+}
+{
+  const G = setup(); const g = give(G, 0, 'Frigid Jewel', 'base'), e = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); castT(G, 'Improvised Projectile', [g.uid, e.uid]);
+  check(e.dmg === 2, 'Improvised Projectile deals the gear\'s Energy cost (' + e.dmg + ')');
+  const e2 = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); give(G, 0, 'Consuming Curse', 'trash'); give(G, 0, 'Consuming Curse', 'trash'); castT(G, 'Consuming Curse', [e2.uid]);
+  check(e2.dmg === 4, 'Consuming Curse deals 2 plus 1 per copy in your trash (' + e2.dmg + ')');
+  const e3 = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); G.P[0].hand = []; give(G, 0, 'Mega-Mech'); castT(G, 'Get Excited!', [e3.uid]);
+  check(e3.dmg === 7, 'Get Excited! deals the discarded card\'s Energy cost (' + e3.dmg + ')');
+  const f = give(G, 0, 'Clockwork Keeper', 'base'), e4 = give(G, 1, 'Mega-Mech', 'base'); castT(G, 'Ntofo Strikes', [f.uid, e4.uid]);
+  check(e4.dmg === 2, 'Ntofo Strikes deals damage equal to the Shield it gave (' + e4.dmg + ')');
+}
+{
+  const G = setup(); const a = give(G, 0, 'Clockwork Keeper', 'base'), b = give(G, 0, 'Mega-Mech', 'base'), c = give(G, 1, 'Clockwork Keeper', 'base'), d = give(G, 1, 'Mega-Mech', 'base');
+  castT(G, 'Cataclysmic Duel', [b.uid, d.uid]); check(a.zone === 'trash' && c.zone === 'trash' && b.zone === 'base' && d.zone === 'base', 'Cataclysmic Duel: each player keeps one unit, the rest die');
+}
+{
+  const G = setup(); const f = give(G, 0, 'Clockwork Keeper', 'base'); f.buff = 1; const w = give(G, 0, 'Wildclaw Shaman'); payFor(G, 0, w); cast(G, 0, w); drainT(G);
+  check(f.buff === 0 && w.buff === 1 && !w.exh, 'Wildclaw Shaman spends a buff to buff and ready itself');
+  const m = give(G, 0, 'Mordekaiser, Dominating'), e = give(G, 1, 'Mega-Mech', 'base'); give(G, 0, 'Clockwork Keeper'); payFor(G, 0, m); cast(G, 0, m);
+  drainT(G, P => P.cands.includes(e.uid) ? [e.uid] : P.cands.slice(0, 1)); check(e.zone === 'trash', 'Mordekaiser, Dominating discards 1 to kill a unit on play');
+}
+{
+  const G = setup(); const l = give(G, 0, 'Lulu, Whimsical', 'base'), big = give(G, 1, 'Mega-Mech', 'base');
+  mv(G, l, 0, P => P.cands.includes(big.uid) ? [big.uid] : P.cands.slice(0, 1)); check(RB.might(G, big) === 4, "Lulu: another unit's base Might becomes 4 (" + RB.might(G, big) + ')');
+  const G2 = setup(); const t = give(G2, 0, 'Armored Tusker', 'base'), e = atBf(give(G2, 1, 'Mega-Mech', 'base'), 1);
+  mv(G2, t, 0, P => P.cands.includes(e.uid) ? [e.uid] : P.cands.slice(0, 1)); check(e.dmg === 3, 'Armored Tusker deals damage equal to its Shield on move (' + e.dmg + ')');
+  const G3 = setup(); const s = give(G3, 0, 'Shadow Order Disciple', 'base'); const t0 = G3.P[0].trash.length; mv(G3, s, 0);
+  check(G3.P[0].trash.length === t0 + 1 && s.tmp === 1, 'Shadow Order Disciple burns 1 for +1 might on move');
+  const G4 = setup(); const mh = give(G4, 0, 'Minah Swiftfoot', 'base'); const h0 = G4.P[0].hand.length, h1 = G4.P[1].hand.length; mv(G4, mh, 0, null, P => P.what === 'modal' ? 1 : 0);
+  check(G4.P[0].hand.length === h0 + 1 && G4.P[1].hand.length === h1 + 1, 'Minah Swiftfoot: each player draws 1');
+}
+{
+  const G = setup(); const ce = give(G, 0, 'Coalesced Energy', 'base'); runes(G, 0, ['Fury', 'Fury', 'Fury', 'Fury', 'Fury', 'Fury']); const rd = G.P[0].runeDeck.length;
+  runOps(G, [{ op: 'recycleRunes', n: 4, src: ce.uid }]); check(G.P[0].runes.length === 4 && G.P[0].runes.every(r => r.exh) && G.P[0].runeDeck.length === rd + 2, 'Coalesced Energy recycles all runes and channels 4 exhausted');
+  check(!manual("Kha'Zix, Evolving Hunter").length && !manual('Coalesced Energy').length, "Kha'Zix and Coalesced Energy have no by-hand part");
+  const kz = atBf(give(G, 0, "Kha'Zix, Evolving Hunter", 'base'), 0), e = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); G.P[0].xp = 3;
+  qOps(G, "Kha'Zix, Evolving Hunter", 'attack', kz, 0, 0); drainT(G); check(e.dmg === 5 && G.P[0].xp === 0, "Kha'Zix spends 3 XP to deal his Might to an enemy here (" + e.dmg + ')');
+}
+{
+  const G = setup(); const a = give(G, 0, 'Clockwork Keeper', 'base'), b = give(G, 0, 'Mega-Mech', 'base'); a.buff = 1; a.exh = true; b.exh = true; castT(G, 'Overt Operation', []);
+  check(!a.exh && a.buff === 1 && b.exh && b.buff === 1, 'Overt Operation spends buffs to ready, then buffs all friendly units');
+}
+{
+  const G = setup(); const u = atBf(give(G, 0, 'Mega-Mech', 'base'), 0); u.dmg = 3; u.buff = 1; castT(G, 'Portal Rescue', [u.uid]);
+  check(u.zone === 'base' && u.dmg === 0 && !u.buff && u.ctl === 0, 'Portal Rescue banishes a friendly unit and replays it to base');
+  const v = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 1); castT(G, 'Temporal Breach', [v.uid]); check(v.zone === 'bf' && v.bf === 1, 'Temporal Breach replays the unit where it was');
+  const w = give(G, 0, 'Clockwork Keeper', 'base'); castT(G, 'Thrill of the Hunt', [w.uid]); check(w.zone === 'bf', 'Thrill of the Hunt replays the unit at a battlefield (' + w.zone + ')');
+  const x = give(G, 0, 'Clockwork Keeper', 'base'), e = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); const s = castT(G, 'Arcane Shift', [x.uid, e.uid]);
+  check(x.zone === 'base' && e.dmg === 3 && s.zone === 'banish', 'Arcane Shift replays a unit, deals 3 and banishes itself');
+  const ek = give(G, 0, 'Ekko, Revolutionary', 'base'); ek.dmg = 2; G.q.push(...RB.card(ek.c).fx.abilities[0].ops.map(o => Object.assign({}, o, { ctl: 0, src: ek.uid, here: -1 }))); drainT(G);
+  check(ek.zone === 'base' && ek.dmg === 0 && !ek.exh, 'Ekko, Revolutionary banishes and replays himself (enters ready)');
+}
+{
+  const G = setup(); const s = castT(G, 'Time Warp', []); check(s.zone === 'banish' && G.xt && G.xt.pi === 0, 'Time Warp sets up an extra turn and banishes itself');
+  const t0 = G.tn; RB.act(G, 0, { t: 'end' }); for (let k = 0; k < 20 && (G.pend || G.prio || G.q.length); k++) drainT(G);
+  check(G.turn === 0 && G.tn > t0, 'Time Warp: the same player takes the next turn (turn ' + G.turn + ')');
+}
+{
+  const G = setup(); const m = give(G, 0, 'Mega-Mech', 'trash'); castT(G, 'The Harrowing', []); check(m.zone === 'base', 'The Harrowing plays a unit from your trash');
+  const G2 = setup(); const k = give(G2, 0, 'Clockwork Keeper', 'trash'), big = give(G2, 0, 'Mega-Mech', 'trash'); const sm = give(G2, 0, 'Spectral Matron'); payFor(G2, 0, sm); cast(G2, 0, sm); drainT(G2);
+  check(k.zone === 'base' && big.zone === 'trash', 'Spectral Matron plays a cheap unit from your trash for free');
+  const G3 = setup(); const k3 = give(G3, 0, 'Mega-Mech', 'trash'); const sg = give(G3, 0, 'Soulgorger'); payFor(G3, 0, sg); cast(G3, 0, sg); drainT(G3);
+  check(k3.zone === 'base', 'Soulgorger may play a unit from your trash');
+}
+{
+  const G = setup(); const me = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 1), me2 = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0), e = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 1);
+  castT(G, 'Shadow Dash', [e.uid]); check(e.bf === 0 && me2.tmp === 0, 'Shadow Dash moves an enemy unit where you have units');
+  const G2 = setup(); const p1 = atBf(give(G2, 0, 'Clockwork Keeper', 'base'), 0), p2 = atBf(give(G2, 0, 'Clockwork Keeper', 'base'), 0), e2 = atBf(give(G2, 1, 'Clockwork Keeper', 'base'), 1);
+  castT(G2, 'Shadow Dash', [e2.uid]); check(p1.tmp === 1 && p2.tmp === 1, 'Shadow Dash: two units there each get +1 might');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

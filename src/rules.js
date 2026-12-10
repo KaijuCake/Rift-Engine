@@ -490,7 +490,7 @@ function playCost(G, pi, o, accel, hide, addl, repeat, x) {
   }
   for (const s of c.fx.statics) if (s.k === 'stunDiscount' && stunnedEnemyOf(G, pi)) e = Math.max(0, e - s.n);
   // round 6: Rhasa, Party Crasher, Bloodscent Swarm ("I cost {N} less for each ..."); Spoils of War, Hold 'Em ("This costs {2} less if ...")
-  for (const s of c.fx.statics) if (s.k === 'costPer') { const k = s.per === 'trash' ? p.trash.length : s.per === 'exhUnits' ? all(G, y => inPlay(y) && isUnit(y) && y.exh && y.ctl === pi).length : s.per === 'played' ? p.played || 0 : s.per === 'mighty' ? all(G, y => inPlay(y) && isUnit(y) && y.ctl === pi && might(G, y) >= 5).length : s.per === 'gear' ? all(G, y => inPlay(y) && !y.fd && y.ctl === pi && C(y).type === 'G').length : s.per === 'nameTrash' ? p.trash.filter(u => G.O[u] && C(G.O[u]).name === c.name).length : s.per === 'tags4' ? (() => { const t = new Set(); for (const y of all(G, y => inPlay(y) && isUnit(y) && !y.fd && y.ctl === pi)) for (const g of C(y).tags || []) t.add(g); return ['Bird', 'Cat', 'Dog', 'Poro'].filter(g => t.has(g)).length; })() : (p.conq && p.conq.tn === G.tn ? p.conq.n : 0); if (e > (s.min || 0)) e = Math.max(s.min || 0, e - s.n * k); }
+  for (const s of c.fx.statics) if (s.k === 'costPer') { const k = s.per === 'trash' ? p.trash.length : s.per === 'exhUnits' ? all(G, y => inPlay(y) && isUnit(y) && y.exh && y.ctl === pi).length : s.per === 'played' ? p.played || 0 : s.per === 'mighty' ? all(G, y => inPlay(y) && isUnit(y) && y.ctl === pi && might(G, y) >= 5).length : s.per === 'gear' ? all(G, y => inPlay(y) && !y.fd && y.ctl === pi && C(y).type === 'G').length : s.per === 'nameTrash' ? p.trash.filter(u => G.O[u] && C(G.O[u]).name === c.name).length : s.per === 'maxMight' ? Math.max(0, ...all(G, y => inPlay(y) && isUnit(y) && !y.fd && y.ctl === pi).map(y => might(G, y))) : s.per === 'tags4' ? (() => { const t = new Set(); for (const y of all(G, y => inPlay(y) && isUnit(y) && !y.fd && y.ctl === pi)) for (const g of C(y).tags || []) t.add(g); return ['Bird', 'Cat', 'Dog', 'Poro'].filter(g => t.has(g)).length; })() : (p.conq && p.conq.tn === G.tn ? p.conq.n : 0); if (e > (s.min || 0)) e = Math.max(s.min || 0, e - s.n * k); }
   for (const s of c.fx.statics) if (s.k === 'costIf' && (s.when === 'enemyDied' ? p.enemyDiedTn === G.tn : s.when === 'notHand' ? o.zone !== 'hand' : p.bfPlayTn === G.tn)) e = Math.max(0, e - s.n);
   // Concentrate: "[Level 6] This costs {2} less. [Level 11] This costs {4} less instead."
   for (const s of c.fx.statics) if (s.k === 'costLv') { const xp = p.xp || 0; e = Math.max(0, e - (xp >= 11 ? s.n11 : xp >= 6 ? s.n6 : 0)); }
@@ -514,6 +514,8 @@ function playCost(G, pi, o, accel, hide, addl, repeat, x) {
   }
   if (p.vaults === G.tn && c.type === 'U' && !o.tok) e += 1;
   if (p.ekko === G.tn && c.type === 'U' && !hide) { e = Math.max(0, e - 2); powCut += 1; }
+  // round 10: Keeper of Law ("I cost {2}{Order} less if you control a battlefield with exactly two units there.")
+  for (const s of c.fx.statics) if (s.k === 'cutBfTwo' && G.bfs.some((b, i) => b.ctrl !== null && isFriend(G, b.ctrl, pi) && all(G, y => inPlay(y) && isUnit(y) && y.zone === 'bf' && y.bf === i).length === 2)) { e = Math.max(0, e - s.e); powCut += s.any; }
   // Seraphine, Starry-Eyed Songstress: exhaust her and three friendly units to reduce the spell's cost by {2}
   if (x && x.sera && c.type === 'S') { const st = seraSt(G, pi); if (st) e = Math.max(0, e - st.n); }
   // Ezreal, Prodigy: "Optional additional costs you pay cost {1} or {A} less."
@@ -889,7 +891,7 @@ function banishCard(G, o, why) {
 }
 function discardCard(G, pi, u) {
   const p = G.P[pi]; p.hand.splice(p.hand.indexOf(u), 1);
-  const o = G.O[u]; resetObj(o); o.zone = 'trash'; p.trash.push(u); p.discTn = G.tn;
+  const o = G.O[u]; resetObj(o); o.zone = 'trash'; p.trash.push(u); p.discTn = G.tn; G.lastDisc = u;
   log(G, `${G.names[pi]} discards ${nm(o)}.`, pi);
   // round 9: Jinx, Rebel ("When you discard one or more cards, ready me and give me +1 {M} this turn.")
   if (G.O) for (const x of all(G, y => inPlay(y) && !y.fd && isUnit(y) && y.ctl === pi && C(y).fx.statics.some(st => st.k === 'discardReady'))) if (!G.q.some(q => q.op === 'jinx' && q.src === x.uid)) G.q.unshift({ op: 'jinx', src: x.uid, ctl: pi, here: -1 });
@@ -1705,6 +1707,11 @@ function stunObj(G, o, pi, sn, chosen) {
 }
 function stunnedEnemyOf(G, pi) { return all(G, o => inPlay(o) && isUnit(o) && o.stun && isEnemy(G, o.ctl, pi)).length > 0; }
 function condOk(G, op) {
+  // round 10
+  if (op.cond === 'hasBuffedFriend') return all(G, x => inPlay(x) && isUnit(x) && x.ctl === op.ctl && x.buff && x.uid !== op.src).length > 0;
+  if (op.cond === 'handAny') return G.P[op.ctl].hand.length > 0;
+  if (op.cond === 'xp3') return (G.P[op.ctl].xp || 0) >= 3;
+  if (op.cond === 'deckAny') return G.P[op.ctl].deck.length > 0;
   if (op.cond === 'tags4') { const tags = new Set(); for (const o of all(G, x => inPlay(x) && isUnit(x) && !x.fd && x.ctl === op.ctl)) for (const t of C(o).tags || []) tags.add(t); return ['Bird', 'Cat', 'Dog', 'Poro'].every(t => tags.has(t)); }
   if (op.cond === 'units4Here') return op.here >= 0 && unitsAt(G, op.here, op.ctl).length >= 4;
   if (op.cond === 'myTurn') return G.turn === op.ctl;
@@ -1920,6 +1927,8 @@ function cands(G, op) {
     if (isEnemy(G, o.ctl, op.ctl) && !t.all && C(o).fx.statics.some(s => s.k === 'untargetable')) return false;
     if (isEnemy(G, o.ctl, op.ctl) && !t.all && o.shroudTn === G.tn) return false; // Twilight Shroud
     if (t.moved && o.mvTn !== G.tn) return false; // Siren's Song: "an enemy unit that moved this turn"
+    if (t.dom && !(C(o).dom || []).includes(t.dom)) return false; // Decree of Rage: "an enemy Calm unit"
+    if (t.equipped && !all(G, g => g.att === o.uid).length) return false; // Strike Down
     if (t.forced && o.ctl !== op.ctl) return false; // each player kills one of their own
     if (isEnemy(G, o.ctl, op.ctl) && kwOf(G, o, 'deflect') && !t.all) {
       if (!planPay(G, op.ctl, { e: 0, reqs: [{ doms: DOMAINS, n: kwOf(G, o, 'deflect') }] })) return false;
@@ -2056,6 +2065,14 @@ function runOp(G, op0) {
       break;
     }
     case 'dmg': if (op.empN && src && src.emp) op = Object.assign({}, op, { n: op.empN });
+      // round 10: damage equal to a gear's Energy cost (Improvised Projectile), a discarded card's (Get Excited!), a [Shield] (Ntofo Strikes, Armored Tusker), my Might (Kha'Zix), +1 per copy in the trash (Consuming Curse)
+      if (op.nx) { const k = op.nx; let n = op.n || 0;
+        if (k.cost) { const g = G.O[pkGet(G, op, k.cost)]; n = g ? C(g).e || 0 : 0; }
+        if (k.disc) { const d = G.O[G.lastDisc]; n = d && d.zone === 'trash' && d.own === pi ? C(d).e || 0 : 0; }
+        if (k.shield) { const u = k.shield === 'self' ? src : G.O[pkGet(G, op, k.shield)]; n = u && inPlay(u) ? kwOf(G, u, 'shield') || 0 : 0; }
+        if (k.might) n = src && inPlay(src) ? might(G, src) : 0;
+        if (k.name && src) n += p.trash.filter(u => G.O[u] && C(G.O[u]).name === C(src).name).length;
+        op = Object.assign({}, op, { n }); if (!(n > 0)) { log(G, `${sn} deals no damage.`, pi); break; } }
       // Ziggs, Short-Fused: "Abilities of friendly gear deal 1 Bonus Damage" (a Bomb's death trigger is a gear's ability)
       if (op.gearAb || (src && C(src).type === 'G' && op.abil)) { const gb = friendlySrcs(G, pi).reduce((a, x) => a + C(x).fx.statics.filter(s => s.k === 'gearBonus').reduce((b, s) => b + s.n, 0), 0); if (gb) op = Object.assign({}, op, { n: op.n + gb }); }
       // Lucian, Gunslinger (damage equal to my [Assault]) and Riven, Shattered (2 for each Equipment attached to me)
@@ -2291,7 +2308,7 @@ function runOp(G, op0) {
     }
     // "Play a Bomb gear token to a battlefield": pick one you control or nobody controls, then run the inner ops there
     case 'bfPick': {
-      const opts = op.f === 'occEnemy' ? G.bfs.map((b, i) => i).filter(i => enemyUnitsAt(G, i, pi).length) : op.f === 'any' ? G.bfs.map((b, i) => i) : op.f === 'mine' ? G.bfs.map((b, i) => i).filter(i => unitsAt(G, i, pi).length) : deployBfs(G, pi);
+      const opts = op.f === 'occ' ? G.bfs.map((b, i) => i).filter(i => unitsAt(G, i).length) : op.f === 'occEnemy' ? G.bfs.map((b, i) => i).filter(i => enemyUnitsAt(G, i, pi).length) : op.f === 'any' ? G.bfs.map((b, i) => i) : op.f === 'mine' ? G.bfs.map((b, i) => i).filter(i => unitsAt(G, i, pi).length) : deployBfs(G, pi);
       if (!opts.length) { log(G, `${sn}: no battlefield to choose.`, pi); break; }
       if (opts.length === 1 || G.bots[pi]) { G.q.unshift(...op.ops.map(x => Object.assign(JSON.parse(JSON.stringify(x)), { src: op.src, ctl: op.ctl, here: opts[0], via: op.via }))); break; }
       G.pend = { pi, kind: 'choice', label: `${sn}: choose ${op.label || 'a battlefield'}`, options: opts.map(i => CARDS[G.bfs[i].c].name), what: 'bfPick', bfs: opts, op };
@@ -2309,6 +2326,7 @@ function runOp(G, op0) {
       else if (x === 'tags4') { const tg = new Set(); for (const y of all(G, z => inPlay(z) && isUnit(z) && !z.fd && z.ctl === pi)) for (const t of C(y).tags || []) tg.add(t); n = ['Bird', 'Cat', 'Dog', 'Poro'].filter(t => tg.has(t)).length; } // Friendship
       else if (x === 'double') n = might(G, o); // Last Stand, Vi Hotheaded
       else if (x === 'base5') n = 5 - base; // Dragon Form, Herald of the Emperor
+      else if (x === 'base4') n = 4 - base; // Lulu, Whimsical
       else if (x === 'enGarde') n = 1 + (all(G, y => inPlay(y) && isUnit(y) && !y.fd && y.uid !== o.uid && y.ctl === o.ctl && y.zone === o.zone && (o.zone !== 'bf' || y.bf === o.bf)).length ? 0 : 1);
       o.tmp += n; log(G, `${nm(o)} gets ${n >= 0 ? '+' : ''}${n} might this turn.`, pi);
     } break;
@@ -2502,9 +2520,41 @@ function runOp(G, op0) {
       G.pend = { pi, kind: 'choice', label: `${sn}: ${op.sub === 'score' ? 'choose an opponent to score 1 point' : 'choose a player to Burn 1'}`, options: qs.map(q => G.names[q]), qs, what: 'pickPlayer', op };
       break;
     }
+    /* ---- round 10 ---- */
+    case 'pushWeak': { // Stare Down: "Move all enemy units at that battlefield with less Might than the chosen unit to their base."
+      const me = G.O[pkGet(G, op, op.from)]; if (!me || !inPlay(me) || op.here < 0) { log(G, `${sn}: nothing moves.`, pi); break; }
+      const m = might(G, me), us = enemyUnitsAt(G, op.here, pi).filter(o => might(G, o) < m);
+      if (!us.length) { log(G, `${sn}: no enemy unit there has less Might than ${nm(me)}.`, pi); break; }
+      for (const o of us) moveUnitBy(G, pi, o, 'base', sn); break;
+    }
+    case 'steal': for (const o of T) { o.ctl = pi; relocate(G, o, 'base'); log(G, `${sn}: ${G.names[pi]} takes control of ${nm(o)} and recalls it to base.`, pi); } break; // Possession
+    case 'swapM': { const a = G.O[pkGet(G, op, op.from)], b = T[0]; if (!a || !b || !inPlay(a)) break; const ma = might(G, a), mb = might(G, b); a.tmp += mb - ma; b.tmp += ma - mb; log(G, `${sn}: ${nm(a)} and ${nm(b)} swap Might (${mb} and ${ma}) this turn.`, pi); break; } // Switcheroo
+    case 'mightTo': { const a = G.O[pkGet(G, op, op.from)], b = T[0]; if (!a || !b || !inPlay(a)) break; const d = might(G, b) - might(G, a); if (d > 0) { a.tmp += d; log(G, `${sn}: ${nm(a)}'s Might rises to ${might(G, a)} this turn.`, pi); } else log(G, `${sn}: ${nm(a)} already has at least as much Might.`, pi); break; } // Convergent Mutation
+    case 'pairBoost': { const o = G.O[(G.lastTg || [])[0]]; if (!o || o.zone !== 'bf') break; const mine = all(G, x => inPlay(x) && isUnit(x) && x.zone === 'bf' && x.bf === o.bf && x.ctl === pi); if (mine.length === 2) { for (const x of mine) x.tmp += 1; log(G, `${sn}: ${mine.map(nm).join(' and ')} each get +1 might this turn.`, pi); } break; } // Shadow Dash
+    case 'eachKeep': { // Cataclysmic Duel: "Each player chooses a unit they control. Kill the rest."
+      const subs = []; for (let k = 0; k < G.P.length; k++) { const q = (pi + k) % G.P.length; subs.push({ op: 'pick', key: 'keep' + q, harm: false, t: TG('friend', ['U'], { forced: true }), src: op.src, ctl: q, here: -1, label: `${sn}: ${G.names[q]} chooses a unit to keep` }); }
+      subs.push({ op: 'killExcept', keys: G.P.map((x, q) => 'keep' + q), src: op.src, ctl: pi, here: -1 }); G.q.unshift(...subs); break;
+    }
+    case 'killExcept': { const keep = op.keys.map(k => pkGet(G, op, k)).filter(Boolean); const dead = all(G, x => inPlay(x) && isUnit(x) && !keep.includes(x.uid)); log(G, `${sn}: every other unit dies.`, pi); G._killer = pi; try { dieBatch(G, dead); } finally { G._killer = null; } break; }
+    case 'blink': for (const o of T) { // Portal Rescue, Arcane Shift, Thrill of the Hunt, Temporal Breach, Ekko Revolutionary: "Banish ..., then its owner plays it ..., ignoring its cost."
+      const loc = o.zone === 'bf' ? o.bf : 'base', own = o.own, tok = !!o.tok;
+      log(G, `${sn} banishes ${nm(o)}.`, pi); leftBoard(G, o, o.ctl); trashObj(G, o); if (tok) { log(G, 'It was a token, so it is gone.', pi); continue; } banishCard(G, o, sn);
+      let dest = op.dest === 'same' ? loc : 'base';
+      if (op.dest === 'anyBf' && G.bfs.length) { if (G.bfs.length === 1 || G.bots[own]) dest = G.bfs.map((b, i) => i).sort((x, y) => (G.bfs[y].ctrl === own) - (G.bfs[x].ctrl === own))[0]; else { G.pend = { pi: own, kind: 'choice', label: `${sn}: play ${C(o).name} to which battlefield?`, options: G.bfs.map(b => CARDS[b.c].name), what: 'blinkDest', op, uid: o.uid }; continue; } }
+      freePut(G, own, o.uid, { free: 'all', dest, watch: true });
+    } break;
+    case 'banishMe': if (src) src.banMe = true; break; // Arcane Shift, Time Warp: "Banish this."
+    case 'extraTurn': G.xt = { pi, tn: G.tn }; log(G, `${sn}: ${G.names[pi]} will take another turn after this one.`, pi); break;
+    case 'recycleRunes': { const k = p.runes.length; p.runeDeck.push(...p.runes.map(r => r.c)); p.runes = []; const n = channel(G, pi, op.n || 0, true); log(G, `${sn}: ${G.names[pi]} recycles ${k} runes and channels ${n} exhausted.`, pi); break; } // Coalesced Energy
+    case 'overt': { const us = all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi && x.buff && x.exh); for (const x of us) { x.buff = 0; x.exh = false; spentBuff(G, pi); } if (us.length) log(G, `${sn}: ${G.names[pi]} spends buffs to ready ${us.map(nm).join(', ')}.`, pi); G.q.unshift({ op: 'buff', t: TG('friend', ['U'], { all: true }), src: op.src, ctl: pi, here: -1 }); break; } // Overt Operation
+    case 'eachDiscard': { const subs = []; for (let k = 0; k < G.P.length; k++) { const q = (pi + k) % G.P.length; if (G.P[q].hand.length) subs.push({ op: 'discard', n: 1, src: op.src, ctl: q, here: -1 }); } G.q.unshift(...subs); break; } // Minah Swiftfoot
+    case 'eachDraw': for (let k = 0; k < G.P.length; k++) draw(G, (pi + k) % G.P.length, op.n || 1); break;
+    case 'spendXp': if (p.xp >= op.n) { p.xp -= op.n; log(G, `${sn}: ${G.names[pi]} spends ${op.n} XP.`, pi); } else { log(G, `${sn}: not enough XP.`, pi); const j = G.q.findIndex(q => q.src === op.src); if (j >= 0 && op.thenN) G.q.splice(j, op.thenN); } break;
     case 'counter': {
       // counter the topmost spell (abilities on the chain aren't spells)
       let k = G.chain.length - 1; while (k >= 0 && G.chain[k].abil !== undefined) k--;
+      // Decree of Rage: "This can't be countered."
+      if (k >= 0 && C(G.O[G.chain[k].uid]).fx.statics.some(st => st.k === 'noCounter')) { log(G, `${C(G.O[G.chain[k].uid]).name} can't be countered.`, pi); break; }
       // Hush: "Counter a spell with Power cost {A}{A} or more."
       if (k >= 0 && op.minP && (C(G.O[G.chain[k].uid]).p || 0) < op.minP) { log(G, `${C(G.O[G.chain[k].uid]).name} costs less than ${op.minP} Power, so it isn't countered.`, pi); break; }
       // Defy: "Counter a spell that costs no more than {4} and no more than {A}."
@@ -2516,7 +2566,7 @@ function runOp(G, op0) {
       else if (it) { const o = G.O[it.uid]; log(G, `${C(o).name} is countered.`, pi); resetObj(o); if (o.flowed) banishCard(G, o, 'Flow'); else { o.zone = 'trash'; G.P[o.own].trash.push(o.uid); } }
       break;
     }
-    case '_toTrash': { const o = G.O[op.src]; if (o && o.zone === 'resolving') { const jh = o.jhin; o.jhin = false; resetObj(o); if (o.flowed) banishCard(G, o, 'Flow'); else { o.zone = 'trash'; G.P[o.own].trash.push(o.uid);
+    case '_toTrash': { const o = G.O[op.src]; if (o && o.zone === 'resolving') { const jh = o.jhin, bm = o.banMe; o.jhin = false; o.banMe = false; resetObj(o); if (o.flowed || bm) banishCard(G, o, bm ? C(o).name : 'Flow'); else { o.zone = 'trash'; G.P[o.own].trash.push(o.uid);
       if (jh) { const L = G.P[op.ctl].legend && G.O[G.P[op.ctl].legend]; G.q.unshift({ op: 'mayDo', label: `Jhin: banish ${C(o).name} with Jhin?`, yes: 'Banish it', ops: [{ op: 'jhinBan', uid: o.uid }], src: L ? L.uid : null, ctl: op.ctl, here: -1 }); } } } break; }
     case 'jhinBan': {
       // Jhin, Virtuoso: "Then, if there are four spells banished with me, put each in its trash, channel 4 runes, and draw 1."
@@ -2564,14 +2614,16 @@ function freePut(G, pi, u, op) {
   if (op.free !== 'all') { const plan = planPay(G, pi, { e: 0, reqs: costReqs(c) }); if (!plan) { log(G, `${G.names[pi]} can't pay the Power for ${c.name}.`, pi); return; } doPay(G, pi, plan); }
   for (const k of ['hand', 'trash', 'banish', 'deck']) { const a = p[k] || [], j = a.indexOf(u); if (j >= 0) a.splice(j, 1); }
   resetObj(o); o.zone = 'base'; o.bf = -1; o.ctl = pi;
+  if (op.dest !== undefined && op.dest !== 'base' && op.dest >= 0) { o.zone = 'bf'; o.bf = +op.dest; } // round 10: Thrill of the Hunt, Temporal Breach
   if (c.type === 'U') o.exh = !(selfEntersReady(G, pi, o)); else o.exh = !!c.fx.entersExh;
   G.plays = G.plays || []; G.plays.push({ id: (G.playN = (G.playN || 0) + 1), c: o.c, pi, tn: G.tn }); if (G.plays.length > 24) G.plays.shift();
-  log(G, `${G.names[pi]} plays ${c.name} to base${op.free === 'all' ? ' for free' : ' without paying Energy'}.`, pi);
+  log(G, `${G.names[pi]} plays ${c.name} to ${o.zone === 'bf' ? CARDS[G.bfs[o.bf].c].name : 'base'}${op.free === 'all' ? ' for free' : ' without paying Energy'}.`, pi);
   // Rek'Sai, Breacher: units played from anywhere but a hand have [Accelerate]
   if (!fromHand && c.type === 'U' && o.exh && hasSt(G, pi, 'breacher')) { const ac = accelCost(G, pi, c); G.q.unshift({ op: 'mayPay', cost: { e: ac.e, p: c.dom.length ? { [c.dom[0]]: 1 } : {}, any: c.dom.length ? 0 : 1 }, ops: [{ op: 'readyIt', uid: o.uid }], src: o.uid, ctl: pi, here: -1, label: `Accelerate ${c.name} (Rek'Sai)?` }); }
   if (c.fx.play && !c.fx.legion) queueOps(G, c.fx.play, o, pi);
   manualNote(G, o, 'play');
   playedTag(G, pi, o);
+  if (op.watch && c.type === 'U') unitPlayedWatch(G, pi, o);
 }
 /* Rek'Sai: play a revealed and banished unit or gear, paying its cost */
 function playRevealed(G, pi, o, dest, accel) {
@@ -2653,6 +2705,7 @@ function pickPlayerDo(G, pi, op, q, sn) {
 }
 function resolveChoice(G, pi, P, i) {
   const p = G.P[pi], op = P.op;
+  if (P.what === 'blinkDest') { const o = G.O[P.uid]; if (o && o.zone === 'banish') freePut(G, o.own, o.uid, { free: 'all', dest: i >= 0 && i < G.bfs.length ? i : 'base', watch: true }); return; }
   if (P.what === 'pickPlayer') { const q = P.qs[i]; if (q !== undefined) pickPlayerDo(G, pi, op, q, op.via || (op.src && G.O[op.src] ? nm(G.O[op.src]) : 'Effect')); return; }
   if (P.what === 'mayDo') {
     if (i !== 0) { log(G, `${G.names[pi]} declines.`, pi); return; }
@@ -2852,8 +2905,10 @@ function finishTurn(G, pi) {
   for (let q = 0; q < nSeats(G); q++) { emptyPool(G, q); G.P[q].scored = []; G.P[q].played = 0; }
   G.endAfter = false; G.noScore = [];
   if (G.win !== null) return;
+  // round 10: Time Warp ("Take a turn after this one.")
+  const xt = G.xt && G.xt.pi === pi && G.xt.tn === G.tn; if (xt) { G.xt = null; log(G, `${G.names[pi]} takes another turn (Time Warp).`, pi); }
   G.tn++;
-  startTurn(G, nextSeat(G, pi));
+  startTurn(G, xt ? pi : nextSeat(G, pi));
 }
 function settle(G) {
   let guard = 0;
@@ -2947,7 +3002,7 @@ function manual(G, pi, a) {
 }
 
 /* ------------------------------------------------------------ bot */
-const HARM = { dmg: 1, kill: 1, stun: 1, exhaust: 1, bounce: 1, dmgM: 1, banishU: 1, windGhosts: 1, dmgMarked: 1, killGive: 0 };
+const HARM = { dmg: 1, kill: 1, stun: 1, exhaust: 1, bounce: 1, dmgM: 1, banishU: 1, windGhosts: 1, dmgMarked: 1, killGive: 0, steal: 1 };
 function unitValue(G, o) { return might(G, o) * 2 + C(o).e + (C(o).sup === 'Champion' ? 3 : 0) + (o.zone === 'bf' ? 2 : 0); }
 function botTargets(G, pi, P) {
   const op = P.op || G.q[0];
@@ -2961,6 +3016,7 @@ function botTargets(G, pi, P) {
     if (op.op === 'pick' && vsU) s += (might(G, o) - o.dmg <= might(G, vsU) ? 20 : -5) + (might(G, vsU) - vsU.dmg > might(G, o) ? 10 : -10);
     if (op.op === 'pick' && !op.harm) s += 3 * might(G, o);
     if (op.op === 'ready' && !o.exh) s -= 30;
+    if (op.op === 'mightX' && /^base\d$/.test(op.x)) { const d = +op.x.slice(4) - (o.mb !== undefined ? o.mb : C(o).m); return [u, mine ? d * 10 : -d * 10]; } // Lulu: raise a small friend, shrink a big enemy
     if (op.op === 'heal' && !o.dmg) s -= 30;
     if (op.op === 'buff' && o.buff) s -= 30;
     if ((op.op === 'might' && op.n > 0) && G.sd && o.zone === 'bf' && o.bf === G.sd.bf) s += 15;
@@ -2992,6 +3048,15 @@ function spellGood(G, pi, c) {
   for (const op of ops) {
     if (op.op === 'eachKill') { const kinds = op.kinds, val = q => all(G, x => inPlay(x) && !x.fd && x.ctl === q && kinds.includes(C(x).type)).map(x => unitValue(G, x)); const mine = val(pi), theirs = G.P.map((x, q) => q).filter(q => isEnemy(G, q, pi)).map(val); if (theirs.every(v => v.length) && (!mine.length || Math.min(...mine) <= Math.min(...theirs.map(v => Math.min(...v))))) return true; return false; }
     if (op.op === 'decree') return !!(G.sd && G.sd.combat);
+    // round 10
+    if (op.op === 'eachKeep') { const mine = all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi).length, theirs = all(G, x => inPlay(x) && isUnit(x) && isEnemy(G, x.ctl, pi)).length; return theirs - mine >= 2; }
+    if (op.op === 'extraTurn' || op.op === 'overt') return !G.sd;
+    if (op.op === 'blink' || op.op === 'swapM' || op.op === 'mightTo') return false; // too fiddly for bots to use well
+    if (op.op === 'pick' && op.key === 'sw') return false; // Switcheroo
+    if (op.op === 'pick' && op.key === 'cm') return false; // Convergent Mutation
+    if (op.op === 'pick' && op.key === 'storm') return all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi && x.zone === 'base').some(x => might(G, x) >= 3) && G.bfs.some((b, i) => enemyUnitsAt(G, i, pi).length);
+    if (op.op === 'pick' && op.key === 'stare') return G.bfs.some((b, i) => enemyUnitsAt(G, i, pi).length);
+    if (op.op === 'freePlay') return G.P[pi].trash.some(u => C(G.O[u]).type === 'U');
     if (op.op === 'rally' || op.op === 'fanfare') return !G.sd && G.P[pi].hand.some(u => C(G.O[u]).type === 'U');
     if (op.op === 'mark' && op.harm && op.t && op.t.kinds) { const es = cands(G, Object.assign({}, op, { ctl: pi, src: null, here: -1 })).filter(u => isEnemy(G, G.O[u].ctl, pi)); if (op.k === 'banTn' ? es.some(u => might(G, G.O[u]) - G.O[u].dmg <= 3) : !!(G.sd && G.sd.combat && es.some(u => G.O[u].zone === 'bf' && G.O[u].bf === G.sd.bf))) return true; return false; }
   }
