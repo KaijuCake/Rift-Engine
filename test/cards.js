@@ -697,4 +697,126 @@ function costLen(c) { return Object.values(c.p || {}).reduce((a, b) => a + b, 0)
   check(g.zone === 'bf', 'Command: Attack can move a friendly Deploy gear to a battlefield (' + g.zone + ')');
 }
 
+/* round 3: legends and champions from the auto-built starter decks */
+function atBf(o, bf) { o.zone = 'bf'; o.bf = bf; return o; }
+function payFor(G, pi, o, extra) { const c = RB.card(o.c); runes(G, pi, Array((c.e || 0) + (c.p || 0) + (extra || 0)).fill(c.dom[0] || 'Fury')); }
+{
+  const G = setup('Rengar, Pridestalker'); const k = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, k);
+  cast(G, 0, k); drain(G);
+  check(Object.values(G.O).some(o => o.ctl === 0 && o.tmp === 1), 'Rengar gives a unit +1 might when you play a unit');
+}
+{
+  const G = setup('Garen, Might of Demacia'); for (let i = 0; i < 4; i++) atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0);
+  const h = G.P[0].hand.length; RB.conquer(G, 0, 0); drain(G);
+  check(G.P[0].hand.length >= h + 2, 'Garen draws 2 when you conquer with 4 units there (' + (G.P[0].hand.length - h) + ')');
+  const G2 = setup('Garen, Might of Demacia'); for (let i = 0; i < 3; i++) atBf(give(G2, 0, 'Clockwork Keeper', 'base'), 0);
+  const h2 = G2.P[0].hand.length; RB.conquer(G2, 0, 0); drain(G2);
+  check(G2.P[0].hand.length === h2, 'Garen draws nothing with only 3 units there');
+}
+{
+  const G = setup('Lux, Lady of Luminosity'); const sp = give(G, 0, 'Progress Day'); payFor(G, 0, sp); const h = G.P[0].hand.length;
+  cast(G, 0, sp); drain(G);
+  check(G.P[0].hand.length === h - 1 + 4 + 1, 'Lux draws 1 when you play a 5+ cost spell (hand ' + (G.P[0].hand.length - h) + ')');
+}
+{
+  const turn = handN => { const G = setup('Jinx, Loose Cannon'); const p = G.P[0]; while (p.hand.length > handN) { const u = p.hand.pop(); G.O[u].zone = 'deck'; p.deck.push(u); }
+    RB.act(G, 0, { t: 'end' }); drain(G); RB.act(G, 1, { t: 'end' }); drain(G); return G.P[0].hand.length - handN; };
+  const a = turn(1), b = turn(3);
+  check(a === b + 1, 'Jinx draws 1 more at the start of your turn with one or fewer cards in hand (' + a + ' vs ' + b + ')');
+}
+{
+  const G = setup(null, 'Ahri, Nine-Tailed Fox'); G.bfs[0].ctrl = 1; atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0);
+  const a = give(G, 0, 'Clockwork Keeper', 'base'); RB.act(G, 0, { t: 'move', uids: [a.uid], dest: 0 });
+  check(a.tmp === -1, 'Ahri gives an attacker -1 might this turn (' + a.tmp + ')');
+}
+{
+  const G = setup('Volibear, Relentless Storm'); const w = give(G, 0, 'Magma Wurm'); payFor(G, 0, w);
+  cast(G, 0, w); const n = G.P[0].runes.length; drain(G);
+  check(G.P[0].runes.length === n + 1 && legendOf(G, 0).exh, 'Volibear exhausts to channel a rune when you play a Mighty unit');
+  const G2 = setup('Nasus, Curator of the Sands'); const w2 = give(G2, 0, 'Magma Wurm'); payFor(G2, 0, w2);
+  cast(G2, 0, w2); const r0 = G2.P[0].runes.filter(r => !r.exh).length; drain(G2);
+  check(G2.P[0].runes.filter(r => !r.exh).length === r0 + 2 && legendOf(G2, 0).exh, 'Nasus exhausts to ready 2 runes when you play a 7+ cost unit');
+}
+{
+  const G = setup('Vi, Piltover Enforcer'); const u = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); u.exh = true;
+  G.excess = { pi: 0, bf: 0, n: 3, tn: G.tn }; RB.conquer(G, 0, 0); drain(G);
+  check(!u.exh && legendOf(G, 0).exh, 'Vi exhausts to ready a unit after 3 excess damage');
+}
+{
+  const G = setup('Master Yi, Wuju Master'); const u = give(G, 0, 'Clockwork Keeper', 'base'); const m0 = RB.might(G, u);
+  G.P[0].xp = 6; check(RB.might(G, u) === m0 + 1, 'Master Yi: Level 6 gives your units +1 might');
+  G.P[0].xp = 11; const k = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, k); cast(G, 0, k); drain(G);
+  check(!k.exh, 'Master Yi: Level 11 units enter ready');
+}
+{
+  const G = setup('Lucian, Purifier'); const u = give(G, 0, 'Clockwork Keeper', 'base');
+  for (const n of ["Doran's Shield", 'Cloth Armor']) { const g = give(G, 0, n, 'base'); RB.act(G, 0, { t: 'manual', op: 'attach', uid: g.uid, to: u.uid }); }
+  check(RB.kwOf(G, u, 'assault') >= 2, 'Lucian, Purifier: each Equipment gives Assault (' + RB.kwOf(G, u, 'assault') + ')');
+}
+{
+  const G = setup(); const d = give(G, 0, 'Draven, Showboat', 'base'); const m0 = RB.might(G, d); G.P[0].pts = 3;
+  check(RB.might(G, d) === m0 + 3, 'Draven, Showboat gets +1 might per point');
+  const s = give(G, 0, 'Sett, Kingpin', 'base'), b = give(G, 0, 'Clockwork Keeper', 'base'); const s0 = RB.might(G, s); b.buff = 1;
+  check(RB.might(G, s) === s0 + 1, 'Sett, Kingpin gets +1 might for each buffed friendly unit with him');
+  const v = give(G, 0, 'Sivir, Mercenary', 'base'); const v0 = RB.might(G, v); G.P[0].spentP = { tn: G.tn, n: 2 };
+  check(RB.might(G, v) === v0 + 2 && RB.kwOf(G, v, 'ganking'), 'Sivir, Mercenary has +2 might and Ganking after you spend 2 power');
+}
+{
+  const G = setup(); const sp = give(G, 0, 'Progress Day', 'trash'); const an = give(G, 0, 'Annie, Stubborn'); payFor(G, 0, an);
+  cast(G, 0, an); drain(G);
+  check(sp.zone === 'hand', 'Annie, Stubborn returns a spell from your trash to your hand');
+}
+{
+  const G = setup(); const foe = atBf(give(G, 1, 'Magma Wurm', 'base'), 0); G.bfs[0].ctrl = 1;
+  const l = give(G, 0, 'Lucian, Gunslinger', 'base'); const as = RB.kwOf(G, l, 'assault');
+  RB.act(G, 0, { t: 'move', uids: [l.uid], dest: 0 }); drain(G);
+  check(foe.dmg >= as && as > 0 || foe.zone !== 'bf', 'Lucian, Gunslinger deals damage equal to his Assault when he attacks (' + foe.dmg + '/' + as + ')');
+}
+{
+  const G = setup(); const foe = atBf(give(G, 1, 'Magma Wurm', 'base'), 0); G.bfs[0].ctrl = 1;
+  const r = give(G, 0, 'Riven, Shattered', 'base');
+  for (const n of ["Doran's Shield", 'Cloth Armor']) { const g = give(G, 0, n, 'base'); RB.act(G, 0, { t: 'manual', op: 'attach', uid: g.uid, to: r.uid }); }
+  RB.act(G, 0, { t: 'move', uids: [r.uid], dest: 0 }); drain(G);
+  check(foe.dmg >= 4 || foe.zone !== 'bf', 'Riven, Shattered deals 2 per Equipment when she attacks (' + foe.dmg + ')');
+}
+{
+  const G = setup(); const a = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0), b = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); G.bfs[0].ctrl = 1;
+  const v = give(G, 0, 'Volibear, Furious', 'base'); RB.act(G, 0, { t: 'move', uids: [v.uid], dest: 0 });
+  drain(G, P => 0);
+  check(a.zone !== 'bf' && b.zone !== 'bf', 'Volibear, Furious splits 5 damage among enemy units here when he attacks');
+}
+{
+  const G = setup(); const f = atBf(give(G, 0, 'Fiora, Peerless', 'base'), 0); const foe = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0);
+  const base = RB.might(G, f); check(RB.might(G, f, 'att') >= base * 2, 'Fiora, Peerless doubles her might one on one');
+  atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0);
+  check(RB.might(G, f, 'att') < base * 2, 'but not against two units');
+}
+{
+  const G = setup(); const j = give(G, 0, 'Jax, Unrelenting', 'base'), u = give(G, 0, 'Clockwork Keeper', 'base'); const g = give(G, 0, "Doran's Shield", 'base');
+  RB.act(G, 0, { t: 'manual', op: 'attach', uid: g.uid, to: u.uid }); runes(G, 0, ['Calm']); const h = G.P[0].hand.length;
+  RB.act(G, 0, { t: 'manual', op: 'attach', uid: g.uid, to: j.uid }); drain(G);
+  check(G.P[0].hand.length === h + 1, 'Jax, Unrelenting may pay 1 to draw when an Equipment is attached to him');
+}
+
+{
+  const G = setup(); const old = give(G, 0, "Doran's Shield", 'base'); const big = RB.cards().find(c => c.type === 'G' && c.e >= 4 && c.e <= 7 && !c.p);
+  const g = give(G, 0, big.name); const j = give(G, 0, 'Jayce, Man of Progress'); payFor(G, 0, j);
+  cast(G, 0, j); drain(G);
+  check(old.zone !== 'base' && (g.zone === 'base' || g.zone === 'bf'), 'Jayce, Man of Progress kills a gear to play a gear from hand without its Energy cost (' + big.name + ' ' + g.zone + ')');
+}
+{
+  const G = setup("K'Sante, Pride of Nazumah"); const u = give(G, 0, 'Clockwork Keeper', 'base'); u.grant = u.grant || {}; u.grant.shield = 3; runes(G, 0, ['Fury', 'Fury']);
+  const L = legendOf(G, 0), i = RB.abilityOptions(G, 0, L.uid)[0]; RB.act(G, 0, { t: 'ability', uid: L.uid, i }); drain(G);
+  check(RB.kwOf(G, u, 'assault') >= 3, "K'Sante gives a unit Assault equal to its Shield (" + RB.kwOf(G, u, 'assault') + ')');
+}
+{
+  const G = setup("Evelynn, Agony's Embrace"); const L = legendOf(G, 0);
+  const hid = RB.cards().filter(c => c.kw.hidden && c.type === 'S' && !c.p).slice(0, 2);
+  const fd = hid.map(c => { const o = give(G, 0, c.name, 'base'); o.zone = 'bf'; o.bf = 0; o.fd = true; o.hidTurn = G.tn - 1; return o; }); G.bfs[0].ctrl = 0;
+  const h0 = G.P[0].hand.length; RB.act(G, 0, Object.assign({ t: 'play', uid: fd[0].uid }, RB.playOptions(G, 0, fd[0].uid)[0])); drain(G);
+  const h1 = G.P[0].hand.length; RB.act(G, 0, Object.assign({ t: 'play', uid: fd[1].uid }, RB.playOptions(G, 0, fd[1].uid)[0])); drain(G);
+  check(h1 >= h0 + 1, 'Evelynn draws 1 when you play a card from face down (' + (h1 - h0) + ')');
+  check(G.log.filter(l => /Evelynn.*played a card from face down/.test(l.t || l)).length === 1, 'and only once each turn');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
