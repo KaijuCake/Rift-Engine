@@ -1898,4 +1898,66 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
   check(RB.abilityOptions(G, 0, rv.uid).length === 0, 'only once each turn');
 }
 
+/* round 17 */
+{
+  const inPlay = o => o.zone === 'base' || o.zone === 'bf';
+  // Twisted Fate, Gambler: a Mind rune draws 1
+  let G = setup(); const tf = atBf(give(G, 0, 'Twisted Fate, Gambler', 'base'), 0); G.P[0].runeDeck.unshift(runeOf('Mind')); const h0 = G.P[0].hand.length; runOps(G, [{ op: 'tfRune', src: tf.uid, ctl: 0, here: 0 }]);
+  check(G.P[0].hand.length === h0 + 1 && G.P[0].runeDeck[G.P[0].runeDeck.length - 1] === runeOf('Mind'), 'Twisted Fate, Gambler: a Mind rune draws 1 and is recycled');
+  G = setup(); G.bots[0] = true; const tf2 = atBf(give(G, 0, 'Twisted Fate, Gambler', 'base'), 0); const a1 = atBf(give(G, 1, 'Drakehound Packmaster', 'base'), 0), a2 = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); G.P[0].runeDeck.unshift(runeOf('Fury'));
+  runOps(G, [{ op: 'tfRune', src: tf2.uid, ctl: 0, here: 0 }]); check([a1, a2].filter(x => x.dmg === 2 || x.zone === 'trash').length >= 1 && [a1, a2].every(x => x.dmg >= 1 || x.zone === 'trash'), 'a Fury rune deals 2 and 1 to the others');
+  // Red Brambleback: conquer effects twice
+  G = setup(); const rb = atBf(give(G, 0, 'Red Brambleback', 'base'), 0); G.bfs[0].ctrl = null; RB.conquer(G, 0, 0); drainT(G, P => [rb.uid]);
+  check(rb.buff >= 1 && G.log.some(l => /trigger again/.test(l.t || l)), 'Red Brambleback: conquer effects trigger an additional time');
+  // Blue Sentinel: adds {A} at the start of the next Main Phase
+  G = setup(); G.P[0].mainAdd = 1; RB.act(G, 0, { t: 'end' }); drainT(G); RB.act(G, 1, { t: 'end' }); drainT(G);
+  check(G.turn === 0 && G.P[0].pool.any >= 1, 'Blue Sentinel: {A} arrives at the start of your next Main Phase');
+  // Riven, Broken Blade: buff when exhausted
+  G = setup(); const rvb = give(G, 0, 'Riven, Broken Blade', 'base'); G.lastTg = [rvb.uid]; runOps(G, [{ op: 'exhaust', t: { prev: true } }]); check(rvb.buff >= 1, 'Riven, Broken Blade buffs herself when exhausted');
+  // K'Sante: double a unit's Shield
+  G = setup(); const ks = atBf(give(G, 0, "K'Sante, Dauntless", 'base'), 0); const s0 = RB.kwOf(G, ks, 'shield'); runOps(G, [{ op: 'dblShield', t: { side: 'friend', where: 'here', kinds: ['U'], n: 1 }, src: ks.uid, ctl: 0, here: 0 }]);
+  check(RB.kwOf(G, ks, 'shield') === 2 * s0 && s0 > 0, "K'Sante doubles Shield");
+  // The Ball: draw 1 when played
+  G = setup(); G.bfs[0].ctrl = 0; const tb = give(G, 0, 'The Ball'); payFor(G, 0, tb); const hb = G.P[0].hand.length; cast(G, 0, tb); drainT(G); check(G.P[0].hand.length === hb, 'The Ball: choose draw 1 on play');
+  // Kato the Arm
+  G = setup(); const kt = give(G, 0, 'Kato the Arm', 'base'); const kb = give(G, 0, 'Clockwork Keeper', 'base'); runOps(G, [{ op: 'kato', t: { side: 'friend', where: 'any', kinds: ['U'], n: 1, notSelf: true }, src: kt.uid, ctl: 0, here: -1 }]);
+  check(kb.tmp === RB.might(G, kt) && RB.kwOf(G, kb, 'deflect'), 'Kato the Arm gives his keywords and might');
+  // Hwei: discard a unit for +3
+  G = setup(); const hw = give(G, 0, 'Hwei, Brooding Painter', 'base'); G.P[0].hand = []; const du = give(G, 0, 'Mega-Mech'); G.P[0].deck.unshift(give(G, 0, 'Mega-Mech', 'deck').uid); runOps(G, RB.card(hw.c).fx.move.map(x => Object.assign({}, x, { src: hw.uid })));
+  check(hw.tmp === 3, 'Hwei: discarding a unit gives him +3 (' + hw.tmp + ')');
+  // Atakhan: the defender kills one of their units here
+  G = setup(); const at = atBf(give(G, 0, 'Atakhan', 'base'), 0); const dv = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); runOps(G, [{ op: 'defKill', src: at.uid, ctl: 0, here: 0 }]); drainT(G, P => [dv.uid]);
+  check(dv.zone === 'trash', 'Atakhan: the defender must kill one of their units there');
+  // Glowstone
+  G = setup(); const gs = give(G, 0, 'Glowstone', 'base'); runOps(G, [{ op: 'giveAway', src: gs.uid, ctl: 0, here: -1 }]); check(gs.ctl === 1 && gs.zone === 'base', 'Glowstone: give it to an opponent');
+  // Death from Below: kill a small unit, then replay from the trash for {A}
+  G = setup(); const sm = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); const df = castT(G, 'Death from Below', [sm.uid]);
+  check(sm.zone === 'trash' && G.log.some(l => /Death from Below/.test(l.t || l)), 'Death from Below kills a unit and can be replayed');
+  // Nami, Headstrong: next unit enters ready and buffed
+  G = setup(); G.P[0].namiTn = G.tn; const nk = give(G, 0, 'Mega-Mech'); payFor(G, 0, nk); cast(G, 0, nk, x => x.dest === 'base'); drainT(G); check(!nk.exh && nk.buff >= 1, 'Nami, Headstrong: the next unit enters ready and buffed');
+  // Shadow Watcher
+  G = setup(); G.P[0].begDiedTn = G.tn; const sw = give(G, 0, 'Shadow Watcher'); payFor(G, 0, sw); cast(G, 0, sw, x => x.dest === 'base'); drainT(G); check(!sw.exh, 'Shadow Watcher enters ready after a Beginning Phase death');
+  // Imposing Challenger
+  G = setup(); const ic = atBf(give(G, 0, 'Imposing Challenger', 'base'), 0); const sm2 = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); runOps(G, [{ op: 'challenge', src: ic.uid, ctl: 0, here: 0 }]);
+  check(sm2.zone === 'bf' && sm2.bf === 1, 'Imposing Challenger moves a smaller enemy unit away');
+  // Alpha Wildclaw: smaller units here can't be chosen
+  G = setup(); atBf(give(G, 1, 'Alpha Wildclaw', 'base'), 0); const pr = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); const ro = give(G, 0, 'Super Mega Death Rocket!');
+  check(!RB.cands(G, { op: 'dmg', t: { side: 'enemy', where: 'any', kinds: ['U'], n: 1 }, ctl: 0, here: -1, src: ro.uid }).includes(pr.uid), "Alpha Wildclaw: smaller units there can't be chosen");
+  // Akali, Silent
+  G = setup(); const ak = atBf(give(G, 1, 'Akali, Silent', 'base'), 0);
+  check(!RB.cands(G, { op: 'dmg', t: { side: 'enemy', where: 'any', kinds: ['U'], n: 1 }, ctl: 0, here: -1, src: ro.uid }).includes(ak.uid), "Akali, Silent can't be chosen outside combat");
+  // Zero Point Inflection: play a card, draw 2
+  G = setup(); give(G, 0, 'Zero Point Inflection', 'base'); const zk = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, zk); const hz = G.P[0].hand.length; cast(G, 0, zk, x => x.dest === 'base'); drainT(G); check(G.P[0].hand.length === hz + 1, 'Zero Point Inflection draws 2 when you play a card');
+  // Fiora, Worthy: a unit becoming Mighty can be readied
+  G = setup(); give(G, 0, 'Fiora, Worthy', 'base'); const fw = give(G, 0, 'Clockwork Keeper', 'base'); fw.exh = true; RB.settle(G); runes(G, 0, ['Order']); fw.tmp = 5; RB.settle(G); drainT(G);
+  check(!fw.exh, 'Fiora, Worthy: a unit that becomes Mighty is readied for {Order}');
+  // Rell, Magnetic: play a cheap Equipment and attach it
+  const eqC = RB.cards().find(c => c.type === 'G' && c.kw.equipCost !== undefined && (c.e || 0) <= 2 && !c.tok);
+  G = setup(); const rl = atBf(give(G, 0, 'Rell, Magnetic', 'base'), 0); const re = give(G, 0, eqC.name); runOps(G, RB.card(rl.c).fx.attack.map(x => Object.assign({}, x, { src: rl.uid, here: 0 })));
+  check(re.att === rl.uid, 'Rell, Magnetic plays and attaches an Equipment');
+  // Call to Battle
+  G = setup(); G.bots[1] = true; G.bfs[0].ctrl = 0; atBf(give(G, 0, 'Mega-Mech', 'base'), 0); const cb = give(G, 0, 'Clockwork Keeper', 'base'); const cf = give(G, 1, 'Clockwork Keeper', 'base'); castT(G, 'Call to Battle', [cb.uid], undefined, 0); drainT(G);
+  check(cb.zone === 'bf' && cf.zone === 'bf' && cf.bf === cb.bf, 'Call to Battle: the opponent moves a unit to the same battlefield');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
