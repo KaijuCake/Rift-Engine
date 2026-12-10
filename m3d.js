@@ -128,19 +128,32 @@ function build(inst, g) {
   const mixer = new T.AnimationMixer(obj), a = inst.spec;
   const clips = {
     idle: pick(g.animations, a.idle, /idle/),
+    aggro: a.spawn && g.animations.find(c => c.name === 'Aggro'),
+    contested: a.spawn && g.animations.find(c => c.name === 'Contested'),
+    spawn: a.spawn && g.animations.find(c => c.name === 'Spawn'),
     atk: pick(g.animations, a.atk, /spell|attack/),
     die: pick(g.animations, a.die, /death|die/),
   };
   Object.assign(inst, { obj, root, facing, marker, mixer, clips, fit: g.fit, born: performance.now() });
-  if (clips.idle) { inst.idle = mixer.clipAction(clips.idle); idlePose(inst); }
+  idlePose(inst);
   if (inst.queued) { const q = inst.queued; inst.queued = null; q(); }
 }
 
-function idlePose(inst) {
-  if (!inst.idle) return;
-  inst.idle.reset().play();
-  inst.idle.time = inst.clips.idle.duration * .15;
-  inst.mixer.update(0);
+function idleClip(inst) {
+  const { clips, arena, enemies } = inst;
+  return (arena != null && ((enemies.length && clips.contested) || clips.aggro)) || clips.idle;
+}
+
+function idlePose(inst, previous) {
+  const clip = idleClip(inst);
+  if (!clip) return;
+  if (!previous) inst.mixer.stopAllAction();
+  const idle = inst.idle = inst.mixer.clipAction(clip).reset().play();
+  if (previous && previous !== idle) idle.crossFadeFrom(previous, .18, false);
+  if (!previous) {
+    idle.time = clip.duration * .15;
+    inst.mixer.update(0);
+  }
 }
 
 function fade(inst, ms, done) {
@@ -167,7 +180,7 @@ function showArenas() {
 }
 
 function addInstance(data) {
-  const inst = { ...data, uid: String(data.uid) };
+  const inst = { ...data, uid: String(data.uid), spawnPending: st.animateChampions && data.spawnPending };
   st.insts.set(inst.uid, inst);
   inst.ready = load(inst.url).then(g => {
     if (st.insts.get(inst.uid) !== inst) return false;
@@ -197,7 +210,8 @@ export function sync(list, animate = true) {
       if (inst.obj) fade(inst, 260, () => drop(inst)); else drop(inst);
     } else if (stopMotion) {
       inst.motion = null; inst.recoil = null; inst.queued = null;
-      if (inst.mixer) { inst.mixer.stopAllAction(); idlePose(inst); }
+      inst.spawn = null; inst.spawnPending = false;
+      if (inst.mixer) idlePose(inst);
     }
   }
   for (const x of list) {
@@ -244,7 +258,7 @@ export function replayFight(id, list, active, effect) {
     if (!arena) return;
     const rectFor = uid => {
       const u = entries.get(String(uid));
-      return u ? (u.live && battlefieldCardRect(uid)) || replayRect(u, arena) : null;
+      return u ? (u.live && unitCardRect(uid)) || replayRect(u, arena) : null;
     };
     let index = 0;
     for (const [uid, inst] of cast) {
@@ -268,6 +282,8 @@ export function attack(uid, target, hit) {
   const inst = st.insts.get(String(uid)); if (!inst || inst.dying || inst.leaving) return false;
   const go = () => {
     if (inst.motion?.act) inst.motion.act.stop();
+    const previous = inst.spawn || inst.idle;
+    inst.spawn = null; inst.spawnPending = false;
     const duration = inst.clips.atk ? Math.min(1100, Math.max(620, inst.clips.atk.duration * 1000)) : 640;
     const motion = inst.motion = { elapsed: 0, duration, strikeAt: duration * .44, target, hit };
     if (inst.clips.atk) {
@@ -275,7 +291,7 @@ export function attack(uid, target, hit) {
       act.reset().setLoop(T.LoopOnce, 1);
       act.clampWhenFinished = true;
       act.setEffectiveTimeScale(inst.clips.atk.duration * 1000 / (duration * .88));
-      if (inst.idle) act.crossFadeFrom(inst.idle, 0.12, false);
+      if (previous) act.crossFadeFrom(previous, 0.12, false);
       act.play();
     }
     kick();
@@ -288,8 +304,8 @@ export function attack(uid, target, hit) {
 export function die(uid, rect) {
   const inst = st.insts.get(String(uid)); if (!inst || inst.dying) return false;
   inst.dying = true; inst.deathPos = inst.pos; if (rect) inst.last = rect;
-  const previous = inst.motion?.act || inst.idle;
-  inst.motion = null;
+  const previous = inst.motion?.act || inst.spawn || inst.idle;
+  inst.motion = null; inst.spawn = null; inst.spawnPending = false;
   const go = () => {
     let ms = 900;
     if (inst.clips.die) {
@@ -313,10 +329,10 @@ export function stat(withPositions = false) {
 }
 export function opponent(uid) {
   const inst = st.insts.get(String(uid));
-  const r = inst && !inst.dying && !inst.leaving && battlefieldCardRect(uid);
+  const r = inst && !inst.dying && !inst.leaving && unitCardRect(uid);
   if (!r) return null;
   const arena = battlefieldRect(inst.arena);
-  return nearestEnemy(inst, foot(r, arena), battlefieldCardRect, arena);
+  return nearestEnemy(inst, foot(r, arena), unitCardRect, arena);
 }
 export function clearChampions() {
   const changed = st.insts.size > 0;
@@ -387,8 +403,12 @@ function drawScore(piece, dt) {
   mixer.update(dt);
 }
 
-function battlefieldCardRect(uid) {
-  const r = document.querySelector(`#app .bf .cd[data-u="${uid}"]`)?.getBoundingClientRect();
+function unitCard(uid) {
+  return document.querySelector(`#app :is(.bf, .base) .cd[data-u="${uid}"]`);
+}
+
+function unitCardRect(uid) {
+  const r = unitCard(uid)?.getBoundingClientRect();
   return r?.width ? r : null;
 }
 
@@ -422,6 +442,7 @@ function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
     } else {
       target = nearestEnemy(inst, from, rectFor, arena);
       if (!target && arena) target = { x: arena.left + arena.width / 2, y: arena.top + arena.height / 2 };
+      if (!target && inst.arena == null) target = { x: from.x, y: st.h / 2 };
     }
   }
 
@@ -452,8 +473,32 @@ function drawChampion(inst, r, rectFor, arenaFor, now, dt) {
       if (hit) hit({ x, y: y - inst.fit.h * scale * modelScale * .35 });
     }
     if (elapsed >= motion.duration) {
-      if (inst.idle && motion.act) inst.idle.reset().play().crossFadeFrom(motion.act, .18, false);
+      if (motion.act) idlePose(inst, motion.act);
       inst.motion = null;
+    }
+  }
+  if (!inst.motion && !inst.dying && !inst.leaving) {
+    if (inst.spawnPending) {
+      inst.spawnPending = false;
+      if (st.animateChampions && inst.clips.spawn) {
+        inst.mixer.stopAllAction();
+        const act = inst.spawn = inst.mixer.clipAction(inst.clips.spawn).reset().setLoop(T.LoopOnce, 1);
+        act.setEffectiveTimeScale(0).play();
+        inst.spawnAt = now;
+        inst.born = now - 320; // The landing already provides the entrance motion.
+      }
+    }
+    if (inst.spawn) {
+      // Keep the landing on time even if impact effects cost a frame.
+      const clip = inst.clips.spawn, { start, speed } = inst.spec.spawn;
+      inst.spawn.time = Math.min(clip.duration, start + (now - inst.spawnAt) * speed / 1000);
+      if (inst.spawn.time === clip.duration) {
+        idlePose(inst, inst.spawn);
+        inst.spawn = null;
+      }
+    } else {
+      const clip = idleClip(inst);
+      if (clip && clip !== inst.idle?.getClip()) idlePose(inst, st.animateChampions ? inst.idle : null);
     }
   }
   if (inst.recoil && !inst.dying) {
@@ -495,7 +540,7 @@ function frame(now) {
   const dt = Math.min(0.10, (now - st.last) / 1000); st.last = now;
   const cards = new Map(), arenas = new Map();
   const rectFor = uid => {
-    if (!cards.has(String(uid))) cards.set(String(uid), battlefieldCardRect(uid));
+    if (!cards.has(String(uid))) cards.set(String(uid), unitCardRect(uid));
     return cards.get(String(uid));
   };
   const arenaFor = i => {
@@ -504,7 +549,9 @@ function frame(now) {
   };
   for (const inst of [...st.insts.values()]) {
     if (!inst.obj) continue;
-    const held = st.animateChampions && inst.visibleAfter > Date.now();
+    const held = st.animateChampions && (inst.spec.spawn
+      ? unitCard(inst.uid)?.classList.contains('landing')
+      : inst.visibleAfter > Date.now());
     inst.root.visible = !held;
     inst.marker.hidden = held;
     const arena = inst.replay && arenaFor(inst.arena);

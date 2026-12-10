@@ -3146,7 +3146,12 @@ const m3dMotion = () => m3dOn() && !RM();
 function m3dSpec(o) {
   const c = o && C_(o); if (!c || c.type !== 'U' || o.fd) return null;
   const model = JUNGLE_MODELS.get(c.name);
-  if (model) return { url: 'models/units/' + model + '.glb', spec: { w: 1.16, scale: JUNGLE_MODEL_SCALES[model] } };
+  if (model) {
+    const spec = { w: 1.16, scale: JUNGLE_MODEL_SCALES[model] };
+    // The fly-in already covers the approach. Start the model clip at the touchdown.
+    if (model === 'elder-dragon') spec.spawn = { start: 6.2, speed: 2.6 };
+    return { url: 'models/units/' + model + '.glb', spec };
+  }
   if (c.sup !== 'Champion') return null;
   const name = c.name.split(',')[0].normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!CHAMPION_MODELS.has(name)) return null;
@@ -3161,15 +3166,20 @@ function m3dSync() {
   const list = [];
   const now = Date.now();
   const reveals = [S.elderHide, S.baronReveal].filter(reveal => reveal && reveal.gid === G.gid && reveal.until > now);
+  const add = (o, arena, units) => {
+    const m = m3dSpec(o); if (!m) return;
+    const friendly = o.ctl === S.me || isAlly(G, o.ctl, S.me);
+    const enemies = units.filter(u => u.ctl !== o.ctl && !isAlly(G, u.ctl, o.ctl)).map(u => u.uid);
+    const reveal = reveals.find(reveal => reveal.uid === String(o.uid));
+    const spawnPending = !!(m.spec.spawn && reveal && reveal === S.elderHide);
+    list.push({ ...m, uid: o.uid, arena, friendly, enemies, visibleAfter: reveal?.until, spawnPending });
+  };
   for (const i of G.bfs.keys()) {
     const units = RB.unitsAt(G, i);
-    for (const o of units) {
-      const m = m3dSpec(o); if (!m) continue;
-      const friendly = o.ctl === S.me || isAlly(G, o.ctl, S.me);
-      const enemies = units.filter(u => u.ctl !== o.ctl && !isAlly(G, u.ctl, o.ctl)).map(u => u.uid);
-      const visibleAfter = reveals.find(reveal => reveal.uid === String(o.uid))?.until;
-      list.push({ ...m, uid: o.uid, arena: i, friendly, enemies, visibleAfter });
-    }
+    for (const o of units) add(o, i, units);
+  }
+  for (const o of Object.values(G.O)) {
+    if (o.zone === 'base' && C_(o)?.name === 'Elder Dragon') add(o, null, []);
   }
   if (!list.length && !M3DX.mod) return;
   m3dLoad().then(m => { if (m && S.G === G && S.view === 'game' && m3dOn() && m.sync(list, !RM()) === false) m3dNoGL(); if (M3DX.test) setTimeout(() => { const st = m ? m.stat() : { fail: M3DX.fail }; const el = $('#m3ddbg') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'm3ddbg', role: 'status', style: 'position:fixed;left:4px;bottom:4px;z-index:99;font:11px monospace;background:#000a;color:#fff;padding:2px 6px;pointer-events:none' })); el.textContent = '3D ' + JSON.stringify(st) + ' want ' + list.length; }, 1500); });
