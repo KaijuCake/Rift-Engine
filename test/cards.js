@@ -2118,4 +2118,26 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
 }
 function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type === 'U').length === 0 ? false : Object.values(G.O).some(x => x.ctl === 0 && x.own === 1 && ['base', 'bf'].includes(x.zone)); }
 
+/* round 21 */
+{
+  let G;
+  const top = (G, pi, name) => { const o = give(G, pi, name, 'deck'); G.P[pi].deck.unshift(o.uid); return o; };
+  // Void Rush: play one for {2} less, draw the other
+  G = setup(); G.bots[0] = true; const v2 = top(G, 0, 'Clockwork Keeper'), v1 = top(G, 0, 'Mega-Mech'); const hv = G.P[0].hand.length; runes(G, 0, Array(RB.card(v1.c).e - 2 + 1).fill(RB.card(v1.c).dom[0] || 'Fury'));
+  runOps(G, [{ op: 'revealPlay', n: 2, free: 'cut2', restDraw: true }]);
+  check(v1.zone === 'base' && v2.zone === 'hand' && G.P[0].hand.length === hv + 1, 'Void Rush plays one for {2} less and draws the other');
+  // Wild Claw: a unit or gear for {5} less, then Empower it
+  G = setup(); G.bots[0] = true; const w1 = top(G, 0, 'Mega-Mech'); runes(G, 0, ['Fury', 'Fury']); runOps(G, [{ op: 'revealPlay', n: 5, look: true, kind: 'UG', free: 'cut5', empAfter: true }]);
+  check(w1.zone === 'base' && w1.emp, 'Wild Claw plays a unit for {5} less and Empowers it');
+  // Conscription: steal a small enemy unit at a battlefield
+  G = setup(); const cs = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); const cb = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); cb.tmp = 5;
+  const cq = { op: 'conscript', t: { side: 'enemy', kinds: ['U'], where: 'bf', n: 1, maxM: 3 }, ctl: 0, here: -1 }; check(RB.cands(G, cq).includes(cs.uid) && !RB.cands(G, cq).includes(cb.uid), 'Conscription: only 3 Might or less without XP');
+  runOps(G, [{ op: 'conscript', tg: [cs.uid], t: cq.t }]); check(cs.ctl === 0 && cs.zone === 'base' && cs.exh, 'Conscription takes control, exhausts and recalls');
+  const cc = RB.card(byName('Conscription').i); check(cc.fx.addl && cc.fx.addl.what.k === 'xp' && cc.fx.addl.playPaid, 'Conscription: 5 XP lifts the Might limit');
+  // Heedless Resurrection: kill a unit, play one no bigger from the trash
+  G = setup(); const hk = give(G, 0, 'Mega-Mech', 'base'); const ht = give(G, 0, 'Clockwork Keeper', 'trash'); const hr = give(G, 0, 'Heedless Resurrection'); payFor(G, 0, hr, 1);
+  cast(G, 0, hr, x => x.addl || true); drainT(G, P => P.cands.includes(hk.uid) ? [hk.uid] : P.cands.slice(0, 1)); settleChain(G); drainT(G);
+  check(G.log.some(x => /kills Mega-Mech/.test(x.t || x.m || x)) && (ht.zone === 'base' || hk.zone === 'base'), 'Heedless Resurrection kills a unit and plays one from the trash');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

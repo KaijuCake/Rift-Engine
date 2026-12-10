@@ -2334,6 +2334,7 @@ function runOp(G, op0) {
         if (op.killDraw) G.q.unshift({ op: 'drawIfGone', uid: o.uid, n: op.killDraw, src: op.src, ctl: pi, here: -1, via: op.via });
         const d = hurt(G, o, atk ? op.atkN : op.n, { sa: true, pi }); if (!d) continue; hitBy(o, pi); log(G, `${sn} deals ${d} to ${nm(o)}.`, pi); } break;
     case 'kill': {
+      if (op.cost && src && T[0]) src.costKill = { e: C(T[0]).e || 0, p: C(T[0]).p || 0 }; // round 21: Heedless Resurrection
       const owners = T.map(o => o.ctl);
       for (const o of T) log(G, `${sn} kills ${nm(o)}.`, pi); G._killer = pi; try { dieBatch(G, T); } finally { G._killer = null; }
       // Detonate: "Kill a gear. Its controller draws 2." / "... plays a Gold gear token exhausted"
@@ -2905,10 +2906,10 @@ function runOp(G, op0) {
       let maxM = null; if (op.maxKill) { const k = (G.lastTg || []).map(u => G.O[u]).find(Boolean); maxM = (k ? C(k).m || 0 : 0) + 1; }
       const ok = seen.filter(u => { const c = C(G.O[u]);
         if (!['U', 'G', 'S'].includes(c.type)) return false;
-        if (op.kind && c.type !== op.kind) return false;
+        if (op.kind && (op.kind === 'UG' ? !['U', 'G'].includes(c.type) : c.type !== op.kind)) return false;
         if (maxM !== null && (c.m || 0) > maxM) return false;
         return freePayable(G, pi, G.O[u], op.free); });
-      const P = { pi, kind: 'choice', label: `${sn}: banish ${op.kind === 'U' ? 'a unit' : 'a card'} and play it${op.free === 'all' ? ', ignoring its cost' : op.free === 'cut5' ? ' for {5} less' : ' without paying its Energy cost'}?`, options: ok.map(u => `Play ${C(G.O[u]).name}`).concat(op.must && ok.length ? [] : ['Play none']), what: 'revealPlay', uids: ok, seen, op };
+      const P = { pi, kind: 'choice', label: `${sn}: banish ${op.kind === 'U' ? 'a unit' : 'a card'} and play it${op.free === 'all' ? ', ignoring its cost' : /^cut\d+$/.test(op.free || '') ? ` for {${op.free.slice(3)}} less` : ' without paying its Energy cost'}?`, options: ok.map(u => `Play ${C(G.O[u]).name}`).concat(op.must && ok.length ? [] : ['Play none']), what: 'revealPlay', uids: ok, seen, op };
       if (G.bots[pi] || !ok.length || (op.must && ok.length === 1)) { const best = ok.slice().sort((a, b) => (C(G.O[b]).e || 0) - (C(G.O[a]).e || 0))[0]; resolveChoice(G, pi, P, best === undefined ? ok.length : ok.indexOf(best)); break; }
       G.pend = P; break;
     }
@@ -3172,6 +3173,15 @@ function runOp(G, op0) {
       G.pend = { pi, kind: 'choice', label: `${sn}: attach an Equipment to ${nm(u)}?`, options: eqs.map(x => `Attach ${nm(x)}`).concat(['Don\'t attach']), what: 'pursuitE', L: eqs.map(x => x.uid), uid: u.uid, sn };
       break;
     }
+    // ---- round 21 ----
+    case 'conscript': for (const o of T) { // Conscription: take control of it, exhaust it, and recall it
+      if (!inPlay(o) || !isUnit(o)) continue;
+      o.ctl = pi; o.steal = undefined; relocate(G, o, 'base'); o.exh = true; log(G, `${sn}: ${G.names[pi]} takes control of ${nm(o)}, exhausts it and recalls it.`, pi);
+    } break;
+    case 'heedless': { // Heedless Resurrection: a unit from your trash that costs no more than the killed unit
+      const k = src && src.costKill; if (!k) { log(G, `${sn}: no unit was killed for it.`, pi); break; }
+      G.q.unshift({ op: 'freePlay', from: 'trash', kind: 'U', maxE: k.e, maxP: k.p, free: 'all', src: op.src, ctl: pi, here: -1, via: op.via }); break;
+    }
     // ---- round 18 ----
     case 'udyr': { // Udyr, Wildman: one mode he hasn't chosen this turn
       if (!src) break; if (src.udyrTn !== G.tn) { src.udyrTn = G.tn; src.udyrSet = []; }
@@ -3289,17 +3299,19 @@ function runOp(G, op0) {
 function freePayable(G, pi, o, free) {
   const c = C(o);
   if (free === 'all') return true;
-  if (free === 'cut5') { const k = playCost(G, pi, o, false, false, false, false); return !!planPay(G, pi, { e: Math.max(0, (k.e || 0) - 5), reqs: k.reqs }); }
+  const cm = /^cut(\d+)$/.exec(free || ''); // 'cut5' (Reinforce, Wild Claw), 'cut2' (Void Rush)
+  if (cm) { const k = playCost(G, pi, o, false, false, false, false); return !!planPay(G, pi, { e: Math.max(0, (k.e || 0) - +cm[1]), reqs: k.reqs }); }
   return !!planPay(G, pi, { e: 0, reqs: costReqs(c) });
 }
 function castFree(G, pi, u, opt) {
   opt = opt || {};
   const o = G.O[u], c = C(o), q = G.P[o.own];
   let free = opt.free;
-  if (free === 'cut5') {
-    const k = playCost(G, pi, o, false, false, false, false), plan = planPay(G, pi, { e: Math.max(0, (k.e || 0) - 5), reqs: k.reqs });
+  const cm = /^cut(\d+)$/.exec(free || '');
+  if (cm) {
+    const k = playCost(G, pi, o, false, false, false, false), plan = planPay(G, pi, { e: Math.max(0, (k.e || 0) - +cm[1]), reqs: k.reqs });
     if (!plan) { log(G, `${G.names[pi]} can't pay for ${c.name}.`, pi); return false; }
-    const paid = doPay(G, pi, plan); if (paid) log(G, `${G.names[pi]} pays ${paid} for ${c.name} ({5} less).`, pi);
+    const paid = doPay(G, pi, plan); if (paid) log(G, `${G.names[pi]} pays ${paid} for ${c.name} ({${cm[1]}} less).`, pi);
     free = 'all';
   }
   if (c.type !== 'S') { G.P[pi].played++; freePut(G, pi, u, { free: free === 'all' ? 'all' : undefined, dest: opt.dest, watch: true }); return true; }
@@ -3502,11 +3514,15 @@ function resolveChoice(G, pi, P, i) {
   } else if (P.what === 'revealPlay') {
     const u = P.uids[i];
     const rest = P.seen.filter(v => v !== u);
+    if (op.restDraw) { for (const v of rest) { const q = G.P[G.O[v].own], j = q.deck.indexOf(v); if (j >= 0) { q.deck.splice(j, 1); q.hand.push(v); G.O[v].zone = 'hand'; } } if (rest.length) log(G, `${G.names[pi]} draws ${rest.map(v => C(G.O[v]).name).join(', ')}.`, pi); } // Void Rush
+    else {
     for (const v of rest) { const q = G.P[G.O[v].own], j = q.deck.indexOf(v); if (j >= 0) { q.deck.splice(j, 1); q.deck.push(v); } }
     if (rest.length) log(G, `${rest.map(v => C(G.O[v]).name).join(', ')} ${rest.length === 1 ? 'goes' : 'go'} to the bottom of the deck.`, pi);
+    }
     if (u === undefined) { log(G, `${G.names[pi]} doesn't play anything.`, pi); return; }
     const b = G.O[u]; banishCard(G, b, op.via || 'to play it');
     castFree(G, pi, u, { free: op.free });
+    if (op.empAfter && inPlay(b) && !b.emp) { if (G.bots[pi]) empower(G, b, pi); else G.pend = { pi, kind: 'choice', label: `Wild Claw: Empower ${nm(b)}?`, options: ['Empower it', 'Don\'t'], what: 'wcEmp', uid: b.uid }; } // Wild Claw
   } else if (P.what === 'trashCast') {
     const u = P.uids[i]; if (u === undefined) { log(G, `${G.names[pi]} doesn't play a spell.`, pi); return; }
     castFree(G, pi, u, { free: 'energy', after: 'recycle' });
@@ -3545,6 +3561,8 @@ function resolveChoice(G, pi, P, i) {
     const s = G.O[P.op.src]; if (s) { s.feline = P.L[i]; log(G, `Fallen Feline names ${P.L[i]}.`, pi); }
   } else if (P.what === 'kennenFlow') {
     const x = G.O[P.L[i]]; if (x) { x.flowTn = G.tn; log(G, `${C(x).name} has Flow this turn.`, pi); }
+  } else if (P.what === 'wcEmp') {
+    const b = G.O[P.uid]; if (i === 0 && b && inPlay(b) && !b.emp) empower(G, b, pi);
   } else if (P.what === 'relic') {
     const x = G.O[P.L[i]]; if (!x || !inPlay(x)) return; x.tmp += P.n; log(G, `${P.sn}: ${nm(x)} gets +${P.n} might this turn.`, pi);
   } else if (P.what === 'veiled') {

@@ -405,6 +405,11 @@ const CFX = {
   'Mageseeker Warden': { when: /opponents can only play units to their base/i, f: fx => { fx.statics.push({ k: 'wardenBase' }, { k: 'wardenNoReady' }); fx.manual = []; } },
   'Sandstone Chimera': { when: /players only channel 1 rune at the start of their Channel Phase/i, f: fx => { fx.statics.push({ k: 'channelOne' }); fx.manual = []; } },
   'Otterpus': { when: /during their first or second turn, they draw 1 instead/i, f: fx => { fx.statics.push({ k: 'otterpus' }); fx.manual = []; } },
+  // round 21
+  'Void Rush': { when: /Reveal the top 2 cards of your Main Deck\. You may banish one, then play it, reducing its cost by \{2\}\. Draw any you didn't banish/i, f: fx => { fx.play = [{ op: 'revealPlay', n: 2, free: 'cut2', restDraw: true }]; fx.manual = []; } },
+  'Wild Claw': { when: /Look at the top 5 cards of your Main Deck\. You may banish a unit or gear from among them and play it, reducing its Energy cost by \{5\}/i, f: fx => { fx.play = [{ op: 'revealPlay', n: 5, look: true, kind: 'UG', free: 'cut5', empAfter: true }]; fx.manual = []; } },
+  'Conscription': { when: /Choose an enemy unit at a battlefield with 3 \{M\} or less\. If you paid the additional cost, choose any enemy unit/i, f: fx => { fx.play = [{ op: 'conscript', t: { side: 'enemy', kinds: ['U'], where: 'bf', n: 1, maxM: 3 } }]; if (fx.addl) fx.addl.playPaid = [{ op: 'conscript', t: { side: 'enemy', kinds: ['U'], where: 'bf', n: 1 } }]; fx.manual = []; } },
+  'Heedless Resurrection': { when: /Play a unit from your trash that costs no more Energy and no more Power than the killed unit/i, f: fx => { fx.play = [{ op: 'heedless' }]; fx.manual = []; } },
   // round 20
   'Undying Legion': { when: /You may play me from your trash for \{3\}\{Fury\}/i, f: fx => { fx.statics.push({ k: 'trashLegion', cost: { e: 3, p: { Fury: 1 }, any: 0 } }); fx.manual = []; } },
   'Forgotten Relic': { when: /When you play this or at the start of your Beginning Phase, \[Burn 1\]\. When you burn a unit this way/i, f: fx => { fx.play = [{ op: 'relic' }]; fx.begin = [{ op: 'relic' }]; fx.manual = []; } },
