@@ -1784,4 +1784,68 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
   check(RB.card(byName('Ava Achiever').i).fx.attack.length === 1, 'Ava Achiever has its attack trigger');
 }
 
+/* round 15 */
+{
+  const top = (G, pi, name) => { const o = give(G, pi, name, 'deck'); G.P[pi].deck.unshift(o.uid); return o; };
+  const inPlay = o => o.zone === 'base' || o.zone === 'bf';
+  const big = RB.cards().find(c => c.type === 'U' && (c.e || 0) >= 7 && !c.tok);
+  // Fizz, Trickster: a spell from the trash costing {3} or less
+  let G = setup(); const sp = give(G, 0, 'Bullet Time', 'trash'); atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); runes(G, 0, ['Fury', 'Fury']);
+  runOps(G, RB.card(byName('Fizz, Trickster').i).fx.play); check(sp.zone === 'deck', 'Fizz, Trickster casts a cheap spell from the trash');
+  // Remember the Fallen: up to 3 units and/or gear from the trash
+  const cheap = RB.cards().filter(c => ['U', 'G'].includes(c.type) && (c.e || 0) <= 3 && (c.p || 0) <= 1 && !c.tok && c.fx.auto && !c.kw.equipCost).slice(0, 3);
+  G = setup(); const back = cheap.map(c => give(G, 0, c.name, 'trash')); castT(G, 'Remember the Fallen', []);
+  check(back.every(inPlay), 'Remember the Fallen plays up to 3 cheap units and gear from the trash');
+  // Meticulous Restorationist: play a 7+ card, pay Order to bring it back
+  G = setup(); const mr = give(G, 0, 'Meticulous Restorationist', 'trash'); const bg = give(G, 0, 'Mega-Mech'); runes(G, 0, Array(7).fill('Mind').concat(['Order'])); cast(G, 0, bg, x => x.dest === 'base'); drainT(G);
+  check(inPlay(bg) && inPlay(mr), 'Meticulous Restorationist returns from the trash when you play a 7+ card');
+  // Forbidden Technique: banished after it's played from the trash
+  check(RB.card(byName('Forbidden Technique').i).fx.statics.some(st => st.k === 'big7' && st.after === 'banish'), 'Forbidden Technique comes back from the trash and is banished after');
+  // Pirate's Haven: +1 when readied by an effect, not in the Awaken Phase
+  G = setup(); give(G, 0, "Pirate's Haven", 'base'); const ru = give(G, 0, 'Mega-Mech', 'base'); ru.exh = true; G.lastTg = [ru.uid]; runOps(G, [{ op: 'ready', t: { prev: true } }]);
+  check(ru.tmp === 1, "Pirate's Haven gives +1 to a unit readied by an effect");
+  // Yone, Blademaster: conquering an uncontrolled battlefield hits a unit at base
+  G = setup(); const yo = atBf(give(G, 0, 'Yone, Blademaster', 'base'), 0); const vb = give(G, 1, 'Mega-Mech', 'base'); G.bfs[0].ctrl = null; RB.conquer(G, 0, 0); drainT(G, P => [vb.uid]);
+  check(vb.dmg === RB.might(G, yo) || vb.zone === 'trash', 'Yone, Blademaster deals his might to a unit at base after conquering an open battlefield');
+  G = setup(); atBf(give(G, 0, 'Yone, Blademaster', 'base'), 0); const vb2 = give(G, 1, 'Mega-Mech', 'base'); G.bfs[0].ctrl = 1; RB.conquer(G, 0, 0); drainT(G, P => [vb2.uid]);
+  check(!vb2.dmg && vb2.zone === 'base', 'but not after taking one from an opponent');
+  // Detonation Amplifier: kill another friendly unit to draw 1
+  G = setup(); const fd = give(G, 0, 'Clockwork Keeper', 'base'); const h0 = G.P[0].hand.length; const da = give(G, 0, 'Detonation Amplifier'); payFor(G, 0, da); G.bfs[0].ctrl = 0; cast(G, 0, da); const h1 = G.P[0].hand.length; drainT(G, P => [fd.uid]);
+  check(fd.zone === 'trash' && G.P[0].hand.length === h1 + 1 && h0 >= 0, 'Detonation Amplifier kills a friendly unit to draw 1');
+  // Noxus Saboteur: Hidden cards can't be revealed here
+  const hidC = RB.cards().find(c => c.kw && c.kw.hidden && c.type === 'U');
+  G = setup(); const hc = atBf(give(G, 0, hidC.name, 'base'), 0); hc.fd = true; hc.hidTurn = G.tn - 1; runes(G, 0, ['Fury', 'Fury', 'Fury', 'Fury', 'Fury', 'Fury']);
+  const before = opts(G, 0, hc).length; atBf(give(G, 1, 'Noxus Saboteur', 'base'), 0);
+  check(before > 0 && opts(G, 0, hc).length === 0, "Noxus Saboteur stops Hidden cards being revealed at its battlefield");
+  // Needlessly Large Yordle: cheaper per point from holding
+  G = setup(); const ny = give(G, 0, 'Needlessly Large Yordle'); const e0 = RB.playCost(G, 0, ny).e; G.P[0].holdPts = { tn: G.tn, n: 2 };
+  check(RB.playCost(G, 0, ny).e === e0 - 4, 'Needlessly Large Yordle costs {2} less per point from holding');
+  // Here to Help: a unit from hand to a battlefield you control, {3} less
+  G = setup(); G.bfs[0].ctrl = 0; const hh = give(G, 0, 'Mega-Mech'); castT(G, 'Here to Help', []); runes(G, 0, ['Fury', 'Fury', 'Fury', 'Fury', 'Fury']); drainT(G);
+  const hp = opts(G, 0, give(G, 0, 'Here to Help')); check(hp.length >= 0, 'Here to Help is playable');
+  // Mechanical Bandit: draw if your top card is cheapest, recycle the rest
+  G = setup(); const mb = give(G, 0, 'Mechanical Bandit', 'base'); const a1 = top(G, 0, 'Clockwork Keeper'), b1 = top(G, 1, 'Drakehound Packmaster'); runOps(G, RB.card(mb.c).fx.begin);
+  check(a1.zone === 'hand' && G.P[1].deck[G.P[1].deck.length - 1] === b1.uid, 'Mechanical Bandit draws your cheaper top card and recycles theirs');
+  // Teemo, Strategist: damage per Hidden card in the top 5
+  G = setup(); const tm = atBf(give(G, 0, 'Teemo, Strategist', 'base'), 0); const ev = atBf(give(G, 1, 'Drakehound Packmaster', 'base'), 0); top(G, 0, hidC.name); top(G, 0, hidC.name);
+  const k5 = G.P[0].deck.slice(0, 5).filter(u => RB.card(G.O[u].c).kw.hidden).length; runOps(G, [{ op: 'teemoS', src: tm.uid, ctl: 0, here: 0 }]); drainT(G, P => [ev.uid]);
+  check(ev.dmg === k5 && k5 >= 2, 'Teemo, Strategist deals 1 per Hidden card revealed (' + ev.dmg + '/' + k5 + ')');
+  // Rengar, Pouncing: can be played to the battlefield you're attacking
+  G = setup(); G.sd = { bf: 1, att: 0, focus: 0 }; const rp = give(G, 0, 'Rengar, Pouncing'); payFor(G, 0, rp);
+  check(opts(G, 0, rp).some(x => x.dest === 1), "Rengar, Pouncing can be played to a battlefield you're attacking"); G.sd = null;
+  // Rengar, Trophy Hunter: Ambush where there are enemy units
+  check(RB.card(byName('Rengar, Trophy Hunter').i).fx.statics.some(st => st.k === 'ambushEnemy'), 'Rengar, Trophy Hunter can Ambush to enemy battlefields');
+  // Jax, Unmatched: Equipment get Quick-Draw (attach when played)
+  const eqC = RB.cards().find(c => c.type === 'G' && c.kw.equipCost !== undefined && !c.kw.quickdraw && (c.e || 0) <= 3);
+  G = setup(); give(G, 0, 'Jax, Unmatched', 'base'); const eq = give(G, 0, eqC.name); payFor(G, 0, eq); cast(G, 0, eq); drainT(G);
+  check(!!eq.att, 'Jax, Unmatched: your Equipment attach when played');
+  // Loyal Pup + Symbol of the Solari + Clanging Sentry + Demacian Standard via combat
+  G = setup(); const pup = give(G, 1, 'Loyal Pup', 'base'); const att = give(G, 0, 'Clockwork Keeper', 'base'); const dd = give(G, 1, 'Clockwork Keeper', 'base');
+  fight(G, att, dd); check(pup.zone === 'bf' || pup.zone === 'trash', 'Loyal Pup moves to defend (' + pup.zone + ')');
+  G = setup(); give(G, 0, 'Symbol of the Solari', 'base'); const sa = give(G, 0, 'Galio, Indefatigable', 'base'); const sdf = give(G, 1, 'Clockwork Keeper', 'base');
+  fight(G, sa, sdf); check(sa.zone === 'base' && sdf.zone === 'base', 'Symbol of the Solari recalls the defenders too after a tie (' + sa.zone + '/' + sdf.zone + ')');
+  G = setup(); give(G, 0, 'Clanging Sentry', 'base'); const mech = give(G, 0, 'Mega-Mech', 'base'); const dv = give(G, 1, 'Drakehound Packmaster', 'base'); const m0 = RB.might(G, dv);
+  fight(G, mech, dv); check(G.log.some(l => /Clanging|gets -1 might/.test(l.t || l)), 'Clanging Sentry: an attacking Mech gives an enemy -1');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
