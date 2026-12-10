@@ -406,6 +406,12 @@ const CFX = {
   'Mageseeker Warden': { when: /opponents can only play units to their base/i, f: fx => { fx.statics.push({ k: 'wardenBase' }, { k: 'wardenNoReady' }); fx.manual = []; } },
   'Sandstone Chimera': { when: /players only channel 1 rune at the start of their Channel Phase/i, f: fx => { fx.statics.push({ k: 'channelOne' }); fx.manual = []; } },
   'Otterpus': { when: /during their first or second turn, they draw 1 instead/i, f: fx => { fx.statics.push({ k: 'otterpus' }); fx.manual = []; } },
+  // round 22: variable extra costs and Kayle
+  'Commander Ledros': { when: /you may kill any number of friendly units as an additional cost\. Reduce my cost by \{Order\} for each/i, f: fx => { fx.vc = { kind: 'killN', max: 4 }; fx.manual = []; } },
+  'Kraken Hunter': { when: /you may spend any number of buffs as an additional cost\. Reduce my cost by \{Body\} for each buff/i, f: fx => { fx.vc = { kind: 'buffN', max: 2 }; fx.manual = []; } },
+  'Stalking Wolf': { when: /As an additional cost to play me, kill a Bird, Cat, Dog, or Poro you control/i, f: fx => { fx.vc = { kind: 'killOne', must: true, noCut: true, tags: ['Bird', 'Cat', 'Dog', 'Poro'], ambushTo: true }; fx.manual = []; } },
+  'Chronobreak': { when: /As an additional cost to play this, pay any amount of Power\. Banish that many units you control/i, f: fx => { fx.vc = { kind: 'powerX' }; fx.play = [{ op: 'chrono' }]; fx.manual = []; } },
+  'Kayle, Justified': { when: /I can be \[Empowered\] up to three times/i, f: (fx, c) => { c.kw.ganking = false; fx.statics.push({ k: 'kayle' }); fx.manual = []; } },
   // round 21
   'Void Rush': { when: /Reveal the top 2 cards of your Main Deck\. You may banish one, then play it, reducing its cost by \{2\}\. Draw any you didn't banish/i, f: fx => { fx.play = [{ op: 'revealPlay', n: 2, free: 'cut2', restDraw: true }]; fx.manual = []; } },
   'Wild Claw': { when: /Look at the top 5 cards of your Main Deck\. You may banish a unit or gear from among them and play it, reducing its Energy cost by \{5\}/i, f: fx => { fx.play = [{ op: 'revealPlay', n: 5, look: true, kind: 'UG', free: 'cut5', empAfter: true }]; fx.manual = []; } },
@@ -485,7 +491,7 @@ const CFX = {
   'The Ball': { when: /When you play or move this, choose one/i, f: fx => { const m = [{ op: 'modal', pick: 1, modes: [{ label: 'Draw 1', ops: [{ op: 'draw', n: 1 }] }, { label: 'Deal 2 to enemy units here', ops: [{ op: 'dmg', n: 2, t: { side: 'enemy', where: 'here', kinds: ['U'], all: true, n: 99 } }] }] }]; fx.play = m; fx.move = JSON.parse(JSON.stringify(m)); fx.manual = []; } },
   'Kato the Arm': { when: /give another friendly unit my keywords and \+\{M\} equal to my Might/i, f: fx => { fx.move = (fx.move || []).concat([{ op: 'kato', t: { side: 'friend', where: 'any', kinds: ['U'], n: 1, notSelf: true } }]); fx.manual = []; } },
   'Hwei, Brooding Painter': { when: /based on the discarded card's type/i, f: fx => { fx.move = [{ op: 'draw', n: 1 }, { op: 'discard', n: 1 }, { op: 'hweiAfter' }]; fx.manual = []; } },
-  'Atakhan': { when: /the defender must kill one of their units here/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'defKill' }]); fx.manual = fx.manual.filter(x => !/defender must kill/i.test(x)); } },
+  'Atakhan': { when: /the defender must kill one of their units here/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'defKill' }]); fx.manual = fx.manual.filter(x => !/defender must kill|If you do, I cost/i.test(x)); fx.addl = null; fx.vc = { kind: 'killOne' }; } }, // round 22: kill discount
   'Glowstone': { when: /They gain control of this and recall it/i, f: fx => { const a = fx.abilities.find(x => x.cost.disemp); if (a) { a.ops = [{ op: 'giveAway' }]; a.manual = []; } fx.manual = fx.manual.filter(x => !/gain control of this/i.test(x)); } },
   'Death from Below': { when: /if it had 3 \{M\} or less, do this: You may play this from your trash for \{A\}/i, f: fx => { fx.play = [{ op: 'killDfb', t: { side: 'any', where: 'bf', kinds: ['U'], all: false, n: 1, upTo: false } }]; fx.manual = []; } },
   'Nami, Headstrong': { when: /the next time you play a unit this turn, ready it and \[Buff\] it/i, f: fx => { fx.hold = (fx.hold || []).concat([{ op: 'namiNext' }]); fx.manual = []; } },
@@ -1765,6 +1771,7 @@ function kwSum(G, o, k) {
   if (k === 'shield' && o.zone === 'bf' && G && G.bfs) for (const s of c.fx.statics) if (s.k === 'pairShield' && unitsAt(G, o.bf, o.ctl).filter(u => u.uid !== o.uid).length === 1) v += s.n;
   if (k === 'assault' && G && G.O && inPlay(o)) for (const s of c.fx.statics) if (s.k === 'assaultPer') v += s.per === 'gear' ? all(G, x => inPlay(x) && !x.fd && x.ctl === o.ctl && C(x).type === 'G').length : o.zone === 'bf' ? all(G, x => inPlay(x) && isUnit(x) && x.zone === 'bf' && x.bf === o.bf && isEnemy(G, x.ctl, o.ctl)).length : 0;
   if (o.emp && c.fx.empKw && c.fx.empKw[k]) v += num(c.fx.empKw[k]);
+  if (k === 'deflect' && o.emp && (o.empN || 1) >= 3 && isKayle(o)) v += 3;
   if (c.type === 'U' && G && G.O) for (const g in G.O) { const x = G.O[g]; if (x.att === o.uid) v += num(C(x).kw[k]); }
   return v;
 }
@@ -1803,10 +1810,12 @@ function kwOf(G, o, k) {
   // Ancient Warmonger / Repair Specialist: "I have [Assault] equal to ..."
   if (k === 'assault' && G && G.O && inPlay(o)) for (const s of c.fx.statics) if (s.k === 'assaultPer') v = (typeof v === 'number' ? v : 0) + (s.per === 'gear' ? all(G, x => inPlay(x) && !x.fd && x.ctl === o.ctl && C(x).type === 'G').length : o.zone === 'bf' ? all(G, x => inPlay(x) && isUnit(x) && x.zone === 'bf' && x.bf === o.bf && isEnemy(G, x.ctl, o.ctl)).length : 0);
   if (o.emp && c.fx.empKw && c.fx.empKw[k]) v = Math.max(c.fx.empKw[k], v);
+  if (o.emp && (o.empN || 1) >= 3 && isKayle(o)) { if (k === 'ganking') v = true; if (k === 'deflect') v = Math.max(3, typeof v === 'number' ? v : 0); }
   // equipment's own keywords ([Tank], [Ganking], [Assault] ...) belong to the unit it is attached to
   if (c.type === 'U' && GEAR_KW.includes(k) && G && G.O) for (const g in G.O) { const x = G.O[g]; if (x.att === o.uid) { const gk = C(x).kw[k] || 0; v = typeof gk === 'number' && typeof v === 'number' ? v + gk : (v || gk); } }
   return v;
 }
+function isKayle(o) { return C(o).fx.statics.some(s => s.k === 'kayle'); }
 /* a unit is alone when no other friendly unit is at its location */
 function aloneAt(G, o) {
   return !all(G, x => x.uid !== o.uid && inPlay(x) && isUnit(x) && x.zone === o.zone && (o.zone === 'bf' ? x.bf === o.bf : true) && isFriend(G, x.ctl, o.ctl)).length;
@@ -1839,6 +1848,7 @@ function might(G, o, role) {
   if (o.eq && c.fx.statics.some(s => s.k === 'eqDouble')) m += o.eq; // round 13: Gearhead
   for (const s of c.fx.statics) if (s.k === 'level' && p.xp >= s.lv) m += s.n;
   if (o.emp && c.fx.empM) m += c.fx.empM;
+  if (o.emp && isKayle(o)) m += 2 * (o.empN || 1); // round 22: Kayle, Justified
   const srcs = all(G, x => inPlay(x) && x.ctl === o.ctl && !x.fd).concat(p.legend ? [G.O[p.legend]] : []);
   for (const x of srcs) for (const s of C(x).fx.statics) {
     if (s.k === 'allM') m += s.empN && x.emp ? s.empN : s.n;
@@ -2136,6 +2146,10 @@ function playCost(G, pi, o, accel, hide, addl, repeat, x) {
   const rk = repeat && repCost(G, pi, o);
   if (rk) { addCost(rk); ezCut(rk); G.bfs.forEach((b, i) => { if (b.ctrl === pi) for (const st of bfStat(G, i, 'repeatCut')) e = Math.max(0, e - st.n); }); } // Marai Spire
   if (accel) { e += 1; reqs.push({ doms: c.dom.length ? [c.dom[0]] : DOMAINS, n: 1 }); ezCut({ e: 1, p: { x: 1 } }); }
+  // round 22: variable additional costs
+  const VC = c.fx.vc;
+  if (VC && x && x.vk) { if (VC.kind === 'powerX') reqs.push({ doms: DOMAINS, n: +x.vk }); else powCut += +x.vk; }
+  if (VC && x && x.vu && !VC.noCut && G.O[x.vu]) { const vc = C(G.O[x.vu]); e = Math.max(0, e - (vc.e || 0)); powCut += vc.p || 0; }
   if (powAdd) reqs.push({ doms: DOMAINS, n: powAdd });
   if (x && x.roost) reqs.push({ doms: DOMAINS, n: 2 }); // round 20: Dragon Roost
   while (powCut > 0 && reqs.some(r => r.n > 0)) { const r = reqs.find(q => q.n > 0 && q.doms.length === DOMAINS.length) || reqs.find(q => q.n > 0); r.n--; powCut--; }
@@ -2225,6 +2239,15 @@ function speedOk(win, c, extra) {
   return false;
 }
 /* options to play a card from hand / champion zone / face-down */
+/* round 22: candidates for a variable additional cost (units to kill, buffed units, units Chronobreak can banish) */
+function vcCands(G, pi, o) {
+  const V = C(o).fx.vc; if (!V) return [];
+  let us = all(G, x => inPlay(x) && isUnit(x) && !x.fd && x.ctl === pi && x.uid !== o.uid);
+  if (V.kind === 'buffN') us = us.filter(x => x.buff > 0);
+  if (V.tags) us = us.filter(x => (C(x).tags || []).some(t => V.tags.includes(t)));
+  if (V.kind === 'killOne') us = us.sort((x, y) => V.noCut ? might(G, x) - might(G, y) : ((C(y).e || 0) + (C(y).p || 0)) - ((C(x).e || 0) + (C(x).p || 0))).slice(0, 4);
+  return us.map(x => x.uid);
+}
 function playOptions(G, pi, uid) {
   const o = G.O[uid], p = G.P[pi], win = window_(G, pi);
   if (!o || !win || o.own !== pi) return [];
@@ -2260,7 +2283,11 @@ function playOptions(G, pi, uid) {
   const vars = (A && !A.opt ? [true] : [false].concat(A && aOk ? [true] : [])).filter(x => !x || aOk);
   const rk0 = repCost(G, pi, o), reps = [false].concat(rk0 && (!rk0.discard || p.hand.filter(u => u !== uid).length >= rk0.discard) ? [true] : []); // Square Up: [Repeat] — Discard 1
   const can = (accel, hide, addl, repeat, x) => !!planPay(G, pi, playCost(G, pi, o, accel, hide, addl, repeat, x));
-  const push = (base, accel, x) => { for (const ad of vars) for (const rp of reps) if (can(accel, false, ad, rp, Object.assign({}, base, x || {}))) out.push(Object.assign({}, base, accel ? { accel: true } : {}, ad ? { addl: true } : {}, rp ? { repeat: true } : {}, x || {})); };
+  // round 22: variable additional costs (Commander Ledros, Kraken Hunter, Atakhan, Stalking Wolf, Chronobreak)
+  const VC = c.fx.vc, vcC = VC ? vcCands(G, pi, o) : [];
+  const vcV = !VC ? [{}] : (VC.kind === 'killOne' ? (VC.must ? [] : [{}]).concat(vcC.map(u => ({ vu: u }))) : [{}].concat(Array.from({ length: Math.min(VC.max || 99, vcC.length) }, (z, k) => ({ vk: k + 1 }))));
+  const push0 = (base, accel, x) => { for (const ad of vars) for (const rp of reps) if (can(accel, false, ad, rp, Object.assign({}, base, x || {}))) out.push(Object.assign({}, base, accel ? { accel: true } : {}, ad ? { addl: true } : {}, rp ? { repeat: true } : {}, x || {})); };
+  const push = (base, accel, x) => { if (base.vu !== undefined || base.vk !== undefined) return push0(base, accel, x); for (const vv of vcV) push0(Object.assign({}, base, vv), accel, x); };
   if (c.type === 'U') {
     const trophy = c.fx.statics.some(s => s.k === 'ambushEnemy'); // Rengar, Trophy Hunter
     const dests = win === 'main' ? ['base', ...myBfs] : (ambush ? G.bfs.map((b, i) => i).filter(i => unitsAt(G, i, pi).length || (trophy && enemyUnitsAt(G, i, pi).length)) : ['base', ...myBfs]);
@@ -2345,7 +2372,7 @@ function abilityOptions(G, pi, uid) {
   const p = G.P[pi], res = [];
   abilsOf(G, o).forEach((a, i) => {
     if (a.cost.tap && o.exh) return;
-    if (a.emp && o.emp) return;
+    if (a.emp && o.emp && !(isKayle(o) && (o.empN || 1) < 3)) return;
     if (a.empOnly && !o.emp) return;
     if (a.cost.disemp && !o.emp) return;
     if (a.cost.unbuffSelf && !o.buff) return;
@@ -2560,7 +2587,7 @@ function discardCard(G, pi, u) {
 function play(G, pi, a) {
   const o = G.O[a.uid];
   const opts = playOptions(G, pi, a.uid);
-  const opt = opts.find(x => String(x.dest) === String(a.dest) && !!x.accel === !!a.accel && !!x.hide === !!a.hide && !!x.reveal === !!a.reveal && !!x.addl === !!a.addl && !!x.repeat === !!a.repeat && !!x.sera === !!a.sera && !!x.hideE === !!a.hideE);
+  const opt = opts.find(x => String(x.dest) === String(a.dest) && !!x.accel === !!a.accel && !!x.hide === !!a.hide && !!x.reveal === !!a.reveal && !!x.addl === !!a.addl && !!x.repeat === !!a.repeat && !!x.sera === !!a.sera && !!x.hideE === !!a.hideE && String(x.vk) === String(a.vk) && String(x.vu) === String(a.vu));
   const flowed = !!(opt && opt.flow);
   if (!opt) return { err: 'You can\'t play that right now.' };
   const p = G.P[pi], c = C(o), win = window_(G, pi);
@@ -2580,6 +2607,7 @@ function play(G, pi, a) {
     else if (flowed) { p.trash.splice(p.trash.indexOf(o.uid), 1); }
     else if (opt.ban) { p.banish.splice(p.banish.indexOf(o.uid), 1); o.bpPi = undefined; }
     if (opt.addl) payAddl(G, pi, o);
+    if (c.fx.vc && (opt.vk || opt.vu)) payVc(G, pi, o, opt);
     if (opt.repeat) { const rk = repCost(G, pi, o); if (rk && rk.discard) G.q.push({ op: 'discard', n: rk.discard, src: o.uid, ctl: pi, here: -1 }); } // round 21: Square Up
   } else if (opt.accel) {
     const ac = doPay(G, pi, planPay(G, pi, accelCost(G, pi, c)));
@@ -2856,6 +2884,14 @@ function payAddl(G, pi, o) {
   else if (w.k === 'discard') G.q.push({ op: 'discard', n: w.n, src: o.uid, ctl: pi, here: -1 });
   else if (w.t) G.q.push({ op: w.k === 'unbuff' ? 'unbuff' : w.k, t: Object.assign({}, w.t), src: o.uid, ctl: pi, here: -1, cost: true, label: 'Additional cost: ' + addlText(C(o)) });
 }
+function payVc(G, pi, o, opt) {
+  const V = C(o).fx.vc, k = +opt.vk || 0, sn = C(o).name;
+  if (V.kind === 'powerX') { o.xk = k; log(G, `${G.names[pi]} pays ${k} extra Power for ${sn}.`, pi); return; }
+  if (V.kind === 'killOne') { G.q.push({ op: 'kill', t: { side: 'friend', kinds: ['U'], where: 'any', n: 1 }, tg: [opt.vu], src: o.uid, ctl: pi, here: -1, cost: true, label: `Additional cost for ${sn}` }); log(G, `${G.names[pi]} kills ${nm(G.O[opt.vu])} as an additional cost for ${sn}.`, pi); return; }
+  const buff = V.kind === 'buffN';
+  log(G, `${G.names[pi]} ${buff ? 'spends ' + k + ' buff' + (k > 1 ? 's' : '') : 'kills ' + k + ' friendly unit' + (k > 1 ? 's' : '')} as an additional cost for ${sn}.`, pi);
+  G.q.push({ op: buff ? 'unbuff' : 'kill', t: Object.assign({ side: 'friend', kinds: ['U'], where: 'any', n: k, notSelf: true }, buff ? { buffed: true } : {}), src: o.uid, ctl: pi, here: -1, cost: true, label: `Additional cost for ${sn}: ${buff ? 'spend ' + k + ' buff' + (k > 1 ? 's' : '') : 'kill ' + k + ' friendly unit' + (k > 1 ? 's' : '')}` });
+}
 function manualNote(G, o, k) {
   const c = C(o), m = c.fx.manual.filter(x => k === 'play' ? !/^(On conquer|On hold|Deathknell|On attack|On defend|Beginning|End of turn|When you conquer|When you hold|Conquer here|Hold here|On move|Ability|Showdown begins|While Empowered|When Empowered|When exhausted)/.test(x) : x.startsWith(labelTrig(k)));
   if (m.length && (k !== 'play' || c.type !== 'L')) {
@@ -2867,8 +2903,11 @@ function manualNote(G, o, k) {
 /* an Empowered-only trigger ("[Empowered] [>] When I conquer, ...") */
 function empT(o, k) { const t = o.emp && C(o).fx.empTrig; return t && t[k] && t[k].length ? t[k] : null; }
 function empower(G, o, pi) {
-  if (!o || !inPlay(o) && o.zone !== 'legend' || o.emp) return;
-  o.emp = true; const c = C(o);
+  if (!o || !inPlay(o) && o.zone !== 'legend') return;
+  // round 22: Kayle, Justified ("I can be [Empowered] up to three times.")
+  if (o.emp && isKayle(o) && (o.empN || 1) < 3) { o.empN = (o.empN || 1) + 1; log(G, `${nm(o)} is Empowered again (${o.empN} times).`, o.ctl); return; }
+  if (o.emp) return;
+  o.emp = true; o.empN = 1; const c = C(o);
   log(G, `${nm(o)} is Empowered.`, o.ctl);
   if (c.fx.becomeEmp && c.fx.becomeEmp.length) queueOps(G, c.fx.becomeEmp, o, o.ctl);
   // Mel, Soul's Reflection and Ambessa, Matriarch of War: "When you empower something else, empower me."
@@ -4362,6 +4401,8 @@ function runOp(G, op0) {
       if (op.dest === 'anyBf' && G.bfs.length) { if (G.bfs.length === 1 || G.bots[own]) dest = G.bfs.map((b, i) => i).sort((x, y) => (G.bfs[y].ctrl === own) - (G.bfs[x].ctrl === own))[0]; else { G.pend = { pi: own, kind: 'choice', label: `${sn}: play ${C(o).name} to which battlefield?`, options: G.bfs.map(b => CARDS[b.c].name), what: 'blinkDest', op, uid: o.uid }; continue; } }
       freePut(G, own, o.uid, { free: 'all', dest, watch: true });
     } break;
+    case 'chrono': { const k = src ? (src.xk || 0) : 0; if (k > 0) G.q.unshift({ op: 'chronoB', t: { side: 'friend', kinds: ['U'], where: 'any', n: k }, src: op.src, ctl: pi, here: -1, label: `${sn}: banish ${k} unit${k > 1 ? 's' : ''} you control (they come back for free)` }); break; } // round 22: Chronobreak
+    case 'chronoB': for (const o of T) { const loc = o.zone === 'bf' ? o.bf : 'base', own = o.own; log(G, `${sn} banishes ${nm(o)}.`, pi); leftBoard(G, o, o.ctl); trashObj(G, o); if (o.tok) continue; banishCard(G, o); G.P[own].played++; freePut(G, own, o.uid, { free: 'all', dest: loc, watch: true }); } break;
     case 'banishMe': if (src) src.banMe = true; break; // Arcane Shift, Time Warp: "Banish this."
     case 'extraTurn': G.xt = { pi, tn: G.tn }; log(G, `${sn}: ${G.names[pi]} will take another turn after this one.`, pi); break;
     case 'recycleRunes': { const k = p.runes.length; p.runeDeck.push(...p.runes.map(r => r.c)); p.runes = []; const n = channel(G, pi, op.n || 0, true); log(G, `${sn}: ${G.names[pi]} recycles ${k} runes and channels ${n} exhausted.`, pi); break; } // Coalesced Energy

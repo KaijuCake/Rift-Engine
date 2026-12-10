@@ -2155,4 +2155,41 @@ function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type ===
   payFor(G, 0, st); RB.act(G, 0, { t: 'ability', uid: sg.uid, i: 0 }); drainT(G); check(st.zone === 'base', 'Cursed Sarcophagus: {T} plays a banished unit');
 }
 
+/* round 22 */
+{
+  let G;
+  const reqN = k => k.reqs.reduce((a, r) => a + r.n, 0);
+  // Commander Ledros: kill any number of friendly units, {Order} less each
+  G = setup(); const ld = give(G, 0, 'Commander Ledros'); const lk = [give(G, 0, 'Clockwork Keeper', 'base'), give(G, 0, 'Clockwork Keeper', 'base')]; payFor(G, 0, ld);
+  check(opts(G, 0, ld).some(x => !x.vk) && opts(G, 0, ld).some(x => x.vk === 2) && !opts(G, 0, ld).some(x => x.vk === 3), 'Commander Ledros: kill 0 to 2 (two friendly units)');
+  check(reqN(RB.playCost(G, 0, ld, false, false, false, false, { vk: 2 })) === reqN(RB.playCost(G, 0, ld, false, false, false, false)) - 2, 'Commander Ledros: {Order} less per kill');
+  cast(G, 0, ld, x => x.vk === 2 && x.dest === 'base'); drainT(G); check(ld.zone === 'base' && lk.every(u => u.zone === 'trash'), 'Commander Ledros kills the chosen units as he enters');
+  // Kraken Hunter: spend buffs, {Body} less each
+  G = setup(); const kh = give(G, 0, 'Kraken Hunter'); const kb = [give(G, 0, 'Clockwork Keeper', 'base'), give(G, 0, 'Clockwork Keeper', 'base')]; kb[0].buff = 1; payFor(G, 0, kh);
+  check(opts(G, 0, kh).some(x => x.vk === 1) && !opts(G, 0, kh).some(x => x.vk === 2), 'Kraken Hunter: one variant per buffed unit');
+  cast(G, 0, kh, x => x.vk === 1 && x.dest === 'base' && !x.accel); drainT(G); check(kh.zone === 'base' && !kb[0].buff, 'Kraken Hunter spends the buff');
+  // Atakhan: kill a friendly unit, cost less by its cost
+  G = setup(); const at = give(G, 0, 'Atakhan'); const av = give(G, 0, 'Mega-Mech', 'base'); payFor(G, 0, at);
+  const ak = RB.playCost(G, 0, at, false, false, false, false, { vu: av.uid }), a0 = RB.playCost(G, 0, at, false, false, false, false);
+  check(ak.e === Math.max(0, a0.e - (RB.card(av.c).e || 0)), 'Atakhan costs less by the killed unit\'s Energy');
+  cast(G, 0, at, x => x.vu === av.uid && x.dest === 'base'); drainT(G); check(at.zone === 'base' && av.zone === 'trash', 'Atakhan kills the chosen unit');
+  // Stalking Wolf: must kill a Bird, Cat, Dog or Poro
+  G = setup(); const sw = give(G, 0, 'Stalking Wolf'); payFor(G, 0, sw); give(G, 0, 'Clockwork Keeper', 'base');
+  check(!opts(G, 0, sw).length, 'Stalking Wolf can\'t be played without a Bird, Cat, Dog or Poro');
+  const dg = give(G, 0, 'Mosstomper', 'base'); check(opts(G, 0, sw).length && opts(G, 0, sw).every(x => x.vu === dg.uid), 'Stalking Wolf: every play kills the Dog');
+  cast(G, 0, sw, x => x.dest === 'base'); drainT(G); check(sw.zone === 'base' && dg.zone === 'trash', 'Stalking Wolf kills the Dog');
+  // Chronobreak: pay X Power, banish X friendly units, they come back for free
+  G = setup(); const cb = give(G, 0, 'Chronobreak'); const c1 = give(G, 0, 'Clockwork Keeper', 'base'), c2 = atBf(give(G, 0, 'Mega-Mech', 'base'), 0); runes(G, 0, ['Fury', 'Fury']);
+  check(opts(G, 0, cb).some(x => !x.vk) && !opts(G, 0, cb).some(x => x.vk === 3), 'Chronobreak: X no higher than the units you control');
+  runes(G, 0, ['Fury', 'Fury', 'Mind', 'Mind']); check(opts(G, 0, cb).some(x => x.vk === 2), 'Chronobreak: X up to the units you control');
+  c1.dmg = 1; cast(G, 0, cb, x => x.vk === 2); settleChain(G); drainT(G, P => P.cands.slice(0, P.n));
+  check(c1.zone === 'base' && c2.zone === 'bf' && c2.bf === 0 && !c1.dmg && G.log.some(x => /Chronobreak banishes Mega-Mech/.test(x.t || x.m || x)), 'Chronobreak banishes and replays both units in place');
+  // Kayle, Justified: Empower up to three times, +2 Might each, Deflect 3 and Ganking at three
+  G = setup(); const ky = give(G, 0, 'Kayle, Justified', 'base'); const m0 = RB.might(G, ky);
+  for (let i = 0; i < 3; i++) { runes(G, 0, ['Order', 'Order', 'Order']); RB.act(G, 0, { t: 'ability', uid: ky.uid, i: 0 }); drainT(G); }
+  check(ky.empN === 3 && RB.might(G, ky) === m0 + 6, 'Kayle: three Empowers, +6 Might');
+  check(RB.kwOf(G, ky, 'ganking') === true && RB.kwOf(G, ky, 'deflect') >= 3, 'Kayle: Deflect 3 and Ganking at three Empowers');
+  runes(G, 0, ['Order', 'Order', 'Order']); check(!RB.abilityOptions(G, 0, ky.uid).length, 'Kayle: no fourth Empower');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

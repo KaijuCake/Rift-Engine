@@ -405,6 +405,12 @@ const CFX = {
   'Mageseeker Warden': { when: /opponents can only play units to their base/i, f: fx => { fx.statics.push({ k: 'wardenBase' }, { k: 'wardenNoReady' }); fx.manual = []; } },
   'Sandstone Chimera': { when: /players only channel 1 rune at the start of their Channel Phase/i, f: fx => { fx.statics.push({ k: 'channelOne' }); fx.manual = []; } },
   'Otterpus': { when: /during their first or second turn, they draw 1 instead/i, f: fx => { fx.statics.push({ k: 'otterpus' }); fx.manual = []; } },
+  // round 22: variable extra costs and Kayle
+  'Commander Ledros': { when: /you may kill any number of friendly units as an additional cost\. Reduce my cost by \{Order\} for each/i, f: fx => { fx.vc = { kind: 'killN', max: 4 }; fx.manual = []; } },
+  'Kraken Hunter': { when: /you may spend any number of buffs as an additional cost\. Reduce my cost by \{Body\} for each buff/i, f: fx => { fx.vc = { kind: 'buffN', max: 2 }; fx.manual = []; } },
+  'Stalking Wolf': { when: /As an additional cost to play me, kill a Bird, Cat, Dog, or Poro you control/i, f: fx => { fx.vc = { kind: 'killOne', must: true, noCut: true, tags: ['Bird', 'Cat', 'Dog', 'Poro'], ambushTo: true }; fx.manual = []; } },
+  'Chronobreak': { when: /As an additional cost to play this, pay any amount of Power\. Banish that many units you control/i, f: fx => { fx.vc = { kind: 'powerX' }; fx.play = [{ op: 'chrono' }]; fx.manual = []; } },
+  'Kayle, Justified': { when: /I can be \[Empowered\] up to three times/i, f: (fx, c) => { c.kw.ganking = false; fx.statics.push({ k: 'kayle' }); fx.manual = []; } },
   // round 21
   'Void Rush': { when: /Reveal the top 2 cards of your Main Deck\. You may banish one, then play it, reducing its cost by \{2\}\. Draw any you didn't banish/i, f: fx => { fx.play = [{ op: 'revealPlay', n: 2, free: 'cut2', restDraw: true }]; fx.manual = []; } },
   'Wild Claw': { when: /Look at the top 5 cards of your Main Deck\. You may banish a unit or gear from among them and play it, reducing its Energy cost by \{5\}/i, f: fx => { fx.play = [{ op: 'revealPlay', n: 5, look: true, kind: 'UG', free: 'cut5', empAfter: true }]; fx.manual = []; } },
@@ -484,7 +490,7 @@ const CFX = {
   'The Ball': { when: /When you play or move this, choose one/i, f: fx => { const m = [{ op: 'modal', pick: 1, modes: [{ label: 'Draw 1', ops: [{ op: 'draw', n: 1 }] }, { label: 'Deal 2 to enemy units here', ops: [{ op: 'dmg', n: 2, t: { side: 'enemy', where: 'here', kinds: ['U'], all: true, n: 99 } }] }] }]; fx.play = m; fx.move = JSON.parse(JSON.stringify(m)); fx.manual = []; } },
   'Kato the Arm': { when: /give another friendly unit my keywords and \+\{M\} equal to my Might/i, f: fx => { fx.move = (fx.move || []).concat([{ op: 'kato', t: { side: 'friend', where: 'any', kinds: ['U'], n: 1, notSelf: true } }]); fx.manual = []; } },
   'Hwei, Brooding Painter': { when: /based on the discarded card's type/i, f: fx => { fx.move = [{ op: 'draw', n: 1 }, { op: 'discard', n: 1 }, { op: 'hweiAfter' }]; fx.manual = []; } },
-  'Atakhan': { when: /the defender must kill one of their units here/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'defKill' }]); fx.manual = fx.manual.filter(x => !/defender must kill/i.test(x)); } },
+  'Atakhan': { when: /the defender must kill one of their units here/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'defKill' }]); fx.manual = fx.manual.filter(x => !/defender must kill|If you do, I cost/i.test(x)); fx.addl = null; fx.vc = { kind: 'killOne' }; } }, // round 22: kill discount
   'Glowstone': { when: /They gain control of this and recall it/i, f: fx => { const a = fx.abilities.find(x => x.cost.disemp); if (a) { a.ops = [{ op: 'giveAway' }]; a.manual = []; } fx.manual = fx.manual.filter(x => !/gain control of this/i.test(x)); } },
   'Death from Below': { when: /if it had 3 \{M\} or less, do this: You may play this from your trash for \{A\}/i, f: fx => { fx.play = [{ op: 'killDfb', t: { side: 'any', where: 'bf', kinds: ['U'], all: false, n: 1, upTo: false } }]; fx.manual = []; } },
   'Nami, Headstrong': { when: /the next time you play a unit this turn, ready it and \[Buff\] it/i, f: fx => { fx.hold = (fx.hold || []).concat([{ op: 'namiNext' }]); fx.manual = []; } },
