@@ -1644,4 +1644,67 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
     check(u.zone === 'hand' && G.P[0].runes.length === r4 + 1 && G.P[0].runes[G.P[0].runes.length - 1].exh, "Ripper's Bay: pay 1 to channel 1 rune exhausted"); }
 }
 
+/* round 12 */
+{
+  // Tryndamere, Barbarian / Sivir, Ambitious: 5+ excess damage
+  let G = setup(); const tr = atBf(give(G, 0, 'Tryndamere, Barbarian', 'base'), 0); const p0 = G.P[0].pts; G.excess = { pi: 0, bf: 0, n: 6, tn: G.tn };
+  runOps(G, JSON.parse(JSON.stringify(RB.card(tr.c).fx.conquer)).map(x => Object.assign(x, { src: tr.uid, here: 0 })));
+  check(G.P[0].pts === p0 + 1, 'Tryndamere, Barbarian scores with 5+ excess damage');
+  G.excess.n = 4; const p1 = G.P[0].pts; runOps(G, JSON.parse(JSON.stringify(RB.card(tr.c).fx.conquer)).map(x => Object.assign(x, { src: tr.uid, here: 0 })));
+  check(G.P[0].pts === p1, 'and not with 4');
+  G = setup(); const sv = atBf(give(G, 0, 'Sivir, Ambitious', 'base'), 0), foe = give(G, 1, 'Mega-Mech', 'base'); G.excess = { pi: 0, bf: 0, n: 6, tn: G.tn };
+  runOps(G, JSON.parse(JSON.stringify(RB.card(sv.c).fx.conquer)).map(x => Object.assign(x, { src: sv.uid, here: 0 })));
+  check(foe.dmg === 6, 'Sivir, Ambitious deals the excess (6) to an enemy unit (' + foe.dmg + ')');
+  // Vi, Destructive
+  G = setup(); const vi = give(G, 0, 'Vi, Destructive', 'base'); give(G, 0, 'Riposte', 'trash');
+  check(useAb(G, 0, vi), 'Vi, Destructive can recycle 1 from the trash'); drainT(G); check(vi.tmp === 1, 'for +1 might');
+  // Annie, Fiery
+  G = setup(); give(G, 0, 'Annie, Fiery', 'base'); const at = give(G, 1, 'Mega-Mech', 'base'); G.lastTg = [at.uid];
+  G.q.push({ op: 'dmg', n: 2, t: { prev: true }, ctl: 0, src: null, here: -1 }); drainT(G); check(at.dmg === 3, 'Annie, Fiery: spells and abilities deal 1 Bonus Damage (' + at.dmg + ')');
+  // Ravenborn Tome
+  G = setup(); const rt = give(G, 0, 'Ravenborn Tome', 'base'); check(useAb(G, 0, rt), 'Ravenborn Tome can be used'); drainT(G);
+  const rtT = give(G, 1, 'Mega-Mech', 'base'); castT(G, 'Ntofo Strikes', [rtT.uid]);
+  const ds = give(G, 1, 'Clockwork Keeper', 'base');
+  check(G.log.some(l => /Ravenborn Tome: .* deals 1 Bonus Damage/.test(l.t || l)), 'the next spell gets 1 Bonus Damage');
+  // Strike Down
+  G = setup(); const sdU = give(G, 0, 'Mega-Mech', 'base'); const eqc = RB.cards().find(c => c.type === 'G' && c.kw.equipCost); const eq = give(G, 0, eqc.name, 'base');
+  RB.act(G, 0, { t: 'manual', op: 'attach', uid: eq.uid, to: sdU.uid }); drainT(G); const sdF = give(G, 1, 'Mega-Mech', 'base'); const m = RB.might(G, sdU);
+  castT(G, 'Strike Down', [sdU.uid, sdF.uid]); check(sdF.dmg === m || sdF.zone === 'trash', 'Strike Down deals its might'); check(!eq.att, 'and detaches the Equipment');
+  // Undertitan
+  G = setup(); const a1 = give(G, 0, 'Clockwork Keeper', 'base'), a2 = give(G, 0, 'Clockwork Keeper', 'base'); const ut = give(G, 0, 'Undertitan'); payFor(G, 0, ut); cast(G, 0, ut, x => x.dest === 'base'); drainT(G);
+  check(a1.tmp === 2 && a2.tmp === 2 && ut.tmp === 0, 'Undertitan gives your other units +2');
+  // Sky Cruiser
+  G = setup(); const sc = give(G, 0, 'Sky Cruiser', 'base'); const g0 = give(G, 0, eqc.name); const st = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); runes(G, 0, ['Fury', 'Fury']);
+  check(useAb(G, 0, sc), 'Sky Cruiser can discard a gear to shoot'); drainT(G, P => [st.uid]); check(st.dmg === 4 && g0.zone === 'trash', 'it deals 4 to a unit at a battlefield');
+  // Hard Bargain: a bot pays {2} if it can, else the spell is countered
+  G = setup(); G.bots = [false, true]; const es = give(G, 1, 'Shakedown'); G.chain = [{ uid: es.uid, pi: 1 }]; G.O[es.uid].ctl = 1; runes(G, 1, ['Fury', 'Fury']);
+  const hb = give(G, 0, 'Hard Bargain'); runOps(G, [{ op: 'counter', unless: { e: 2, p: {}, any: 0 }, src: hb.uid }]);
+  check(G.chain.length === 1, 'Hard Bargain: the bot pays 2 and its spell stays');
+  G = setup(); G.bots = [false, true]; const es2 = give(G, 1, 'Shakedown'); G.chain = [{ uid: es2.uid, pi: 1 }]; runes(G, 1, []);
+  runOps(G, [{ op: 'counter', unless: { e: 2, p: {}, any: 0 } }]); check(G.chain.length === 0, 'without 2 to pay it is countered');
+  // Crumbling Sands
+  G = setup(); const es3 = give(G, 1, 'Shakedown'); G.chain = [{ uid: es3.uid, pi: 1 }]; G.P[1].spTn = G.tn; G.P[1].spN = 1;
+  runOps(G, [{ op: 'counter', ifOppSpell: true }]); check(G.chain.length === 1, 'Crumbling Sands does nothing if the opponent played only that spell');
+  G.P[1].spN = 2; runOps(G, [{ op: 'counter', ifOppSpell: true }]); check(G.chain.length === 0, 'and counters once they played another');
+  // Mageseeker Warden
+  G = setup(); atBf(give(G, 1, 'Mageseeker Warden', 'base'), 0); G.bfs[1].ctrl = 0; atBf(give(G, 0, 'Clockwork Keeper', 'base'), 1); const pu = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, pu);
+  check(opts(G, 0, pu).every(x => x.dest === 'base' || x.hide), 'Mageseeker Warden: opponents can only play units to their base');
+  const ex = give(G, 0, 'Mega-Mech', 'base'); ex.exh = true; G.lastTg = [ex.uid]; runOps(G, [{ op: 'ready', t: { prev: true } }]); check(ex.exh, 'and their units can\'t be readied by spells and abilities');
+  // Sandstone Chimera
+  check(RB.card(byName('Sandstone Chimera').i).fx.statics.some(x => x.k === 'channelOne'), 'Sandstone Chimera is automatic');
+  // Otterpus
+  G = setup(); give(G, 0, 'Otterpus', 'base'); G.P[0].tc = 1; const op0 = G.P[0].pts, oh = G.P[0].hand.length; G.bfs[0].ctrl = null; atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); RB.conquer(G, 0, 0); drainT(G);
+  check(G.P[0].pts === op0 && G.P[0].hand.length === oh + 1, 'Otterpus: a turn-1 conquer draws 1 instead of scoring');
+  // Perched Grimwyrm
+  G = setup(); const pg = give(G, 0, 'Perched Grimwyrm'); payFor(G, 0, pg); G.bfs[0].ctrl = 0; atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0);
+  check(!opts(G, 0, pg).some(x => x.dest === 0), 'Perched Grimwyrm can\'t go to a battlefield you didn\'t conquer this turn');
+  G.P[0].cqBf = { tn: G.tn, list: [0] }; check(opts(G, 0, pg).some(x => x.dest === 0) && !opts(G, 0, pg).some(x => x.dest === 'base'), 'only to one you conquered this turn');
+  // Kai'Sa, Rebel
+  check(RB.card(byName("Kai'Sa, Rebel").i).fx.statics.some(x => x.k === 'sdReaction'), "Kai'Sa, Rebel: spells have Reaction in her showdown");
+  // Overzealous Fan, Dune Surfer, Abandoned Hall
+  const ah = RB.cards().find(c => c.name === 'Abandoned Hall');
+  if (ah) { G = setup(); G.bfs[0].c = ah.i; const hu = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); castT(G, 'Party Favors', []); check(hu.tmp === 1, 'Abandoned Hall: playing a spell gives your unit there +1'); }
+  check(RB.card(byName('Overzealous Fan').i).fx.defend && RB.card(byName('Dune Surfer').i).fx.statics.some(x => x.k === 'ignoreTank'), 'Overzealous Fan and Dune Surfer are automatic');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

@@ -390,6 +390,24 @@ const CFX = {
   // channel exhausted: the last by-hand "channel ... exhausted" texts
   'Jarvan IV, Martial Paragon': { when: /When I conquer, if there is a friendly gear with \[Deploy\] here, channel 1 rune exhausted/i, f: fx => { fx.statics.push({ k: 'deployAction' }); fx.conquer = (fx.conquer || []).concat([{ op: 'channel', n: 1, exh: true, cond: 'deployHere' }]); fx.manual = []; } },
   'Aphelios, Exalted': { when: /When you attach an Equipment to me, choose one that hasn't been chosen this turn/i, f: fx => { fx.statics.push({ k: 'attachModal' }); fx.manual = []; } },
+  // round 12
+  'Tryndamere, Barbarian': { when: /When I conquer after an attack, if you assigned 5 or more excess damage to enemy units, you score 1 point/i, f: fx => { fx.conquer = [{ op: 'score', n: 1, cond: 'excess5' }]; fx.manual = []; } },
+  'Sivir, Ambitious': { when: /When I conquer after an attack, if you assigned 5 or more excess damage to enemy units, you may deal that much to an enemy unit/i, f: fx => { fx.conquer = [{ op: 'mayDo', label: 'Deal the excess damage to an enemy unit?', yes: 'Deal it', cond: 'excess5', ops: [{ op: 'dmg', n: 0, nx: { excess: true }, t: TG('enemy', ['U']) }] }]; fx.manual = []; } },
+  'Vi, Destructive': { when: /Recycle 1 from your trash: Give me \+1 \{M\} this turn/i, f: fx => { fx.abilities.push({ cost: Object.assign(parseCost(''), { recTrash: { n: 1 } }), ops: [{ op: 'might', n: 1, t: { self: true } }], text: 'Recycle 1 from your trash: Give me +1 {M} this turn.', manual: [] }); fx.manual = []; } },
+  'Annie, Fiery': { when: /Your spells and abilities deal 1 Bonus Damage/i, f: fx => { fx.statics.push({ k: 'saBonus', n: 1 }); fx.manual = []; } },
+  'Ravenborn Tome': { when: /The next spell you play this turn deals 1 Bonus Damage/i, f: fx => { const a = fx.abilities[0]; if (a) { a.ops = [{ op: 'tome', n: 1 }]; a.manual = []; } fx.manual = []; } },
+  'Strike Down': { when: /Choose an equipped friendly unit\. It deals damage equal to its Might to an enemy unit\. Then detach an Equipment from it/i, f: fx => { fx.play = [{ op: 'pick', key: 'sd', t: TG('friend', ['U'], { equipped: true }), label: 'Choose an equipped friendly unit' }, { op: 'dmg', n: 0, nx: { mightKey: 'sd' }, t: TG('enemy', ['U']) }, { op: 'detachOne', t: { key: 'sd' } }]; fx.manual = []; } },
+  'Undertitan': { when: /When you play me, give your other units \+2 \{M\} this turn/i, f: fx => { fx.play = [{ op: 'might', n: 2, t: TG('friend', ['U'], { all: true, notSelf: true }) }]; unman(fx, /When you play me/); } },
+  'Sky Cruiser': { when: /Discard a gear, \{1\}, \{T\}: Deal 4 to a unit at a battlefield/i, f: fx => { fx.abilities.push({ cost: Object.assign(parseCost('{1}{T}'), { discard: 1, discardType: 'G' }), ops: [{ op: 'dmg', n: 4, t: TG('any', ['U'], { where: 'bf' }) }], text: '{1}, {T}, discard a gear: Deal 4 to a unit at a battlefield.', manual: [] }); fx.manual = []; } },
+  'Overzealous Fan': { when: /When I defend, you may kill me to move an attacking unit to its base/i, f: fx => { fx.defend = [{ op: 'mayDo', label: 'Kill Overzealous Fan to send an attacker to its base?', yes: 'Kill it', ops: [{ op: 'pick', key: 'oz', t: TG('enemy', ['U'], { attacking: true }), label: 'Choose an attacking unit' }, { op: 'kill', t: { self: true } }, { op: 'moveU', t: { key: 'oz' }, dest: 'base' }] }]; fx.manual = []; } },
+  'Hard Bargain': { when: /Counter a spell unless its controller pays \{2\}/i, f: fx => { fx.play = [{ op: 'counter', unless: { e: 2, p: {}, any: 0 } }]; fx.manual = []; } },
+  'Crumbling Sands': { when: /Counter a spell if an opponent has played another spell this turn/i, f: fx => { fx.play = [{ op: 'counter', ifOppSpell: true }]; fx.manual = []; } },
+  'Mageseeker Warden': { when: /opponents can only play units to their base/i, f: fx => { fx.statics.push({ k: 'wardenBase' }, { k: 'wardenNoReady' }); fx.manual = []; } },
+  'Sandstone Chimera': { when: /players only channel 1 rune at the start of their Channel Phase/i, f: fx => { fx.statics.push({ k: 'channelOne' }); fx.manual = []; } },
+  'Otterpus': { when: /during their first or second turn, they draw 1 instead/i, f: fx => { fx.statics.push({ k: 'otterpus' }); fx.manual = []; } },
+  'Dune Surfer': { when: /You ignore \[Tank\] while assigning combat damage here/i, f: fx => { fx.statics.push({ k: 'ignoreTank' }); fx.manual = []; } },
+  "Kai'Sa, Rebel": { when: /While I'm in a showdown, your spells have \[Reaction\]/i, f: fx => { fx.statics.push({ k: 'sdReaction' }); unman(fx, /in a showdown/); } },
+  'Perched Grimwyrm': { when: /Play me only to a battlefield you conquered this turn/i, f: fx => { fx.statics.push({ k: 'onlyConq' }); fx.manual = []; } },
 };
 const FU = (where, extra) => Object.assign({ side: 'friend', where: where || 'here', kinds: ['U'], all: false, n: 1, upTo: false }, extra || {});
 const BFX = {
@@ -434,7 +452,8 @@ const BFX = {
   'Back-Alley Bar': { statics: [{ k: 'leaveM', n: 1 }] },
   'Valley of Idols': { statics: [{ k: 'playBuff' }] },
   'Black Rose Sanctum': { statics: [{ k: 'dieRecruit' }] },
-  "Ripper's Bay": { statics: [{ k: 'ripperBay' }] }, // "When a unit here is returned to a player's hand, that player may pay {1} to channel 1 rune exhausted."
+  "Ripper's Bay": { statics: [{ k: 'ripperBay' }] },
+  'Abandoned Hall': { statics: [{ k: 'hallSpell' }] }, // When a player plays a spell, they may give a unit they control here +1 might this turn // "When a unit here is returned to a player's hand, that player may pay {1} to channel 1 rune exhausted."
 };
 function applyBfx(c) {
   const x = BFX[c.name]; if (!x) return;

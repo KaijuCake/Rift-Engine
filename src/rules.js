@@ -654,7 +654,9 @@ function playOptions(G, pi, uid) {
   const ambush = c.kw.ambush && (win !== 'main');
   // Jarvan IV, Martial Paragon: "Your gear with [Deploy] have [Action]."
   const depAct = c.type === 'G' && c.kw.deploy && win === 'action' && hasSt(G, pi, 'deployAction');
-  if (!speedOk(win, c, ambush || depAct)) return [];
+  // Kai'Sa, Rebel: "While I'm in a showdown, your spells have [Reaction]."
+  const ksR = c.type === 'S' && !!G.sd && all(G, x => inPlay(x) && !x.fd && x.ctl === pi && x.zone === 'bf' && x.bf === G.sd.bf && C(x).fx.statics.some(s => s.k === 'sdReaction')).length > 0;
+  if (!speedOk(win, c, ambush || depAct || ksR)) return [];
   const A = c.fx.addl, aOk = A ? addlOk(G, pi, o) : false;
   // additional-cost variants: an optional cost adds a variant, a mandatory one replaces the plain play; Repeat adds a variant
   const vars = (A && !A.opt ? [true] : [false].concat(A && aOk ? [true] : [])).filter(x => !x || aOk);
@@ -673,8 +675,11 @@ function playOptions(G, pi, uid) {
         else if (st('playOccEnemy') && b.ctrl !== null && isEnemy(G, pi, b.ctrl) && enemyUnitsAt(G, i, pi).length) dests.push(i);
       });
     }
+    const warden = all(G, x => inPlay(x) && !x.fd && x.zone === 'bf' && isEnemy(G, x.ctl, pi) && C(x).fx.statics.some(s => s.k === 'wardenBase')).length > 0;
     for (const d of dests) {
       if (d !== 'base' && bfStat(G, d, 'noPlayHere').length) continue;
+      if (d !== 'base' && warden) continue; // Mageseeker Warden
+      if (c.fx.statics.some(s => s.k === 'onlyConq') && !(d !== 'base' && p.cqBf && p.cqBf.tn === G.tn && p.cqBf.list.includes(d))) continue; // Perched Grimwyrm
       push({ dest: d }, false);
       if (c.kw.accelerate) push({ dest: d }, true);
     }
@@ -958,6 +963,11 @@ function play(G, pi, a) {
     log(G, `${G.names[pi]} pays to accelerate ${c.name} (Rek'Sai)${ac ? ' (' + ac + ')' : ''}.`, pi);
   }
   const legionOn = p.played > 0; o.legOn = legionOn;
+  if (c.type === 'S' && !opt.hide) {
+    o.tomeB = 0; if (p.tomeTn === G.tn && p.tomeN) { o.tomeB = p.tomeN; p.tomeN = 0; log(G, `Ravenborn Tome: ${c.name} deals ${o.tomeB} Bonus Damage.`, pi); }
+    if (p.spTn !== G.tn) { p.spTn = G.tn; p.spN = 0; } p.spN++; // Crumbling Sands
+    G.bfs.forEach((b, i) => { if (bfStat(G, i, 'hallSpell').length && unitsAt(G, i, pi).length) G.q.push({ op: 'mayDo', label: `Abandoned Hall: give a unit you control there +1 might this turn?`, yes: 'Give +1', ops: [{ op: 'might', n: 1, t: { side: 'friend', where: 'here', kinds: ['U'], all: false, n: 1, upTo: false } }], src: null, ctl: pi, here: i, via: 'Abandoned Hall' }); });
+  }
   p.played++; playedHooks(G, pi, o, opt.hide ? null : opt.dest);
   if (opt.hide) {
     o.zone = 'bf'; o.bf = opt.dest; o.fd = true; o.hidTurn = G.tn; o.ctl = pi;
@@ -1531,10 +1541,10 @@ function holder(G, bf, att, D) {
   if (b.ctrl !== null && D.some(o => o.ctl === b.ctrl)) return b.ctrl;
   return seatsAfter(G, att).find(q => D.some(o => o.ctl === q));
 }
-function assign(G, total, targets, role, exec) {
+function assign(G, total, targets, role, exec, noTank) {
   const res = new Map(); let left = total;
   const order = targets.slice().sort((a, b) => {
-    const ta = kwOf(G, a, 'tank') ? 0 : kwOf(G, a, 'backline') ? 2 : 1, tb = kwOf(G, b, 'tank') ? 0 : kwOf(G, b, 'backline') ? 2 : 1;
+    const ta = kwOf(G, a, 'tank') && !noTank ? 0 : kwOf(G, a, 'backline') ? 2 : 1, tb = kwOf(G, b, 'tank') && !noTank ? 0 : kwOf(G, b, 'backline') ? 2 : 1;
     if (ta !== tb) return ta - tb;
     const va = (C(a).e + might(G, a, role)) / Math.max(1, might(G, a, role) - a.dmg), vb = (C(b).e + might(G, b, role)) / Math.max(1, might(G, b, role) - b.dmg);
     return vb - va;
@@ -1616,11 +1626,12 @@ function combatStep(G) {
 function askDmg(G, pi, total, uids, role, exec, key) {
   const T = uids.map(u => G.O[u]).filter(o => o && inPlay(o));
   const need = {}, tier = {};
-  for (const o of T) { need[o.uid] = dmgNeed(G, o, role, exec); tier[o.uid] = dmgTier(G, o); }
+  const noTank = !!G.cmb && all(G, x => inPlay(x) && !x.fd && x.ctl === pi && x.zone === 'bf' && x.bf === G.cmb.bf && C(x).fx.statics.some(s => s.k === 'ignoreTank')).length > 0; // Dune Surfer
+  for (const o of T) { need[o.uid] = dmgNeed(G, o, role, exec); tier[o.uid] = noTank ? (kwOf(G, o, 'backline') ? 2 : 1) : dmgTier(G, o); }
   const sum = Object.values(need).reduce((s, n) => s + n, 0);
   // no real choice: nothing to deal, one unit, or enough to kill everything
   if (total <= 0 || T.length < 2 || total >= sum || G.bots[pi] || pi === undefined) {
-    G.cmb[key] = Object.fromEntries(assign(G, total, T, role, exec)); return false;
+    G.cmb[key] = Object.fromEntries(assign(G, total, T, role, exec, noTank)); return false;
   }
   G.pend = { pi, kind: 'dmg', key, role, exec, total, cands: T.map(o => o.uid), need, tier, bf: G.cmb.bf,
     label: `Assign ${total} damage at ${CARDS[G.bfs[G.cmb.bf].c].name}` };
@@ -1671,6 +1682,7 @@ function conquer(G, pi, bf) {
   for (const o of all(G, x => x.zone === 'bf' && x.bf === bf && x.fd && x.ctl !== pi)) { trashObj(G, o); }
   log(G, `${G.names[pi]} conquers ${CARDS[b.c].name}.`, pi);
   p.conq = { tn: G.tn, n: (p.conq && p.conq.tn === G.tn ? p.conq.n : 0) + 1 }; // Bloodscent Swarm
+  if (!p.cqBf || p.cqBf.tn !== G.tn) p.cqBf = { tn: G.tn, list: [] }; p.cqBf.list.push(bf); // Perched Grimwyrm
   if (!cantScore(G, pi, bf)) {
     p.scored.push(bf);
     // final point rule: the winning point from a conquer needs every battlefield scored this turn (2v2: except those a
@@ -1698,6 +1710,8 @@ function conquer(G, pi, bf) {
 /* points go to the seat and to its team total; the team wins at >= target and strictly more than every other team */
 function addPoints(G, pi, n, why) {
   meta(G);
+  // Otterpus: "If a player would score 1 point from conquering or holding during their first or second turn, they draw 1 instead."
+  if (n === 1 && (why === 'conquer' || why === 'hold') && G.turn === pi && (G.P[pi].tc || 0) <= 2 && all(G, x => inPlay(x) && !x.fd && C(x).fx.statics.some(s => s.k === 'otterpus')).length) { log(G, `Otterpus: it's ${G.names[pi]}'s turn ${G.P[pi].tc || 1}, so they draw 1 instead of scoring.`, pi); draw(G, pi, 1); return; }
   // round 9: Tianna Crownguard ("While I'm at a battlefield, opponents can't gain points.")
   if (n > 0) { const ti = all(G, y => inPlay(y) && !y.fd && isUnit(y) && y.zone === 'bf' && isEnemy(G, y.ctl, pi) && C(y).fx.statics.some(st => st.k === 'noOppPoints'))[0]; if (ti) { log(G, `${nm(ti)} is at a battlefield, so ${G.names[pi]} can't gain points.`, ti.ctl); return; } }
   G.P[pi].pts += n; G.teamPts[teamOf(G, pi)] += n;
@@ -1780,6 +1794,7 @@ function condOk(G, op) {
   // The Waters' Wage: "If it's your turn and you played this from face down"
   if (op.cond === 'fdOwnTurn' || op.cond === 'notFdOwnTurn') { const s = op.src && G.O[op.src]; const y = !!(s && s.wasFd) && G.turn === op.ctl; return op.cond === 'fdOwnTurn' ? y : !y; }
   if (/^oppNear\d+$/.test(op.cond || '')) return oppNear(G, op.ctl, +op.cond.slice(7));
+  if (op.cond === 'excess5') { const x = G.excess; return !!(x && x.pi === op.ctl && x.tn === G.tn && (op.here < 0 || x.bf === op.here) && x.n >= 5); } // Tryndamere, Barbarian; Sivir, Ambitious
   if (op.cond === 'excess3') { const x = G.excess; return !!(x && x.pi === op.ctl && x.tn === G.tn && (op.here < 0 || x.bf === op.here) && x.n >= 3); }
   if (op.cond === 'swain3') { const k = G.P[op.ctl].kinds; return !!(k && k.tn === G.tn && k.U && k.G && k.S); }
   if (op.cond === 'friendGear') return all(G, x => inPlay(x) && !x.fd && x.ctl === op.ctl && C(x).type === 'G').length > 0;
@@ -1806,6 +1821,8 @@ function hurt0(G, o, n, src) {
   if (o.emp && C(o).fx.statics.some(s => s.k === 'empNoDmg') && !(src && src.combat) && !(G.sd && G.sd.combat && o.zone === 'bf' && o.bf === G.sd.bf)) { log(G, `${nm(o)} can't be dealt damage outside combat.`, o.ctl); vfx(G, { k: 'shield', uid: o.uid }); return 0; }
   // Void Gate: "Spells and abilities deal 1 Bonus Damage to units here."
   if (src && src.sa && o.zone === 'bf') for (const st of bfStat(G, o.bf, 'voidGate')) n += st.n;
+  // Annie, Fiery: "Your spells and abilities deal 1 Bonus Damage."
+  if (src && src.sa && src.pi !== undefined && G.P[src.pi]) for (const x of friendlySrcs(G, src.pi)) if (x.ctl === src.pi && isUnit(x)) for (const st of C(x).fx.statics) if (st.k === 'saBonus') n += st.n;
   if (src && src.sa) {
     if (G.noSA === G.tn) { log(G, `${nm(o)}: the ${n} damage is prevented (no spell or ability damage this turn).`, o.ctl); vfx(G, { k: 'shield', uid: o.uid }); return 0; }
     if (src.pi !== undefined && src.pi !== o.ctl && !allies(G, src.pi).includes(o.ctl) && C(o).fx.statics.some(x => x.k === 'saWard' && G.P[o.ctl].runes.length >= x.n)) { log(G, `${nm(o)}: the ${n} damage is prevented.`, o.ctl); vfx(G, { k: 'shield', uid: o.uid }); return 0; }
@@ -1982,6 +1999,7 @@ function cands(G, op) {
   }).map(o => o.uid);
 }
 function noDeflect(G, op) { const s = op && G.O[op.src]; return !!(s && C(s).fx.statics.some(x => x.k === 'ignoreDeflect')); } // Decree of Insight
+function wardenStop(G, o) { return all(G, x => inPlay(x) && !x.fd && x.zone === 'bf' && isEnemy(G, x.ctl, o.ctl) && C(x).fx.statics.some(s => s.k === 'wardenNoReady')).length > 0; } // Mageseeker Warden
 function tuckTo(G, o, top, sn) {
   const own = o.own, pp = G.P[own]; leftBoard(G, o, o.ctl); trashObj(G, o);
   const at = pp.trash.indexOf(o.uid); if (at >= 0) pp.trash.splice(at, 1);
@@ -2132,8 +2150,12 @@ function runOp(G, op0) {
         if (k.disc) { const d = G.O[G.lastDisc]; n = d && d.zone === 'trash' && d.own === pi ? C(d).e || 0 : 0; }
         if (k.shield) { const u = k.shield === 'self' ? src : G.O[pkGet(G, op, k.shield)]; n = u && inPlay(u) ? kwOf(G, u, 'shield') || 0 : 0; }
         if (k.might) n = src && inPlay(src) ? might(G, src) : 0;
+        if (k.mightKey) { const u = G.O[pkGet(G, op, k.mightKey)]; n = u && inPlay(u) ? might(G, u) : 0; } // Strike Down
+        if (k.excess) n = G.excess && G.excess.tn === G.tn && G.excess.pi === pi ? G.excess.n : 0; // Sivir, Ambitious
+        if (n > 0 && src && C(src).type === 'S' && src.tomeB) n += src.tomeB; // Ravenborn Tome
         if (k.name && src) n += p.trash.filter(u => G.O[u] && C(G.O[u]).name === C(src).name).length;
         op = Object.assign({}, op, { n }); if (!(n > 0)) { log(G, `${sn} deals no damage.`, pi); break; } }
+      if (!op.nx && src && C(src).type === 'S' && src.tomeB) op = Object.assign({}, op, { n: (op.n || 0) + src.tomeB }); // Ravenborn Tome
       // Ziggs, Short-Fused: "Abilities of friendly gear deal 1 Bonus Damage" (a Bomb's death trigger is a gear's ability)
       if (op.gearAb || (src && C(src).type === 'G' && op.abil)) { const gb = friendlySrcs(G, pi).reduce((a, x) => a + C(x).fx.statics.filter(s => s.k === 'gearBonus').reduce((b, s) => b + s.n, 0), 0); if (gb) op = Object.assign({}, op, { n: op.n + gb }); }
       // Lucian, Gunslinger (damage equal to my [Assault]) and Riven, Shattered (2 for each Equipment attached to me)
@@ -2232,7 +2254,7 @@ function runOp(G, op0) {
       if (G.bots[pi]) { const P = G.pend; G.pend = null; resolveChoice(G, pi, P, 0); }
       break;
     }
-    case 'ready': for (const o of T) { o.exh = false; log(G, `${nm(o)} readies.`, pi); } break;
+    case 'ready': for (const o of T) { if (wardenStop(G, o)) { log(G, `Mageseeker Warden: ${nm(o)} can't be readied.`, pi); continue; } o.exh = false; log(G, `${nm(o)} readies.`, pi); } break;
     case 'exhaust': for (const o of T) { exhaustObj(G, o); log(G, `${nm(o)} is exhausted.`, pi); } break;
     case 'heal': for (const o of T) { o.dmg = 0; o.by = undefined; } break;
     case 'moveEq': {
@@ -2361,6 +2383,8 @@ function runOp(G, op0) {
       if (!modes.length) { log(G, `${nm(u)}: every choice was already made this turn.`, pi); break; }
       G.q.unshift({ op: 'modal', pick: 1, modes, src: op.src, ctl: pi, here: -1, via: op.via }); break;
     }
+    case 'tome': if (p.tomeTn !== G.tn) { p.tomeTn = G.tn; p.tomeN = 0; } p.tomeN = (p.tomeN || 0) + (op.n || 1); log(G, `${sn}: the next spell ${G.names[pi]} plays this turn deals ${p.tomeN} Bonus Damage.`, pi); break;
+    case 'detachOne': for (const o of T) { const g = Object.values(G.O).find(x => x.att === o.uid && isEquip(x)); if (g) { detach(G, g.uid); log(G, `${sn}: ${C(g).name} is detached from ${nm(o)}.`, pi); } } break;
     case 'aphMark': { const u = G.O[op.src]; if (u) { if (u.aphTn !== G.tn) { u.aphTn = G.tn; u.aphCh = []; } u.aphCh.push(op.i); } break; }
     case 'readyRunes': { let k = 0; for (const r of p.runes) if (r.exh && k < op.n) { r.exh = false; k++; } log(G, `${G.names[pi]} readies ${k} rune${k === 1 ? '' : 's'}.`, pi); break; }
     case 'token': {
@@ -2667,6 +2691,13 @@ function runOp(G, op0) {
       let k = G.chain.length - 1; while (k >= 0 && G.chain[k].abil !== undefined) k--;
       // Decree of Rage: "This can't be countered."
       if (k >= 0 && C(G.O[G.chain[k].uid]).fx.statics.some(st => st.k === 'noCounter')) { log(G, `${C(G.O[G.chain[k].uid]).name} can't be countered.`, pi); break; }
+      // Crumbling Sands: "Counter a spell if an opponent has played another spell this turn."
+      if (k >= 0 && op.ifOppSpell) { const tc = G.O[G.chain[k].uid].ctl; const ok = G.P.some((q, j) => isEnemy(G, pi, j) && q.spTn === G.tn && (q.spN || 0) - (j === tc ? 1 : 0) >= 1); if (!ok) { log(G, `${sn}: no opponent has played another spell this turn, so nothing is countered.`, pi); break; } }
+      // Hard Bargain: "Counter a spell unless its controller pays {2}."
+      if (k >= 0 && op.unless) { const tc = G.O[G.chain[k].uid].ctl, plan = planPay(G, tc, abilCost({ cost: op.unless })), cn = C(G.O[G.chain[k].uid]).name;
+        if (plan && (G.bots[tc] || !G.P[tc])) { const pd = doPay(G, tc, plan); log(G, `${sn}: ${G.names[tc]} pays${pd ? ' (' + pd + ')' : ''}, so ${cn} isn't countered.`, pi); break; }
+        if (plan) { G.pend = { pi: tc, kind: 'choice', label: `${sn}: pay {${op.unless.e}} or ${cn} is countered.`, options: [`Pay {${op.unless.e}}`, `Let it be countered`], what: 'unlessPay', op: Object.assign({}, op, { unless: null }), cost: op.unless, sn, cn }; break; }
+        log(G, `${sn}: ${G.names[tc]} can't pay {${op.unless.e}}.`, pi); }
       // Hush: "Counter a spell with Power cost {A}{A} or more."
       if (k >= 0 && op.minP && (C(G.O[G.chain[k].uid]).p || 0) < op.minP) { log(G, `${C(G.O[G.chain[k].uid]).name} costs less than ${op.minP} Power, so it isn't countered.`, pi); break; }
       // Defy: "Counter a spell that costs no more than {4} and no more than {A}."
@@ -2828,6 +2859,7 @@ function resolveChoice(G, pi, P, i) {
     G.q.unshift(...op.ops.map(x => Object.assign(JSON.parse(JSON.stringify(x)), { src: op.src, ctl: op.ctl, here: op.here, via: op.via })));
     return;
   }
+  if (P.what === 'unlessPay') { if (i === 0) { const plan = planPay(G, P.pi, abilCost({ cost: P.cost })); if (plan) { const pd = doPay(G, P.pi, plan); log(G, `${P.sn}: ${G.names[P.pi]} pays${pd ? ' (' + pd + ')' : ''}, so ${P.cn} isn't countered.`, P.pi); return; } } G.q.unshift(P.op); return; }
   if (P.what === 'tuck') { const o = G.O[P.uid]; if (o && inPlay(o)) tuckTo(G, o, i === 0, P.sn); return; }
   if (P.what === 'shakedown') { const o = G.O[P.uid]; if (o && inPlay(o)) shakeDo(G, P.op, o, P.op.ctl, i === 1, P.sn); return; }
   if (P.what === 'pf') { pfDo(G, P.op.ctl, P.op.q, i, P.sn); return; }
@@ -2997,7 +3029,9 @@ function startTurn(G, pi) {
   p.tc = (p.tc || 0) + 1;
   // the last seat in turn order channels 1 extra rune on its first turn (duel: the second player);
   // in multiplayer the first player skips its first draw
-  const n = 2 + (!p.started && pi === lastSeat(G) ? 1 : 0);
+  let n = 2 + (!p.started && pi === lastSeat(G) ? 1 : 0);
+  // Sandstone Chimera: "While I'm at a battlefield, players only channel 1 rune at the start of their Channel Phase."
+  if (all(G, x => inPlay(x) && !x.fd && x.zone === 'bf' && C(x).fx.statics.some(s => s.k === 'channelOne')).length) { n = 1; log(G, `Sandstone Chimera: ${G.names[pi]} channels only 1 rune.`, pi); }
   channel(G, pi, n);
   if (!(nSeats(G) > 2 && !p.started && pi === G.first)) draw(G, pi, 1, true);
   p.started = true;
