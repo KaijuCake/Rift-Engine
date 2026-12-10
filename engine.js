@@ -411,6 +411,8 @@ const CFX = {
   'Wild Claw': { when: /Look at the top 5 cards of your Main Deck\. You may banish a unit or gear from among them and play it, reducing its Energy cost by \{5\}/i, f: fx => { fx.play = [{ op: 'revealPlay', n: 5, look: true, kind: 'UG', free: 'cut5', empAfter: true }]; fx.manual = []; } },
   'Conscription': { when: /Choose an enemy unit at a battlefield with 3 \{M\} or less\. If you paid the additional cost, choose any enemy unit/i, f: fx => { fx.play = [{ op: 'conscript', t: { side: 'enemy', kinds: ['U'], where: 'bf', n: 1, maxM: 3 } }]; if (fx.addl) fx.addl.playPaid = [{ op: 'conscript', t: { side: 'enemy', kinds: ['U'], where: 'bf', n: 1 } }]; fx.manual = []; } },
   'Heedless Resurrection': { when: /Play a unit from your trash that costs no more Energy and no more Power than the killed unit/i, f: fx => { fx.play = [{ op: 'heedless' }]; fx.manual = []; } },
+  'Square Up': { when: /\[Repeat\] — Discard 1.*Give a unit \[Assault 4\] this turn/i, f: (fx, c) => { c.kw.repeat = { e: 0, p: {}, any: 0, discard: 1 }; fx.play = [{ op: 'grant', k: 'assault', n: 4, t: { side: 'any', kinds: ['U'], where: 'any', n: 1 } }]; fx.manual = []; } },
+  'Cursed Sarcophagus': { when: /When you play this, banish all units from your trash\. \{T\}: Play a unit banished with this/i, f: fx => { fx.play = [{ op: 'sarcBan' }]; if (fx.abilities[0]) { fx.abilities[0].ops = [{ op: 'sarcPlay' }]; fx.abilities[0].manual = []; } fx.manual = []; } },
   // round 20
   'Undying Legion': { when: /You may play me from your trash for \{3\}\{Fury\}/i, f: fx => { fx.statics.push({ k: 'trashLegion', cost: { e: 3, p: { Fury: 1 }, any: 0 } }); fx.manual = []; } },
   'Forgotten Relic': { when: /When you play this or at the start of your Beginning Phase, \[Burn 1\]\. When you burn a unit this way/i, f: fx => { fx.play = [{ op: 'relic' }]; fx.begin = [{ op: 'relic' }]; fx.manual = []; } },
@@ -2256,7 +2258,7 @@ function playOptions(G, pi, uid) {
   const A = c.fx.addl, aOk = A ? addlOk(G, pi, o) : false;
   // additional-cost variants: an optional cost adds a variant, a mandatory one replaces the plain play; Repeat adds a variant
   const vars = (A && !A.opt ? [true] : [false].concat(A && aOk ? [true] : [])).filter(x => !x || aOk);
-  const reps = [false].concat(repCost(G, pi, o) ? [true] : []);
+  const rk0 = repCost(G, pi, o), reps = [false].concat(rk0 && (!rk0.discard || p.hand.filter(u => u !== uid).length >= rk0.discard) ? [true] : []); // Square Up: [Repeat] — Discard 1
   const can = (accel, hide, addl, repeat, x) => !!planPay(G, pi, playCost(G, pi, o, accel, hide, addl, repeat, x));
   const push = (base, accel, x) => { for (const ad of vars) for (const rp of reps) if (can(accel, false, ad, rp, Object.assign({}, base, x || {}))) out.push(Object.assign({}, base, accel ? { accel: true } : {}, ad ? { addl: true } : {}, rp ? { repeat: true } : {}, x || {})); };
   if (c.type === 'U') {
@@ -2578,6 +2580,7 @@ function play(G, pi, a) {
     else if (flowed) { p.trash.splice(p.trash.indexOf(o.uid), 1); }
     else if (opt.ban) { p.banish.splice(p.banish.indexOf(o.uid), 1); o.bpPi = undefined; }
     if (opt.addl) payAddl(G, pi, o);
+    if (opt.repeat) { const rk = repCost(G, pi, o); if (rk && rk.discard) G.q.push({ op: 'discard', n: rk.discard, src: o.uid, ctl: pi, here: -1 }); } // round 21: Square Up
   } else if (opt.accel) {
     const ac = doPay(G, pi, planPay(G, pi, accelCost(G, pi, c)));
     log(G, `${G.names[pi]} pays to accelerate ${c.name} (Rek'Sai)${ac ? ' (' + ac + ')' : ''}.`, pi);
@@ -4736,6 +4739,17 @@ function runOp(G, op0) {
       const k = src && src.costKill; if (!k) { log(G, `${sn}: no unit was killed for it.`, pi); break; }
       G.q.unshift({ op: 'freePlay', from: 'trash', kind: 'U', maxE: k.e, maxP: k.p, free: 'all', src: op.src, ctl: pi, here: -1, via: op.via }); break;
     }
+    case 'sarcBan': { // Cursed Sarcophagus: banish all units from your trash
+      const us = p.trash.filter(u => C(G.O[u]).type === 'U' && !G.O[u].tok);
+      for (const u of us) { const x = G.O[u]; banishCard(G, x, 'with Cursed Sarcophagus'); x.sarc = op.src; }
+      log(G, `${sn} banishes ${us.length} unit${us.length === 1 ? '' : 's'} from ${G.names[pi] === 'You' ? 'your' : G.names[pi] + "'s"} trash.`, pi); break;
+    }
+    case 'sarcPlay': { // Cursed Sarcophagus: {T}: play a unit banished with this, paying its costs
+      const us = (p.banish || []).filter(u => G.O[u].sarc === op.src && G.O[u].zone === 'banish' && planPay(G, pi, playCost(G, pi, G.O[u]))).sort((x, y) => (C(G.O[y]).e || 0) - (C(G.O[x]).e || 0)).slice(0, 8);
+      if (!us.length) { log(G, `${sn}: no unit banished with it that ${G.names[pi]} can pay for.`, pi); break; }
+      const P = { pi, kind: 'choice', label: `${sn}: play a unit banished with it (you pay its cost)`, options: us.map(u => `Play ${C(G.O[u]).name}`).concat(['Don\'t play']), what: 'sarcPlay', L: us };
+      if (G.bots[pi]) resolveChoice(G, pi, P, 0); else G.pend = P; break;
+    }
     // ---- round 18 ----
     case 'udyr': { // Udyr, Wildman: one mode he hasn't chosen this turn
       if (!src) break; if (src.udyrTn !== G.tn) { src.udyrTn = G.tn; src.udyrSet = []; }
@@ -5115,6 +5129,11 @@ function resolveChoice(G, pi, P, i) {
     const s = G.O[P.op.src]; if (s) { s.feline = P.L[i]; log(G, `Fallen Feline names ${P.L[i]}.`, pi); }
   } else if (P.what === 'kennenFlow') {
     const x = G.O[P.L[i]]; if (x) { x.flowTn = G.tn; log(G, `${C(x).name} has Flow this turn.`, pi); }
+  } else if (P.what === 'sarcPlay') {
+    const u = P.L[i]; if (u === undefined || !G.O[u] || G.O[u].zone !== 'banish') { log(G, `${G.names[pi]} doesn't play anything.`, pi); return; }
+    const plan = planPay(G, pi, playCost(G, pi, G.O[u])); if (!plan) { log(G, `${G.names[pi]} can't pay for ${C(G.O[u]).name}.`, pi); return; }
+    const paid = doPay(G, pi, plan); G.O[u].sarc = undefined; G.P[pi].played++; if (paid) log(G, `${G.names[pi]} pays ${paid}.`, pi);
+    freePut(G, pi, u, { free: 'all', watch: true });
   } else if (P.what === 'wcEmp') {
     const b = G.O[P.uid]; if (i === 0 && b && inPlay(b) && !b.emp) empower(G, b, pi);
   } else if (P.what === 'relic') {

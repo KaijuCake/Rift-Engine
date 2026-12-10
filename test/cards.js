@@ -2140,4 +2140,19 @@ function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type ===
   check(G.log.some(x => /kills Mega-Mech/.test(x.t || x.m || x)) && (ht.zone === 'base' || hk.zone === 'base'), 'Heedless Resurrection kills a unit and plays one from the trash');
 }
 
+/* round 21b */
+{
+  let G;
+  // Square Up: Repeat by discarding 1
+  G = setup(); const sq = give(G, 0, 'Square Up'); payFor(G, 0, sq); const su = give(G, 0, 'Mega-Mech', 'base'); G.P[0].hand = [sq.uid];
+  check(!opts(G, 0, sq).some(x => x.repeat), 'Square Up: no Repeat without another card'); const extra = give(G, 0, 'Clockwork Keeper');
+  check(opts(G, 0, sq).some(x => x.repeat), 'Square Up: Repeat with a card to discard');
+  cast(G, 0, sq, x => x.repeat); drainT(G, P => [su.uid]); settleChain(G); drainT(G, P => [su.uid]);
+  check(extra.zone === 'trash' && (su.grant.assault || 0) >= 8, 'Square Up with Repeat: discard 1, Assault 8');
+  // Cursed Sarcophagus: banish trash units, then {T} to play one paying its cost
+  G = setup(); G.bots[0] = true; const st = give(G, 0, 'Clockwork Keeper', 'trash'); const sg = give(G, 0, 'Cursed Sarcophagus'); payFor(G, 0, sg); cast(G, 0, sg); drainT(G);
+  check(st.zone === 'banish' && st.sarc === sg.uid, 'Cursed Sarcophagus banishes trash units');
+  payFor(G, 0, st); RB.act(G, 0, { t: 'ability', uid: sg.uid, i: 0 }); drainT(G); check(st.zone === 'base', 'Cursed Sarcophagus: {T} plays a banished unit');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
