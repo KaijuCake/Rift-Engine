@@ -26,7 +26,7 @@ const teamScore = (G, pi) => (G.teamPts ? G.teamPts[teamOf(G, pi)] : G.P[pi].pts
 const lastSeat = G => (G.first + nSeats(G) - 1) % nSeats(G);
 const C = o => CARDS[o.c];
 const inPlay = o => o && (o.zone === 'base' || o.zone === 'bf');
-const isUnit = o => C(o).type === 'U' && !o.fd;
+const isUnit = o => (C(o).type === 'U' || !!o.oriU) && !o.fd; // round 26: Orianna, Lady of Clockwork makes a gear a unit
 const all = (G, f) => Object.values(G.O).filter(f);
 const unitsAt = (G, bf, pi) => all(G, o => o.zone === 'bf' && o.bf === bf && isUnit(o) && (pi === undefined || o.ctl === pi));
 /* units at a battlefield controlled by pi's enemies / by pi or pi's teammates */
@@ -83,7 +83,7 @@ function makeGearTokens(G, pi, name, n, ready, here, sn) {
 }
 /* battlefields a gear token with [Deploy] can be played to: ones you control or nobody controls */
 function deployBfs(G, pi) { return G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl === pi || (G.bfs[i].ctrl === null && !allyBlocked(G, pi, i))); }
-function resetObj(o) { if (o.origC !== undefined) { o.c = o.origC; o.origC = undefined; o.specG = undefined; } Object.assign(o, { emp: false, eq: 0, eqB: undefined, by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined, so: undefined, tkw: undefined, flour: undefined, noMoveTn: undefined, dblTn: undefined, grimTn: undefined, shroudTn: undefined, mvTn: undefined, mvN: 0, decTn: undefined, swTn: undefined, banTn: undefined, guilTn: undefined, hurtTn: undefined }); }
+function resetObj(o) { if (o.origC !== undefined) { o.c = o.origC; o.origC = undefined; o.specG = undefined; } Object.assign(o, { oriU: false, emp: false, eq: 0, eqB: undefined, by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined, so: undefined, tkw: undefined, flour: undefined, noMoveTn: undefined, dblTn: undefined, grimTn: undefined, shroudTn: undefined, mvTn: undefined, mvN: 0, decTn: undefined, swTn: undefined, banTn: undefined, guilTn: undefined, hurtTn: undefined }); }
 
 function newGame(decks, opts) {
   const n = decks.length;
@@ -280,7 +280,7 @@ function selfWhen(G, o, w) {
 function might(G, o, role) {
   if (!isUnit(o)) return 0;
   const c = C(o), p = G.P[o.ctl];
-  let m = (o.mb !== undefined ? o.mb : c.m) + (o.buff ? (c.fx.statics.some(s => s.k === 'anyBuffs') ? o.buff : 1) + (G && G.P && G.P[o.ctl] && G.P[o.ctl].buffPlusTn === G.tn ? 1 : 0) : 0) + o.eq;
+  let m = (o.mb !== undefined ? o.mb : c.type !== 'U' && o.oriU ? (c.e || 0) : c.m) + (o.buff ? (c.fx.statics.some(s => s.k === 'anyBuffs') ? o.buff : 1) + (G && G.P && G.P[o.ctl] && G.P[o.ctl].buffPlusTn === G.tn ? 1 : 0) : 0) + o.eq;
   // Brutalizer: the unit it was attached to this turn has +2 Might on top of the Equipment's +1
   if (o.eq) m += 2 * brutal(G, o);
   if (o.eq && c.fx.statics.some(s => s.k === 'eqDouble')) m += o.eq; // round 13: Gearhead
@@ -508,6 +508,7 @@ function friendlySrcs(G, pi) { const p = G.P[pi]; return all(G, x => inPlay(x) &
 /* [Flow] COST: a spell in your trash can be played for its Flow cost, then it's banished. Kennen gives one Flow equal to its cost for a turn. */
 function flowCost(G, o) {
   const c = C(o); if (!c) return null;
+  if (G.P[o.own] && o.zone === 'trash' && hasSt(G, o.own, 'riches') && ['U', 'S', 'G'].includes(c.type)) return { e: c.e || 0, p: {}, any: 0, dom: true }; // round 26: Endless Riches
   if (c.type === 'U') { const st = c.fx.statics.find(s => s.k === 'trashLegion'); return st && G.P[o.own] && G.P[o.own].played > 0 ? Object.assign({}, st.cost, { p: Object.assign({}, st.cost.p) }) : null; } // round 20: Undying Legion
   if (c.type !== 'S') return null;
   if (c.kw.flow) return c.kw.flow;
@@ -842,7 +843,7 @@ function abilityOptions(G, pi, uid) {
     if (!planPay(G, pi, abilCost(a, G, pi, o))) return;
     res.push(i);
   });
-  if (C(o).kw.equipCost && inPlay(o) && win === 'main' && baseUnits(G, pi).concat(all(G, x => x.zone === 'bf' && x.ctl === pi && isUnit(x))).length) {
+  if (C(o).kw.equipCost && !o.oriU && inPlay(o) && win === 'main' && baseUnits(G, pi).concat(all(G, x => x.zone === 'bf' && x.ctl === pi && isUnit(x))).length) {
     // round 23: equip costs with extras (exhaust or kill a friendly unit, recycle, XP), a second way to pay (Blade of the Exile),
     // and Hextech Gauntlets ("This ability's Energy cost is reduced by the Might of the unit you choose")
     for (const [id, ec] of [['equip', C(o).kw.equipCost], ['equip2', C(o).kw.equipAlt]]) if (ec && equipCostOk(G, pi, o, ec)) res.push(id);
@@ -897,7 +898,7 @@ function hasResponse(G, pi) {
 /* ------------------------------------------------------------ actions */
 function act(G, pi, a) {
   try {
-    meta(G); karmaSnap(G);
+    meta(G); karmaSnap(G); richesSnap(G);
     const r = act_(G, pi, a);
     if (r && r.err) return r;
     settle(G);
@@ -1768,7 +1769,7 @@ function dealsCombat(G, o, role) {
     if (!s.unless) return false;
     const here = all(G, x => inPlay(x) && x.uid !== o.uid && x.ctl === o.ctl && x.zone === o.zone && x.bf === o.bf);
     if (s.unless === 'gearHere' && !here.some(x => C(x).type === 'G')) return false;
-    if (s.unless === 'oneOther' && !(o.zone === 'bf' && here.filter(x => C(x).type === 'U').length === 1)) return false;
+    if (s.unless === 'oneOther' && !(o.zone === 'bf' && here.filter(x => isUnit(x)).length === 1)) return false;
   }
   if (o.zone === 'bf') {
     const m = might(G, o, role);
@@ -1776,7 +1777,7 @@ function dealsCombat(G, o, role) {
   }
   return true;
 }
-function unitsAtAll(G, bf) { return all(G, x => inPlay(x) && x.zone === 'bf' && x.bf === bf && C(x).type === 'U' && !x.fd); }
+function unitsAtAll(G, bf) { return all(G, x => inPlay(x) && x.zone === 'bf' && x.bf === bf && isUnit(x)); }
 function combatTotal(G, units, role) { return units.filter(o => dealsCombat(G, o, role)).reduce((s, o) => s + might(G, o, role), 0); }
 function combat(G, bf, att, A, D) {
   const aTot = combatTotal(G, A, 'att');
@@ -2181,7 +2182,8 @@ function cands(G, op) {
   const t = op.t, src = op.src && G.O[op.src];
   return all(G, o => {
     if (!inPlay(o) || o.fd) return false;
-    const k = C(o).type; if (!t.kinds.includes(k)) return false;
+    const k = C(o).type; if (!t.kinds.includes(k) && !(o.oriU && t.kinds.includes('U'))) return false;
+    if (t.notAtt && o.att) return false;
     if (k === 'G' && o.att) { /* attached gear still targetable */ }
     // friendly = same team (2v2 teammates included), enemy = another team
     if (t.side === 'enemy' && !isEnemy(G, o.ctl, op.ctl)) return false;
@@ -2925,6 +2927,36 @@ function runOp(G, op0) {
       if (G.bots[pi]) resolveChoice(G, pi, P, (c.e || 0) > G.P[pi].runes.length ? 0 : 1); else G.pend = P; break; }
     case 'nocOffer': { const o = G.O[op.uid]; if (!o || (o.zone !== 'deck' && o.zone !== 'trash')) break; G.q.unshift({ op: 'mayPay', cost: { e: 0, p: {}, any: 1 }, ops: [{ op: 'nocPlay', uid: op.uid }], src: op.uid, ctl: pi, here: -1, via: C(o).name, label: `${C(o).name}: pay {A} to banish it and play it?` }); break; }
     case 'nocPlay': { const o = G.O[op.uid]; if (!o || (o.zone !== 'deck' && o.zone !== 'trash')) break; banishCard(G, o, 'Nocturne'); log(G, `${G.names[pi]} banishes ${C(o).name} and plays it for {A}.`, pi); castFree(G, pi, op.uid, { free: 'all' }); break; }
+    // round 26: Divine Judgment ("Each player chooses 2 units, 2 gear, 2 runes, and 2 cards in their hands. Recycle the rest.")
+    case 'divine': {
+      const subs = [];
+      for (let k = 0; k < G.P.length; k++) { const q = (pi + k) % G.P.length;
+        for (const kind of ['U', 'G']) { const mine = all(G, x => inPlay(x) && !x.fd && x.ctl === q && (kind === 'U' ? isUnit(x) : C(x).type === 'G' && !x.oriU)).length;
+          if (mine > 2) subs.push({ op: 'djKeep', kind, label: `${sn}: choose 2 ${kind === 'U' ? 'units' : 'gear'} to keep (the rest are recycled)`, t: { side: 'friend', forced: true, kinds: [kind], where: 'any', n: 2 }, src: op.src, ctl: q, here: -1, via: op.via }); }
+        subs.push({ op: 'djRest', src: op.src, ctl: q, here: -1, via: op.via }); }
+      G.q.unshift(...subs); break; }
+    case 'djKeep': { const keep = T.map(o => o.uid), gone = all(G, x => inPlay(x) && !x.fd && x.ctl === pi && !keep.includes(x.uid) && (op.kind === 'U' ? isUnit(x) : C(x).type === 'G' && !x.oriU));
+      for (const o of gone) { const own = G.P[o.own]; leftBoard(G, o, o.ctl); trashObj(G, o); if (!o.tok && own.trash.includes(o.uid)) { own.trash.splice(own.trash.indexOf(o.uid), 1); o.zone = 'deck'; own.deck.push(o.uid); } }
+      if (gone.length) log(G, `${sn}: ${G.names[pi]} keeps ${T.map(nm).join(' and ') || 'nothing'} and recycles ${gone.map(o => C(o).name).join(', ')}.`, pi); break; }
+    case 'djRest': {
+      const rs = p.runes.map((r, i) => i).sort((a, b) => (p.runes[a].exh ? 1 : 0) - (p.runes[b].exh ? 1 : 0)), keepR = rs.slice(0, 2);
+      const goneR = p.runes.filter((r, i) => !keepR.includes(i)); p.runes = p.runes.filter((r, i) => keepR.includes(i)); for (const r of goneR) p.runeDeck.push(r.c);
+      const hv = u => (C(G.O[u]).e || 0) + (C(G.O[u]).p || 0), keepH = p.hand.slice().sort((a, b) => hv(b) - hv(a)).slice(0, 2), goneH = p.hand.filter(u => !keepH.includes(u));
+      for (const u of goneH) { const o = G.O[u]; p.hand.splice(p.hand.indexOf(u), 1); resetObj(o); o.zone = 'deck'; p.deck.push(u); }
+      if (goneR.length || goneH.length) log(G, `${sn}: ${G.names[pi]} keeps 2 runes and ${keepH.length} card${keepH.length === 1 ? '' : 's'} in hand, and recycles ${goneR.length} rune${goneR.length === 1 ? '' : 's'} and ${goneH.length} card${goneH.length === 1 ? '' : 's'}.`, pi); break; }
+    // round 26: Endless Riches ("When you play this, banish your hand and trash, then [Burn 7].")
+    case 'riches': {
+      const gone = p.hand.concat(p.trash); for (const u of gone) banishCard(G, G.O[u], sn);
+      (G.rz = G.rz || {})[pi] = { d: p.deck.slice(), t: p.trash.slice() };
+      G.q.unshift({ op: 'mill', n: 7, src: op.src, ctl: pi, here: -1, via: op.via }); break; }
+    // round 26: Orianna, Lady of Clockwork ("you may pay {1} to choose a friendly gear. It becomes a unit gear with Might equal to its Energy cost until you choose another gear with me.")
+    case 'oriStart': {
+      const gs = all(G, x => inPlay(x) && !x.fd && x.ctl === pi && C(x).type === 'G' && !x.att);
+      const cur = G.O[p.oriG]; if (!gs.length || (G.bots[pi] && cur && inPlay(cur) && cur.oriU)) break;
+      G.q.unshift({ op: 'mayPay', cost: { e: 1, p: {}, any: 0 }, ops: [{ op: 'oriPick', label: `${sn}: choose a friendly gear to become a unit`, t: { side: 'friend', forced: true, kinds: ['G'], where: 'any', n: 1, notAtt: true } }], src: op.src, ctl: pi, here: -1, via: op.via }); break; }
+    case 'oriPick': { const o = T[0]; if (!o) break; const old = G.O[p.oriG];
+      if (old && old !== o && old.oriU) { old.oriU = false; if (inPlay(old) && old.zone === 'bf') { old.zone = 'base'; old.bf = -1; } old.dmg = 0; log(G, `${sn}: ${nm(old)} is a gear again.`, pi); }
+      o.oriU = true; p.oriG = o.uid; log(G, `${sn}: ${nm(o)} becomes a unit with ${C(o).e || 0} might.`, pi); break; }
     case 'rumbleRec': { const o = T[0]; if (!o) break; const m = Math.max(0, might(G, o)), own = G.P[o.own];
       log(G, `${sn}: ${G.names[pi]} recycles ${nm(o)}.`, pi); leftBoard(G, o, o.ctl); trashObj(G, o);
       if (!o.tok) { own.trash.splice(own.trash.indexOf(o.uid), 1); o.zone = 'deck'; own.deck.push(o.uid); }
@@ -3900,7 +3932,8 @@ function startTurn(G, pi) {
   // Sandstone Chimera: "While I'm at a battlefield, players only channel 1 rune at the start of their Channel Phase."
   if (all(G, x => inPlay(x) && !x.fd && x.zone === 'bf' && C(x).fx.statics.some(s => s.k === 'channelOne')).length) { n = 1; log(G, `Sandstone Chimera: ${G.names[pi]} channels only 1 rune.`, pi); }
   channel(G, pi, n);
-  if (!(nSeats(G) > 2 && !p.started && pi === G.first)) draw(G, pi, 1, true);
+  if (hasSt(G, pi, 'riches')) log(G, `Endless Riches: ${G.names[pi]} skips their Draw Phase.`, pi); // round 26
+  else if (!(nSeats(G) > 2 && !p.started && pi === G.first)) draw(G, pi, 1, true);
   p.started = true;
   emptyPool(G, pi);
   // round 17: "at the start of your next Main Phase" (Blue Sentinel, Iascylla) and "At the start of your Main Phase" (Bottled Constellation)
@@ -3908,6 +3941,7 @@ function startTurn(G, pi) {
   for (const d of (p.mainQ || [])) G.q.push(...d.ops.map(x => Object.assign(JSON.parse(JSON.stringify(x)), { src: d.src, ctl: pi, here: d.here, via: d.via })));
   p.mainQ = [];
   for (const x of all(G, y => inPlay(y) && !y.fd && y.ctl === pi && C(y).fx.mainStart)) queueOps(G, C(x).fx.mainStart, x, pi);
+  if (p.legend && G.O[p.legend] && C(G.O[p.legend]).fx.mainStart) queueOps(G, C(G.O[p.legend]).fx.mainStart, G.O[p.legend], pi); // round 26: Orianna, Lady of Clockwork
   processQ(G);
   G.inBegin = null;
 }
@@ -3948,6 +3982,16 @@ function fioraScan(G) {
     for (const x of L) { const now = might(G, x) >= 5; if (now && !seen[x.uid] && !first && x.exh) G.q.push({ op: 'mayPay', cost: { e: 0, p: { Order: 1 }, any: 0 }, ops: [{ op: 'readyUid', uid: x.uid }], src: f.uid, ctl: f.ctl, here: -1, via: C(f).name }); seen[x.uid] = now; } }
 }
 /* round 25: Karma, Channeler ("When you recycle one or more cards to your Main Deck, buff a friendly unit.") */
+// round 26: Endless Riches: "If a card would go to your trash from anywhere other than your Main Deck, banish it instead."
+function richesSnap(G) { G.rz = {}; for (let q = 0; q < G.P.length; q++) if (hasSt(G, q, 'riches')) G.rz[q] = { d: G.P[q].deck.slice(), t: G.P[q].trash.slice() }; }
+function richesCheck(G) {
+  for (let q = 0; q < G.P.length; q++) {
+    if (!hasSt(G, q, 'riches')) { if (G.rz) delete G.rz[q]; continue; }
+    const prev = G.rz && G.rz[q], p = G.P[q];
+    if (prev) for (const u of p.trash.slice()) if (!prev.t.includes(u) && !prev.d.includes(u)) banishCard(G, G.O[u], 'Endless Riches');
+    (G.rz = G.rz || {})[q] = { d: p.deck.slice(), t: p.trash.slice() };
+  }
+}
 function karmaSnap(G) { for (let q = 0; q < G.P.length; q++) { if (hasSt(G, q, 'karma')) (G.ks = G.ks || {})[q] = G.P[q].deck.slice(); else if (G.ks) delete G.ks[q]; } }
 function karmaCheck(G) {
   let hit = false;
@@ -3962,7 +4006,7 @@ function karmaCheck(G) {
 function settle(G) {
   let guard = 0;
   while (guard++ < 200 && G.win === null) {
-    processQ(G); cleanup(G); if (karmaCheck(G)) continue;
+    processQ(G); cleanup(G); richesCheck(G); if (karmaCheck(G)) continue;
     // Renekton, Brute: "When my Might becomes 10 or more, empower me."
     for (const o of all(G, x => inPlay(x) && !x.emp && !x.fd && C(x).fx.statics.some(st => st.k === 'mightEmp' && might(G, x) >= st.n))) empower(G, o, o.ctl);
     fioraScan(G);
@@ -4067,6 +4111,7 @@ function botTargets(G, pi, P) {
     if (op.op === 'pick' && vsU) s += (might(G, o) - o.dmg <= might(G, vsU) ? 20 : -5) + (might(G, vsU) - vsU.dmg > might(G, o) ? 10 : -10);
     if (op.op === 'pick' && !op.harm) s += 3 * might(G, o);
     if (op.op === 'ready' && !o.exh) s -= 30;
+    if (op.op === 'oriPick') s += 5 * (C(o).e || 0);
     if (op.op === 'mightX' && /^base\d$/.test(op.x)) { const d = +op.x.slice(4) - (o.mb !== undefined ? o.mb : C(o).m); return [u, mine ? d * 10 : -d * 10]; } // Lulu: raise a small friend, shrink a big enemy
     if (op.op === 'heal' && !o.dmg) s -= 30;
     if (op.op === 'buff' && o.buff) s -= 30;

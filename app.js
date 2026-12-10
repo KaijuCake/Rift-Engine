@@ -1148,9 +1148,9 @@ function cardHtml(o, extra, xs) {
   if (extra) cls.push(extra);
   let mt = '', gear = [], role, mv = '';
   const live = o.zone === 'base' || o.zone === 'bf';
-  if (c.type === 'U' && !o.fd) {
+  if ((c.type === 'U' || o.oriU) && !o.fd) {
     role = live ? RB.combatRole(G, o) : undefined;
-    const m = live ? RB.might(G, o, role) : c.m, base = o.mb !== undefined ? o.mb : c.m; mv = m;
+    const m = live ? RB.might(G, o, role) : c.m, base = o.mb !== undefined ? o.mb : c.type === 'U' ? c.m : (c.e || 0); mv = m;
     const asl = role === 'att' ? RB.kwOf(G, o, 'assault') : 0;
     mt = `<span class="mt ${m > base ? 'up' : m < base ? 'dn' : ''}" title="Might ${m}${asl ? ` (Assault +${asl} while attacking)` : ''}">${m}</span>`;
     if (live) gear = Object.values(G.O).filter(g => g.att === o.uid);
@@ -1335,7 +1335,7 @@ function renderGame() {
   S.dmgPrev = P0 && P0.kind === 'dmg' && P0.pi === me && myTurnUI(G, me) && P0.need ? RB.dmgSplit(P0, S.picks.filter(u => P0.cands.includes(u))).res : null;
   const withGear = o => cardHtml(o, cardState(o)) + objs.filter(g => g.att === o.uid).map(g => cardHtml(g, 'attached ' + cardState(g))).join('');
   const atBf = (pi, i) => objs.filter(o => o.zone === 'bf' && o.ctl === pi && o.bf === i && !o.att);
-  const tot = (pi, i) => atBf(pi, i).filter(o => C_(o).type === 'U' && !o.fd).reduce((s, o) => s + RB.might(G, o, RB.combatRole(G, o)), 0);
+  const tot = (pi, i) => atBf(pi, i).filter(o => (C_(o).type === 'U' || o.oriU) && !o.fd).reduce((s, o) => s + RB.might(G, o, RB.combatRole(G, o)), 0);
   const DP = G.pend && G.pend.kind === 'dest' && G.pend.pi === me && myTurnUI(G, me) ? G.pend : null;
   const destHere = i => DP && DP.dests.some(d => String(d) === String(i)) ? `<button class="btn pri go" data-act="destc" data-v="${i}">Move ${esc(card(G.O[DP.uid].c).name.split(',')[0])} here</button>` : '';
   const lanes = S.layout === 'lanes', LS = lanes ? '<span class="lslot" aria-hidden="true"></span>' : '';
@@ -3907,7 +3907,7 @@ function openCard(uid) {
   let h = hidden ? '<h2 class="cn">Face-down card</h2><p class="muted">Hidden from you.</p>' : cardInfo(c);
   const back = S.cardBack; S.cardBack = null;
   if (back) h = `<button class="btn sm" data-act="${back.act}" ${back.p !== undefined ? `data-p="${back.p}"` : ''} style="margin-bottom:10px">‹ Back to ${esc(back.label)}</button>` + h;
-  if (!hidden && c.type === 'U' && (o.zone === 'base' || o.zone === 'bf')) {
+  if (!hidden && (c.type === 'U' || o.oriU) && (o.zone === 'base' || o.zone === 'bf')) {
     const role = RB.combatRole(G, o), asl = role === 'att' ? RB.kwOf(G, o, 'assault') : 0;
     const shl = RB.kwOf(G, o, 'shield'), prv = o.prevTn === G.tn && o.prevN > 0 ? o.prevN : 0;
     h += `<p class="tl">Now: might ${RB.might(G, o, role)}${asl ? ` (Assault +${asl} while attacking)` : ''}${shl ? ` · Shield ${shl} (+${shl} might while defending)` : ''}${prv ? ` · the next ${prv} damage this turn is prevented` : o.prevent === G.tn ? ' · the next damage this turn is prevented' : ''}${o.dmg ? ', damage ' + o.dmg : ''}${o.exh ? ', exhausted' : ', ready'}${o.emp ? ', Empowered' : ''}${o.buff ? ', buffed' : ''}${o.stun ? ', stunned' : ''}${Object.keys(o.grant).length ? ', has ' + Object.keys(o.grant).join(', ') : ''}</p>`;
@@ -4148,8 +4148,8 @@ function zoomTarget(el) {
 function zoomStatus(t) {
   const o = t.o, c = t.c, bits = [];
   if (t.bf) bits.push(t.bf.ctrl === null ? 'Uncontrolled' : 'Controlled by ' + S.G.names[t.bf.ctrl]);
-  if (o && c.type === 'U' && (o.zone === 'base' || o.zone === 'bf')) {
-    const role = RB.combatRole(S.G, o), m = RB.might(S.G, o, role), base = o.mb !== undefined ? o.mb : c.m, asl = role === 'att' ? RB.kwOf(S.G, o, 'assault') : 0;
+  if (o && (c.type === 'U' || o.oriU) && (o.zone === 'base' || o.zone === 'bf')) {
+    const role = RB.combatRole(S.G, o), m = RB.might(S.G, o, role), base = o.mb !== undefined ? o.mb : c.type === 'U' ? c.m : (c.e || 0), asl = role === 'att' ? RB.kwOf(S.G, o, 'assault') : 0;
     bits.push(`Might ${m}${m !== base ? ` (printed ${base})` : ''}`);
     if (asl) bits.push(`Assault +${asl} while attacking`);
     for (const g of Object.values(S.G.O)) if (g.att === o.uid) bits.push(`Equipped: ${card(g.c).name} (${sgn(eqBon(g))})`);

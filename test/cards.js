@@ -2300,4 +2300,38 @@ function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type ===
   const k1 = RB.playCost(G, 0, ps), rn = k => k.reqs.reduce((a, r) => a + r.n, 0); check(rn(k1) === rn(k0) - 1, 'Sandswept Tomb: {A} less with a unit there');
 }
 
+/* round 26 */
+{
+  let G;
+  // Divine Judgment: keep 2 units, 2 gear, 2 runes and 2 cards; recycle the rest
+  G = setup(); G.bots[1] = true; const dj = give(G, 0, 'Divine Judgment'); const us = [3, 4, 5].map(() => give(G, 0, 'Clockwork Keeper', 'base')); const eu = [1, 2, 3].map(() => give(G, 1, 'Clockwork Keeper', 'base'));
+  for (let k = 0; k < 3; k++) give(G, 0, 'Clockwork Keeper'); runes(G, 0, ['Order', 'Order', 'Order', 'Order', 'Order', 'Order', 'Order', 'Order', 'Order']);
+  const d0 = G.P[0].deck.length; cast(G, 0, dj); settleChain(G);
+  check(G.pend && G.pend.kind === 'target' && G.pend.n === 2 && G.pend.pi === 0, 'Divine Judgment: you choose 2 units');
+  RB.act(G, 0, { t: 'answer', uids: [us[0].uid, us[1].uid] }); drainT(G);
+  check(us[0].zone === 'base' && us[1].zone === 'base' && us[2].zone === 'deck', 'Divine Judgment: the third unit is recycled');
+  check(eu.filter(o => o.zone === 'base').length === 2 && eu.filter(o => o.zone === 'deck').length === 1, 'Divine Judgment: the opponent keeps 2 units too');
+  check(G.P[0].runes.length === 2 && G.P[0].hand.length === 2, 'Divine Judgment: 2 runes and 2 cards in hand stay');
+  // Endless Riches: banish hand and trash, burn 7, skip draw, play from trash, banish instead of trash
+  G = setup(); const er = give(G, 0, 'Endless Riches'); give(G, 0, 'Clockwork Keeper'); const vk = give(G, 0, 'Clockwork Keeper', 'base'); const tr = give(G, 0, 'Clockwork Keeper', 'trash'); runes(G, 0, ['Fury', 'Fury', 'Fury', 'Fury', 'Fury']);
+  cast(G, 0, er); drainT(G);
+  check(er.zone === 'base' && G.P[0].hand.length === 0 && tr.zone === 'banish' && G.P[0].trash.length === 7, 'Endless Riches: hand and trash banished, then burn 7');
+  const tu = G.O[G.P[0].trash.find(u => byName('Clockwork Keeper') && RB.cards()[G.O[u].c].type === 'U')];
+  if (tu) { runes(G, 0, ['Fury', 'Fury', 'Fury', 'Fury', 'Fury', 'Fury']); check(RB.playOptions(G, 0, tu.uid).length > 0, 'Endless Riches: you may play cards from your trash'); }
+  runOps(G, [{ op: 'kill', tg: [vk.uid], t: { side: 'any', kinds: ['U'], where: 'any', n: 1 } }]);
+  check(vk.zone === 'banish', 'Endless Riches: a unit that dies is banished instead');
+  const h0 = G.P[0].hand.length; RB.act(G, 0, { t: 'end' }); drainT(G); RB.act(G, 1, { t: 'end' }); drainT(G);
+  check(G.P[0].hand.length === h0, 'Endless Riches: skip your Draw Phase');
+  // Orianna, Lady of Clockwork: pay {1} to make a gear a unit with Might equal to its cost
+  G = setup(); G.P[0].legend && (G.O[G.P[0].legend].c = byName('Orianna, Lady of Clockwork').i);
+  const g1 = give(G, 0, "Doran's Shield", 'base'), g2 = give(G, 0, 'Serrated Dirk', 'base');
+  runOps(G, [{ op: 'oriPick', tg: [g1.uid], t: { side: 'friend', kinds: ['G'], where: 'any', n: 1 } }]);
+  check(RB.might(G, g1) === (RB.cards()[g1.c].e || 0) && RB.moveOptions(G, 0, g1.uid).length > 0, 'Orianna: the gear is a unit that can move');
+  runOps(G, [{ op: 'oriPick', tg: [g2.uid], t: { side: 'friend', kinds: ['G'], where: 'any', n: 1 } }]);
+  check(!g1.oriU && g2.oriU && RB.might(G, g1) === 0, 'Orianna: choosing another gear ends the first');
+  G = setup(); G.O[G.P[0].legend].c = byName('Orianna, Lady of Clockwork').i; const g3 = give(G, 0, "Doran's Shield", 'base'); runes(G, 0, ['Calm']);
+  G.q.push({ op: 'oriStart', ctl: 0, src: null, here: -1 }); RB.settle(G); check(G.pend && G.pend.what === 'mayPay', 'Orianna: asks to pay {1} at the start of the Main Phase'); RB.act(G, 0, { t: 'answer', choice: 0 }); drainT(G);
+  check(g3.oriU === true, 'Orianna: paying makes the gear a unit');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
