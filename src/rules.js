@@ -586,7 +586,7 @@ function playCost(G, pi, o, accel, hide, addl, repeat, x) {
   if (accel) { e += 1; reqs.push({ doms: c.dom.length ? [c.dom[0]] : DOMAINS, n: 1 }); ezCut({ e: 1, p: { x: 1 } }); }
   // round 22: variable additional costs
   const VC = c.fx.vc;
-  if (VC && x && x.vk) { if (VC.kind === 'powerX') reqs.push({ doms: DOMAINS, n: +x.vk }); else powCut += +x.vk; }
+  if (VC && x && x.vk) { if (VC.kind === 'powerX') reqs.push({ doms: DOMAINS, n: +x.vk }); else if (VC.kind === 'repN') { for (const k of VC.costs.slice(0, +x.vk)) addCost(k); } else powCut += +x.vk; }
   if (VC && x && x.vu && !VC.noCut && G.O[x.vu]) { const vc = C(G.O[x.vu]); e = Math.max(0, e - (vc.e || 0)); powCut += vc.p || 0; }
   if (powAdd) reqs.push({ doms: DOMAINS, n: powAdd });
   if (x && x.roost) reqs.push({ doms: DOMAINS, n: 2 }); // round 20: Dragon Roost
@@ -680,6 +680,7 @@ function speedOk(win, c, extra) {
 /* round 22: candidates for a variable additional cost (units to kill, buffed units, units Chronobreak can banish) */
 function vcCands(G, pi, o) {
   const V = C(o).fx.vc; if (!V) return [];
+  if (V.kind === 'repN') return V.costs.map((x, i) => i);
   let us = all(G, x => inPlay(x) && isUnit(x) && !x.fd && x.ctl === pi && x.uid !== o.uid);
   if (V.kind === 'buffN') us = us.filter(x => x.buff > 0);
   if (V.tags) us = us.filter(x => (C(x).tags || []).some(t => V.tags.includes(t)));
@@ -1333,9 +1334,21 @@ function payAddl(G, pi, o) {
   else if (w.k === 'discard') G.q.push({ op: 'discard', n: w.n, src: o.uid, ctl: pi, here: -1 });
   else if (w.t) G.q.push({ op: w.k === 'unbuff' ? 'unbuff' : w.k, t: Object.assign({}, w.t), src: o.uid, ctl: pi, here: -1, cost: true, label: 'Additional cost: ' + addlText(C(o)) });
 }
+/* round 24: Not So Fast / Repulse: a guarded spell or ability that chooses the wrong thing is countered: its other effects are dropped */
+function guardHit(G, op) {
+  const T = op.tg.map(u => G.O[u]).filter(Boolean);
+  const g = op.guard.find(g => g.mode === 'any' ? T.some(x => (isUnit(x) || C(x).type === 'G') && inPlay(x) && isFriend(G, x.ctl, g.pi)) : T.some(x => x.uid === g.uid) && !T.some(x => x.uid !== g.uid && isUnit(x) && inPlay(x) && isFriend(G, x.ctl, g.pi)));
+  if (!g) return false;
+  const s = op.src && G.O[op.src];
+  if (s && C(s).type === 'S' && (melOn(G, op.ctl) || C(s).fx.statics.some(st => st.k === 'noCounter'))) { log(G, `${C(s).name} can't be countered.`, op.ctl); return false; }
+  G.q = G.q.filter(x => x.rid !== op.rid);
+  log(G, `${g.sn}: ${s ? C(s).name.split(',')[0] : 'It'} chose ${T.map(nm).join(', ')}, so it is countered.`, g.pi);
+  return true;
+}
 function payVc(G, pi, o, opt) {
   const V = C(o).fx.vc, k = +opt.vk || 0, sn = C(o).name;
   if (V.kind === 'powerX') { o.xk = k; log(G, `${G.names[pi]} pays ${k} extra Power for ${sn}.`, pi); return; }
+  if (V.kind === 'repN') { o.xk = k; log(G, `${G.names[pi]} pays to repeat ${sn} ${k} time${k > 1 ? 's' : ''}.`, pi); return; }
   if (V.kind === 'killOne') { G.q.push({ op: 'kill', t: { side: 'friend', kinds: ['U'], where: 'any', n: 1 }, tg: [opt.vu], src: o.uid, ctl: pi, here: -1, cost: true, label: `Additional cost for ${sn}` }); log(G, `${G.names[pi]} kills ${nm(G.O[opt.vu])} as an additional cost for ${sn}.`, pi); return; }
   const buff = V.kind === 'buffN';
   log(G, `${G.names[pi]} ${buff ? 'spends ' + k + ' buff' + (k > 1 ? 's' : '') : 'kills ' + k + ' friendly unit' + (k > 1 ? 's' : '')} as an additional cost for ${sn}.`, pi);
@@ -1665,9 +1678,10 @@ function pass(G, pi) {
 }
 function resolveTop(G) {
   const it = G.chain.pop(), o = G.O[it.uid];
+  const q0 = G.q.length, rid = it.guard ? (G.ridN = (G.ridN || 0) + 1) : 0, tagG = () => { if (it.guard) for (const x of G.q.slice(q0)) if (x.op !== '_toTrash') { x.guard = it.guard; x.rid = rid; } };
   if (it.abil !== undefined) {
     log(G, `${o ? C(o).name.split(',')[0] : 'An'} ability resolves.`, it.ctl);
-    queueOps(G, it.ops, o, it.ctl, it.here);
+    queueOps(G, it.ops, o, it.ctl, it.here); tagG();
     G.prio = null; G.resolving = true;
     if (!G.q.length) afterChain(G);
     return;
@@ -1684,6 +1698,7 @@ function resolveTop(G) {
     if (base) queueOps(G, base, o, it.ctl, it.here);
     if (A) queueOps(G, it.addl ? A.paid : A.unpaid, o, it.ctl, it.here);
   }
+  tagG();
   manualNote(G, o, 'play');
   G.q.push({ op: '_toTrash', src: o.uid, ctl: it.ctl });
   G.prio = null; G.resolving = true;
@@ -2262,6 +2277,7 @@ function processQ(G) {
       }
     }
     G.q.shift();
+    if (op.guard && op.tg && op.tg.length && op.t && !op.t.self && guardHit(G, op)) continue;
     if (op.key && op.tg) (G.pk = G.pk || {})[op.src + ':' + op.key] = op.tg[0];
     // The Dreaming Tree: "When a player chooses a friendly unit here with a spell for the first time each turn, they draw 1."
     if (op.tg && op.tg.length && op.t && !op.t.all && !op.t.self && op.src && G.O[op.src] && C(G.O[op.src]).type === 'S') {
@@ -2682,6 +2698,7 @@ function runOp(G, op0) {
     case 'reflectSelf': { if (!src) break; const at = src.zone === 'bf' ? src.bf : -1; for (const r of makeUnitTokens(G, pi, { name: 'Reflection', n: op.n, here: at, sn })) { r.c = src.c; r.mb = undefined; if (src.temp) r.temp = true; } log(G, `${sn}: the Reflections become copies of ${nm(src)}.`, pi); break; }
     // "Choose two —" (Encore): pick modes one at a time
     case 'modal': {
+      if (op.pickX) { op.pick = 1 + (src ? src.xk || 0 : 0); op.pickX = false; } // round 24: Curtain Call's paid repeats
       const left = op.modes.map((m, i) => i).filter(i => !(op.chosen || []).includes(i)), need = op.pick - (op.chosen || []).length;
       if (need <= 0 || !left.length) break;
       if (G.bots[pi]) { const ok = left.filter(i => op.modes[i].need !== 'spell' || G.chain.some(x => x.abil === undefined && x.ctl !== pi)); for (const i of (ok.length ? ok : left).slice(0, need)) G.q.splice(1, 0, ...op.modes[i].ops.map(x => Object.assign(JSON.parse(JSON.stringify(x)), { src: op.src, ctl: op.ctl, here: op.here, via: op.via }))); break; }
@@ -2863,6 +2880,33 @@ function runOp(G, op0) {
       if (op.dest === 'anyBf' && G.bfs.length) { if (G.bfs.length === 1 || G.bots[own]) dest = G.bfs.map((b, i) => i).sort((x, y) => (G.bfs[y].ctrl === own) - (G.bfs[x].ctrl === own))[0]; else { G.pend = { pi: own, kind: 'choice', label: `${sn}: play ${C(o).name} to which battlefield?`, options: G.bfs.map(b => CARDS[b.c].name), what: 'blinkDest', op, uid: o.uid }; continue; } }
       freePut(G, own, o.uid, { free: 'all', dest, watch: true });
     } break;
+    case 'stealSp': case 'rebuttal': { // round 24: Mystic Reversal, Rebuttal
+      let k = G.chain.length - 1; while (k >= 0 && (G.chain[k].abil !== undefined || (op.maxE !== undefined && (C(G.O[G.chain[k].uid]).e || 0) > op.maxE))) k--;
+      if (k < 0) { log(G, `${sn}: there's no spell${op.maxE !== undefined ? ' costing {' + op.maxE + '} or less' : ''} to choose.`, pi); break; }
+      const it = G.chain[k], so = G.O[it.uid];
+      if (op.op === 'rebuttal' && !op.paid) {
+        const plan = planPay(G, pi, abilCost({ cost: { e: 0, p: {}, any: 1 } }));
+        const P = { pi, kind: 'choice', label: `${sn}: pay {A} to take control of ${C(so).name}, or counter it?`, options: (plan ? ['Pay {A}: take control'] : []).concat(['Counter it']), what: 'rebut', op, k: it.uid, canPay: !!plan };
+        if (G.bots[pi]) resolveChoice(G, pi, P, plan && isEnemy(G, it.ctl, pi) ? 0 : (plan ? 1 : 0)); else G.pend = P; break;
+      }
+      if (it.ctl === pi) { log(G, `${sn}: ${G.names[pi]} already controls ${C(so).name}.`, pi); break; }
+      it.ctl = pi; so.ctl = pi; log(G, `${sn}: ${G.names[pi]} gains control of ${C(so).name} and will make its choices.`, pi); break;
+    }
+    case 'guard': { // round 24: Not So Fast, Repulse (choices are made as a spell resolves, so the check runs then)
+      let k = G.chain.length - 1; while (k >= 0 && !isEnemy(G, G.chain[k].ctl, pi)) k--;
+      if (k < 0) { log(G, `${sn}: there's no enemy spell or ability to answer.`, pi); break; }
+      if (op.mode === 'only' && !T.length) { log(G, `${sn}: no friendly unit at a battlefield was chosen.`, pi); break; }
+      const it = G.chain[k]; (it.guard = it.guard || []).push({ pi, mode: op.mode, uid: T[0] ? T[0].uid : undefined, sn });
+      const nmIt = it.abil !== undefined ? `${C(G.O[it.uid]).name.split(',')[0]}'s ability` : C(G.O[it.uid]).name;
+      log(G, op.mode === 'any' ? `${sn}: ${nmIt} is countered if it chooses a unit or gear ${G.names[pi]} controls.` : `${sn}: ${nmIt} is countered if it chooses ${nm(T[0])} and no other unit ${G.names[pi]} controls.`, pi); break;
+    }
+    case 'grenade': { // round 24: Dancing Grenade
+      const u = (G.lastTg || [])[0], tgt = u && G.O[u]; if (!src) break;
+      if (src.grTn !== G.tn) { src.grTn = G.tn; src.grN = 0; } src.grN = (src.grN || 0) + 1;
+      if (!tgt) break; const q = inPlay(tgt) ? tgt.ctl : tgt.own; if (q === undefined || !G.P[q]) break;
+      G.q.push({ op: 'mayPay', cost: { e: 0, p: {}, any: 1 }, ops: [{ op: 'grenCast', uid: src.uid }], src: src.uid, ctl: q, here: -1, via: sn, label: `${sn}: pay {A} to play it again (+${src.grN} Bonus Damage)?` }); break;
+    }
+    case 'grenCast': { const o = G.O[op.uid]; if (o && o.zone === 'trash') { const n = o.grN, t = o.grTn; if (castFree(G, pi, op.uid, { free: 'all' })) { o.grN = n; o.grTn = t; o.tomeB = t === G.tn ? n : 0; } } break; }
     case 'beginEq': { const g = G.O[op.gear]; if (g && inPlay(g)) beginEquip(G, pi, g); break; } // round 23: equip after its extra cost is paid
     case 'specCopy': { const u = G.O[op.unit], g = G.O[op.gear], t = T[0]; if (!u || !g || !t || g.att !== u.uid) break; if (u.origC === undefined) u.origC = u.c; u.c = t.c; u.specG = g.uid; log(G, `${C(g).name}: ${CARDS[u.origC].name} becomes a copy of ${C(t).name}.`, pi); break; } // Shady Spectacles
     case 'chrono': { const k = src ? (src.xk || 0) : 0; if (k > 0) G.q.unshift({ op: 'chronoB', t: { side: 'friend', kinds: ['U'], where: 'any', n: k }, src: op.src, ctl: pi, here: -1, label: `${sn}: banish ${k} unit${k > 1 ? 's' : ''} you control (they come back for free)` }); break; } // round 22: Chronobreak
@@ -3555,6 +3599,12 @@ function resolveChoice(G, pi, P, i) {
     const sn = op.via || (op.src && G.O[op.src] ? nm(G.O[op.src]) : 'Card Sharp');
     if (i !== 0) { log(G, `${G.names[pi]} declines the Gold.`, pi); return; }
     makeGearTokens(G, pi, 'Gold', 1, false, -1, sn); makeGearTokens(G, op.ctl, 'Gold', 1, false, -1, sn);
+  } else if (P.what === 'rebut') {
+    const it = G.chain.find(x => x.uid === P.k && x.abil === undefined);
+    if (!it) return;
+    if (P.canPay && i === 0) { const plan = planPay(G, pi, abilCost({ cost: { e: 0, p: {}, any: 1 } })); if (plan) { doPay(G, pi, plan); G.q.unshift(Object.assign({}, P.op, { paid: true })); return; } }
+    const o = G.O[it.uid]; if (melOn(G, it.ctl) || C(o).fx.statics.some(st => st.k === 'noCounter')) { log(G, `${C(o).name} can't be countered.`, pi); return; }
+    G.chain.splice(G.chain.indexOf(it), 1); log(G, `${C(o).name} is countered.`, pi); resetObj(o); if (o.flowed) banishCard(G, o, 'Flow'); else { o.zone = 'trash'; G.P[o.own].trash.push(o.uid); }
   } else if (P.what === 'modal') {
     const k = P.idx[i] ?? P.idx[0], chosen = (op.chosen || []).concat([k]);
     const sub = op.modes[k].ops.map(x => Object.assign(JSON.parse(JSON.stringify(x)), { src: op.src, ctl: op.ctl, here: op.here, via: op.via }));
@@ -3997,6 +4047,8 @@ function spellGood(G, pi, c) {
   for (const op of ops) {
     if (op.op === 'eachKill') { const kinds = op.kinds, val = q => all(G, x => inPlay(x) && !x.fd && x.ctl === q && kinds.includes(C(x).type)).map(x => unitValue(G, x)); const mine = val(pi), theirs = G.P.map((x, q) => q).filter(q => isEnemy(G, q, pi)).map(val); if (theirs.every(v => v.length) && (!mine.length || Math.min(...mine) <= Math.min(...theirs.map(v => Math.min(...v))))) return true; return false; }
     if (op.op === 'decree') return !!(G.sd && G.sd.combat);
+    if (op.op === 'stealSp' || op.op === 'rebuttal') return G.chain.some(x => x.abil === undefined && isEnemy(G, x.ctl, pi) && (op.maxE === undefined || (C(G.O[x.uid]).e || 0) <= op.maxE)); // round 24
+    if (op.op === 'guard') return G.chain.some(x => isEnemy(G, x.ctl, pi)) && (op.mode === 'any' || all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi && x.zone === 'bf').length > 0);
     // round 10
     if (op.op === 'eachKeep') { const mine = all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi).length, theirs = all(G, x => inPlay(x) && isUnit(x) && isEnemy(G, x.ctl, pi)).length; return theirs - mine >= 2; }
     if (op.op === 'extraTurn' || op.op === 'overt') return !G.sd;

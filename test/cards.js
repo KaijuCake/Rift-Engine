@@ -2227,4 +2227,38 @@ function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type ===
   check(RB.card(sa.c).name === 'Clockwork Keeper', 'Shady Spectacles: the copy ends when it leaves');
 }
 
+/* round 24 */
+{
+  let G;
+  const enemySpell = (G, name) => { const s = give(G, 1, name); G.P[1].hand.splice(G.P[1].hand.indexOf(s.uid), 1); s.zone = 'chain'; s.ctl = 1; G.chain.push({ uid: s.uid, ctl: 1, here: -1 }); return s; };
+  const logHas = (G, re) => G.log.some(x => re.test(x.t || x.m || x));
+  // Mystic Reversal: take control of the spell, then make its choices
+  G = setup(); let mu = atBf(give(G, 0, 'Mega-Mech', 'base'), 0), eu = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); let hr = enemySpell(G, 'Hextech Ray');
+  runOps(G, [{ op: 'stealSp' }]); check(G.chain[0].ctl === 0 && hr.ctl === 0, 'Mystic Reversal: gain control of a spell');
+  // Rebuttal: pay {A} to take it, otherwise counter it
+  G = setup(); hr = enemySpell(G, 'Hextech Ray'); runes(G, 0, []); runOps(G, [{ op: 'rebuttal', maxE: 4 }]); drainT(G);
+  check(!G.chain.length && hr.zone === 'trash', 'Rebuttal: no {A}, so it counters the spell');
+  G = setup(); hr = enemySpell(G, 'Hextech Ray'); runes(G, 0, ['Fury']); G.q.push({ op: 'rebuttal', maxE: 4, ctl: 0, src: null, here: -1 }); drainT(G, null, P => 0);
+  check(G.chain.length === 1 && G.chain[0].ctl === 0, 'Rebuttal: pay {A} to gain control');
+  G = setup(); const fc = enemySpell(G, 'Falling Comet'); runOps(G, [{ op: 'rebuttal', maxE: 4 }]); check(G.chain.length === 1 && G.chain[0].ctl === 1, 'Rebuttal: spells over {4} are left alone');
+  // Not So Fast: the enemy spell is countered if it chooses a friendly unit
+  G = setup(); mu = atBf(give(G, 0, 'Mega-Mech', 'base'), 0); hr = enemySpell(G, 'Hextech Ray'); runOps(G, [{ op: 'guard', mode: 'any' }]);
+  G.bots[1] = true; G.prio = { pi: 0, top: 1, passes: 0 }; settleChain(G); drainT(G);
+  check(!mu.dmg && logHas(G, /so it is countered/), 'Not So Fast counters a spell that chooses a friendly unit');
+  // Repulse: only when the guarded unit is the only friendly unit chosen
+  G = setup(); mu = atBf(give(G, 0, 'Mega-Mech', 'base'), 0); hr = enemySpell(G, 'Hextech Ray'); runOps(G, [{ op: 'guard', mode: 'only', tg: [mu.uid], t: { side: 'friend', where: 'bf', kinds: ['U'], n: 1 } }]);
+  check(G.chain[0].guard && G.chain[0].guard[0].uid === mu.uid, 'Repulse guards the chosen unit');
+  G.bots[1] = true; G.prio = { pi: 0, top: 1, passes: 0 }; settleChain(G); drainT(G); check(!mu.dmg && logHas(G, /so it is countered/), 'Repulse counters the spell that chooses that unit');
+  G = setup(); mu = atBf(give(G, 0, 'Mega-Mech', 'base'), 0); hr = enemySpell(G, 'Hextech Ray'); G.bots[1] = true; G.prio = { pi: 0, top: 1, passes: 0 }; settleChain(G); drainT(G); check(mu.dmg === 3, 'without a guard, the enemy spell hits the unit');
+  // Dancing Grenade: the damaged unit's controller may play it again for {A}, with +1 Bonus Damage per hit
+  G = setup(); G.bots[1] = true; const dg = give(G, 0, 'Dancing Grenade'); const gt = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); const gm = atBf(give(G, 0, 'Mega-Mech', 'base'), 0); payFor(G, 0, dg); G.P[1].runes = [{ c: G.P[0].runes[0].c, exh: false }];
+  cast(G, 0, dg); settleChain(G); drainT(G, P => [gt.uid]); settleChain(G); drainT(G, P => [gt.uid]);
+  check(gt.dmg >= 2 && gm.dmg === 3, 'Dancing Grenade: the opponent plays it back for {A} with +1 Bonus Damage');
+  // Curtain Call: pay repeats for more effects, each chosen once
+  G = setup(); const cc = give(G, 0, 'Curtain Call'); runes(G, 0, ['Fury', 'Fury', 'Fury', 'Fury', 'Fury', 'Fury']);
+  check(opts(G, 0, cc).some(x => x.vk === 2), 'Curtain Call: paid repeats are offered');
+  const h0 = G.P[0].hand.length; const cu = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); cast(G, 0, cc, x => x.vk === 1); settleChain(G); drainT(G, P => [cu.uid], P => 0);
+  check(G.P[0].hand.length === h0 && cu.dmg === 2, 'Curtain Call with one repeat: draw 1 and deal 2');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
