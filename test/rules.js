@@ -156,6 +156,8 @@ const tokens = (G, pi) => Object.values(G.O).filter(o => o.tok && o.ctl === pi &
   check(!!po, 'Elder Dragon is playable to base');
   check(RB.act(G, 0, Object.assign({ t: 'play', uid: ed.uid }, po)).ok, 'Elder Dragon resolves its play');
   check((G.vfx || []).some(e => e.k === 'elder' && e.uid === ed.uid), 'Elder Dragon entrance event for every viewer');
+  check(G.chain.length === 1 && G.chain[0].abil === 'play' && G.prio && G.prio.pi === 1, 'its play effect waits on the chain so the opponent can react');
+  for (let k = 0; k < 4 && G.prio && !G.pend; k++) RB.act(G, G.prio.pi, { t: 'pass' });
   const picks = [];
   for (let k = 0; k < 6 && G.pend && G.pend.kind === 'target'; k++) { picks.push(G.pend.cands.slice()); RB.act(G, 0, { t: 'answer', uids: [G.pend.cands[0]] }); }
   check(picks.length === 2 && picks.every(c => c.length === 1), 'one target choice per location with an enemy unit (their base, the battlefield)');
@@ -575,15 +577,15 @@ function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.ac
   check(G.vfx && G.vfx.some(v => v.k === 'stun' && v.uid === foe.uid), 'stunning plays the dizzy effect for everyone');
   RB.act(G, 0, { t: 'end' }); check(foe.stun === false, 'stun wears off at the end of the turn');
   // Solari Chief: stun it, or kill it if it's already stunned
-  G = setup(); let sc = give(G, 0, 'Solari Chief'); payFor(G, 0, sc); let f2 = give(G, 1, 'Clockwork Keeper', 'base'); cast(G, 0, sc);
+  G = setup(); let sc = give(G, 0, 'Solari Chief'); payFor(G, 0, sc); let f2 = give(G, 1, 'Clockwork Keeper', 'base'); cast(G, 0, sc); settleChain(G);
   if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [f2.uid] });
   check(f2.stun && f2.zone === 'base', 'Solari Chief stuns an unstunned enemy');
-  G = setup(); sc = give(G, 0, 'Solari Chief'); payFor(G, 0, sc); f2 = give(G, 1, 'Clockwork Keeper', 'base'); f2.stun = true; cast(G, 0, sc);
+  G = setup(); sc = give(G, 0, 'Solari Chief'); payFor(G, 0, sc); f2 = give(G, 1, 'Clockwork Keeper', 'base'); f2.stun = true; cast(G, 0, sc); settleChain(G);
   if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [f2.uid] });
   check(f2.zone === 'trash', 'Solari Chief kills an already stunned enemy');
   // Eclipse Herald readies and gets +1 when you stun an enemy; re-stunning a stunned unit does nothing
   G = setup(); const eh = give(G, 0, 'Eclipse Herald', 'base'); eh.exh = true; const sh = give(G, 0, 'Solari Shieldbearer'); payFor(G, 0, sh); const f3 = give(G, 1, 'Clockwork Keeper', 'base');
-  cast(G, 0, sh); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [f3.uid] });
+  cast(G, 0, sh); settleChain(G); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [f3.uid] });
   check(f3.stun && !eh.exh && eh.tmp === 1, 'Eclipse Herald readies and gets +1 Might when you stun an enemy unit');
   // Leona, Zealot: stunned enemy units here have -8, to a minimum of 1
   G = setup(); atBf(give(G, 0, 'Leona, Zealot', 'base')); const big = atBf(give(G, 1, 'Clockwork Keeper', 'base')); big.tmp = 6; const m0 = RB.might(G, big); big.stun = true;

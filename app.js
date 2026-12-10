@@ -1217,8 +1217,10 @@ function hudHtml(pi, side) {
     const kind = i === tgt - 1 ? 'nexus' : 'inhibitor';
     return `<img class="${kind} ${on}" src="models/score/${scoreTeam(G, pi, me)}-${kind}.webp" alt="">`;
   }).join('');
-  const hasPool = p.pool.e || p.pool.any || Object.values(p.pool.p).some(Boolean);
-  const poolIn = `Pool ${p.pool.e ? `<span class="en">${p.pool.e}</span>` : ''}${Object.entries(p.pool.p).filter(([d, n]) => n > 0).map(([d, n]) => `<span class="rn" style="--d:var(--${d})"></span>`.repeat(n)).join('')}${'<span class="rn any"></span>'.repeat(p.pool.any)}`;
+  const lims = p.pool.lim || [];
+  const hasPool = p.pool.e || p.pool.any || Object.values(p.pool.p).some(Boolean) || lims.length;
+  const limIn = lims.map(l => `<span class="plim" title="Only for ${esc(RB.LIM_TEXT[l.for] || l.for)}">${l.e ? `<span class="en">${l.e}</span>` : ''}${Object.entries(l.p || {}).filter(([d, n]) => n > 0).map(([d, n]) => `<span class="rn" style="--d:var(--${d})"></span>`.repeat(n)).join('')}${'<span class="rn any"></span>'.repeat(l.any || 0)}<small>${esc((RB.LIM_TEXT[l.for] || l.for).replace(' only', ''))}</small></span>`).join('');
+  const poolIn = `Pool ${p.pool.e ? `<span class="en">${p.pool.e}</span>` : ''}${Object.entries(p.pool.p).filter(([d, n]) => n > 0).map(([d, n]) => `<span class="rn" style="--d:var(--${d})"></span>`.repeat(n)).join('')}${'<span class="rn any"></span>'.repeat(p.pool.any)}${limIn}`;
   const canAdj = side === 'me' && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net);
   const pool = canAdj ? `<button class="pool padj" data-act="pooladj" title="Resources in the pool, spent first. Tap to adjust.">${hasPool ? poolIn : 'Pool <small>empty</small>'} <span class="pe">±</span></button>` : hasPool ? `<span class="pool" title="Resources in the pool, spent first">${poolIn}</span>` : '';
   const hand = side === 'op' && !(S.mode === 'watch' && !S.net) ? `<span class="backs" data-pile="hand${pi}" title="${p.hand.length} cards in hand">${'<i></i>'.repeat(Math.min(p.hand.length, 10))}</span><span class="stat">Hand <b>${p.hand.length}</b></span>` : '';
@@ -3805,7 +3807,7 @@ function openCard(uid) {
       const pit = c.fx && c.fx.addBf && op.dest === 'base' && !G.bfs.some(b => card(b.c).name === c.fx.addBf || RB.normName(card(b.c).name) === RB.normName(c.fx.addBf));
       const where = pit ? c.fx.addBf + ' (new battlefield)' : op.dest === 'base' ? 'base' : op.dest === -1 ? '' : card(G.bfs[op.dest].c).name;
       const extra = (op.addl ? ` · additional cost: ${RB.addlText(c)}` : '') + (op.repeat ? ' · with Repeat' : '');
-      const label = (op.reveal ? `Reveal and play${where ? ' at ' + where : ''} (free)` : op.hide ? `Hide face down at ${where}` : c.type === 'S' ? 'Cast' : `Play to ${where}${op.accel ? ' · Accelerate (enters ready)' : ''}`) + extra;
+      const label = (op.reveal ? `Reveal and play${where ? ' at ' + where : ''} (free)` : op.hide ? `Hide face down at ${where}` : c.type === 'S' ? (op.flow ? 'Cast with Flow (then it’s banished)' : 'Cast') : `Play to ${where}${op.accel ? ' · Accelerate (enters ready)' : ''}`) + extra;
       const cost = op.reveal ? '' : RB.planPay(G, me, RB.playCost(G, me, o, op.accel, op.hide, op.addl, op.repeat));
       S.sheetOpts.push({ t: 'play', uid, ...op });
       opts.push(`<button class="btn ${opts.length ? '' : 'pri'}" data-act="sopt" data-i="${S.sheetOpts.length - 1}">${esc(label)}${cost ? ` <span class="muted" style="font-weight:400">— ${cost.exhaust.length} exhaust${cost.recycle.length ? ', recycle ' + recycleNames(G, me, cost.recycle) : ''}</span>` : ''}</button>`);
@@ -3830,14 +3832,15 @@ function openCard(uid) {
   const T = (op, n, t) => `<button class="btn" data-act="man" data-op="${op}" data-n="${n}" data-u="${uid}">${t}</button>`;
   const theirs = !RB.handToolsAllowed(G, me, o);
   if (canAct && !hidden && theirs && (inPlay || o.zone === 'trash')) h += `<p class="muted" style="font-size:13px;margin-top:12px">Hand tools work on your own cards. They open up on other players’ cards while you resolve a card’s text by hand that affects them.</p>`;
-  if (canAct && !hidden && !theirs && (inPlay || o.zone === 'hand' || o.zone === 'trash')) {
+  if (canAct && !hidden && !theirs && (inPlay || o.zone === 'hand' || o.zone === 'trash' || o.zone === 'banish')) {
     let tools = '';
     if (inPlay && c.type === 'U') tools += T('dmg', 1, 'Damage +1') + T('dmg', -1, 'Damage −1') + T('might', 1, 'Might +1 this turn') + T('might', -1, 'Might −1 this turn') + T('perm', 1, 'Base might +1') + T('perm', -1, 'Base might −1') + T('buff', 0, o.buff ? 'Remove buff' : 'Buff') + T('stun', 0, o.stun ? 'Unstun' : 'Stun');
     if (inPlay && c.type === 'G' && c.kw.equip) tools += T('eqb', 1, 'Equip bonus +1') + T('eqb', -1, 'Equip bonus −1');
     if (inPlay && RB.isEquip(o) && (RB.eqMoves(G, { ctl: o.ctl, from: 'any', side: 'any', detach: true })[uid] || []).length + (o.att ? 1 : 0)) tools += `<button class="btn" data-act="eqmove" data-u="${uid}">${o.att ? 'Move to another unit' : 'Attach to a unit'}</button>`;
     if (inPlay) tools += T('ready', 0, o.exh ? 'Ready' : 'Exhaust') + T('kill', 0, 'Kill') + T('base', 0, 'To base') + T('hand', 0, 'To hand');
     if (o.zone === 'hand' && o.own === me) tools += T('discard', 0, 'Discard');
-    if (o.zone === 'trash') tools += T('hand', 0, 'Return to hand');
+    if (o.zone === 'trash') tools += T('hand', 0, 'Return to hand') + T('banish', 0, 'Banish');
+    if (o.zone === 'banish') tools += T('unbanish', 0, 'Back to trash');
     if ((o.zone === 'hand' && o.own === me) || o.zone === 'trash') tools += T('recycle', 0, 'Recycle (bottom of deck)');
     if (tools) h += `<details style="margin-top:14px"><summary>Hand tools</summary><p class="muted" style="font-size:13px;margin:6px 0 0">For text the engine doesn’t resolve. Every change is written to the log${S.net ? ' and seen by your opponent' : ''}.</p><div class="tools">${tools}</div></details>`;
   }
@@ -3849,7 +3852,7 @@ function toolsHtml() {
   const T = (op, n, t) => `<button class="btn" data-act="man" data-op="${op}" data-n="${n}">${t}</button>`;
   return `<div class="tf-hd" title="Drag to move"><span class="tf-grip" aria-hidden="true">⠿</span><h2 class="cn">Hand tools</h2><button class="btn sm tf-x" data-act="toolsx" aria-label="Close hand tools">✕</button></div>
   <div class="tf-bd"><p class="muted">For card text the engine leaves to you. Changes apply to ${esc(S.G.names[humanSeat()])} and are logged. To pool energy or power, tap one of your runes.</p>
-  <div class="tools">${T('draw', 1, 'Draw 1')}${T('point', 1, 'Score +1')}${T('point', -1, 'Score −1')}${T('channel', 1, 'Channel 1 rune')}${T('recycleRune', 1, 'Recycle 1 rune')}${T('readyRunes', 1, 'Ready 1 rune')}${T('readyRunes', 2, 'Ready 2 runes')}${T('readyRunes', 0, 'Ready all runes')}${T('energy', 1, 'Pool energy +1')}${T('energy', -1, 'Pool energy −1')}${T('token', 1, '1-might token')}${T('token', 2, '2-might token')}${T('xp', 1, 'XP +1')}${T('xp', -1, 'XP −1')}<button class="btn" data-act="eqmove">Move equipment</button></div>
+  <div class="tools">${T('draw', 1, 'Draw 1')}${T('point', 1, 'Score +1')}${T('point', -1, 'Score −1')}${T('channel', 1, 'Channel 1 rune')}${T('recycleRune', 1, 'Recycle 1 rune')}${T('readyRunes', 1, 'Ready 1 rune')}${T('readyRunes', 2, 'Ready 2 runes')}${T('readyRunes', 0, 'Ready all runes')}${T('energy', 1, 'Pool energy +1')}${T('energy', -1, 'Pool energy −1')}${T('token', 1, '1-might token')}${T('token', 2, '2-might token')}${T('goldTok', 1, 'Gold token')}${T('mechTok', 1, 'Mech token')}${T('xp', 1, 'XP +1')}${T('xp', -1, 'XP −1')}<button class="btn" data-act="eqmove">Move equipment</button></div>
   <div class="row" style="margin-top:10px"><button class="btn" data-act="settings">Settings</button><button class="btn" data-act="lrnsheet">How to play</button></div></div>`;
 }
 function closeTools() { const el = document.getElementById('toolsFloat'); if (el) el.remove(); }
@@ -3958,10 +3961,14 @@ function openTrash(pi) {
   const order = [me].concat(others(G, me));
   const tabs = order.map(q => `<button class="chip" data-act="trash" data-p="${q}" aria-pressed="${q === pi}" style="--sc:${seatColor(G, q, me)}">${esc(q === me && !(S.net && S.net.role === 'spec') ? 'Yours' : G.names[q])} <b>${G.P[q].trash.length}</b></button>`).join('');
   const list = G.P[pi].trash.slice().reverse();
-  const cards = list.map((u, k) => { const o = G.O[u], c = card(o.c); return `<button class="tcard" data-act="tcard" data-u="${u}" data-p="${pi}" title="${esc(c.name)}">${S.art && c.img ? img(c, 300) : `<span class="tct" style="${domStyle(c)}"><b>${esc(c.name)}</b><small>${rt(c.text).slice(0, 400)}</small></span>`}${k === 0 ? '<span class="tnew">Newest</span>' : ''}</button>`; }).join('');
+  const tcard = (u, k) => { const o = G.O[u], c = card(o.c); const fl = pi === me && RB.playOptions(G, me, u).some(x => x.flow); return `<button class="tcard" data-act="tcard" data-u="${u}" data-p="${pi}" title="${esc(c.name)}">${S.art && c.img ? img(c, 300) : `<span class="tct" style="${domStyle(c)}"><b>${esc(c.name)}</b><small>${rt(c.text).slice(0, 400)}</small></span>`}${k === 0 ? '<span class="tnew">Newest</span>' : ''}${fl ? '<span class="tnew tflow">Flow</span>' : ''}</button>`; };
+  const cards = list.map(tcard).join('');
+  const ban = (G.P[pi].banish || []).filter(u => G.O[u]).slice().reverse();
   openSheet(`<h2 class="cn">${esc(poss(G.names[pi]))} trash <small class="muted" style="font-size:16px">${list.length} card${list.length === 1 ? '' : 's'}, newest first</small></h2>
     <div class="chips" role="group" aria-label="Whose trash" style="margin:8px 0 10px">${tabs}</div>
-    <div class="tgrid">${cards || '<p class="muted">Empty</p>'}</div>
+    <div class="tgrid">${cards || '<p class="muted">Empty</p>'}</div>${ban.length ? `
+    <h3 class="cn" style="margin:14px 0 6px">Banished <small class="muted">${ban.length}</small></h3><div class="tgrid">${ban.map(u => tcard(u, -1)).join('')}</div>` : ''}
+    <p class="muted" style="font-size:13px;margin:10px 0 0">Tap a card to read it${pi === me ? '. Spells with Flow can be cast from here, and Hand tools can banish a card' : ''}.</p>
     <div class="row" style="margin-top:14px"><button class="btn" data-act="plays">Recent plays</button><button class="btn" data-act="close">Close</button></div>`);
   S.sheetKind = 'trash';
 }

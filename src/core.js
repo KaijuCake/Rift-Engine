@@ -19,20 +19,75 @@ function loadDB(json) {
     c.kw = parseKeywords(c.text);
     c.fx = parseCard(c);
     if (c.type === 'B') applyBfx(c);
+    if (CFX[c.name] && CFX[c.name].when.test(c.text || '')) CFX[c.name].f(c.fx);
     const k = normName(c.name);
     if (!(k in BYNAME) || c.sup !== 'Token') BYNAME[k] = i;
     return c;
   });
+  addTokens();
   HIDDEN = CARDS.length;
   CARDS.push({ i: HIDDEN, name: 'Hidden card', type: 'X', sup: '', dom: [], e: 0, p: 0, m: 0, tags: [], text: '', kwl: [], banned: false, img: '',
     kw: { assault: 0, shield: 0, deflect: 0 }, fx: parseCard({ type: 'X', text: '' }) });
   return CARDS.length - 1;
+}
+/* Token cards that cards.json doesn't list (it has Recruit, Sprite, Gold, Bird, Reflection, Baron Pit and Brush): cards
+   make them by name, so they get plain text cards here with their reminder text. No art; screens show their text. */
+const EXTRA_TOKENS = [
+  ['Bomb', 'G', 0, ['Bomb'], '[Deploy] When this dies, deal 2 to an enemy unit here and kill your other Bombs here.', ['Deploy']],
+  ['Mech', 'U', 3, ['Mech'], '', []],
+  ['Sand Soldier', 'U', 2, ['Sand Soldier'], '', []],
+  ['Shadow Clone', 'U', 0, [], 'When I attack, you may banish a unit from your trash. If you do, give me [Assault 4] this turn.', []],
+  ['Tentacle', 'U', 1, ['Tentacle'], '', []],
+];
+function addTokens() {
+  for (const [name, type, m, tags, text, kwl] of EXTRA_TOKENS) {
+    if (CARDS.some(c => c.sup === 'Token' && normName(c.name) === normName(name))) continue;
+    const c = { i: CARDS.length, name, type, sup: 'Token', dom: [], e: 0, p: 0, m, tags, text, kwl, banned: false, img: '' };
+    c.kw = parseKeywords(text); c.fx = parseCard({ type, text: '' });
+    // a Bomb's death: 2 damage to an enemy unit where it was, then your other Bombs there die too (each of those goes off in turn)
+    if (name === 'Bomb') c.fx.death = [{ op: 'dmg', n: 2, gearAb: true, t: { side: 'enemy', where: 'here', kinds: ['U'], all: false, n: 1, upTo: false } }, { op: 'killBombs' }];
+    if (name === 'Shadow Clone') c.fx.attack = [{ op: 'cloneAttack' }];
+    CARDS.push(c);
+    const k = normName(name); if (!(k in BYNAME)) BYNAME[k] = c.i;
+  }
 }
 /* Battlefield effects written out by hand: each entry replaces the by-hand note for that text with something the engine runs.
    Keys: bfConquer / bfHold / bfDefend (the defending seat, as combat starts) / bfBegin (the active player, if they have units
    here) / eachBegin (every Beginning Phase) / firstBegin (each player's first Beginning Phase) / bfCombat (as combat starts
    here) / bfAbil (a "use this battlefield" ability) / statics. */
 const ONE = { e: 1, p: {}, any: 0 };
+/* cards whose wording the parser can't follow, written out by hand. Each applies only while the card text still says
+   what it was written for (when), so an errata'd card falls back to the parser. */
+const TG = (side, kinds, more) => Object.assign({ side, where: 'any', kinds, all: false, n: 1, upTo: false }, more || {});
+const GOLD = n => ({ op: 'gearToken', n: n || 1, name: 'Gold', ready: false });
+const unman = (fx, re) => { fx.manual = fx.manual.filter(x => !re.test(x)); };
+const CFX = {
+  'Pickpocket': { when: /kill a gear with Energy cost no more than \{1\}/i, f: fx => { fx.play = [{ op: 'kill', t: TG('any', ['G'], { upTo: true, maxE: 1 }), meGold: 1 }]; fx.manual = []; } },
+  'Blood Money': { when: /If it was an enemy unit/i, f: fx => { fx.play[0].goldEnemy = 1; fx.play[0].goldFriend = 2; fx.manual = []; } },
+  "An Offer You Can't Refuse": { when: /Its controller plays a Gold/i, f: fx => { fx.play[0].ctlGold = true; fx.manual = []; } },
+  'Deadly Flourish': { when: /When it dies this turn/i, f: fx => { fx.play[0].flourish = true; fx.manual = []; } },
+  'Card Sharp': { when: /each opponent may play a Gold/i, f: fx => { fx.play = [{ op: 'cardSharp' }]; fx.manual = []; } },
+  'Walking Roost': { when: /They play a 1 \{M\} Bird/i, f: fx => { fx.play = [{ op: 'token', name: 'Bird', n: 1, m: 1, kw: 'deflect', where: 'base', forOpp: 'pick' }]; fx.manual = []; } },
+  'Guards!': { when: /pay \{Order\} to ready it/i, f: fx => { fx.play.push({ op: 'mayPay', cost: { e: 0, p: { Order: 1 }, any: 0 }, ops: [{ op: 'readyToks', n: 1 }] }); fx.manual = []; } },
+  'Arise!': { when: /for each Equipment you control/i, f: fx => { fx.play = [{ op: 'token', name: 'Sand Soldier', n: 'eq', m: 2, ready: false, where: 'base' }, { op: 'readyToks', n: 2 }]; fx.manual = []; } },
+  'Bushwhack': { when: /Friendly units enter ready this turn/i, f: fx => { fx.play.unshift({ op: 'allReady' }); fx.manual = []; } },
+  'Hexplosive Minefield': { when: /Kill any number of friendly Bomb/i, f: fx => { fx.play = [{ op: 'kill', t: TG('friend', ['G'], { tok: true, name: 'Bomb', n: 9, upTo: true }), mfCount: true }]; fx.manual = []; } },
+  'Rally for War': { when: /occupied enemy battlefield/i, f: fx => { fx.play = [{ op: 'bfPick', f: 'occEnemy', label: 'an occupied enemy battlefield', ops: [{ op: 'token', name: 'Recruit', n: 3, m: 1, ready: false, where: 'here' }] }]; fx.manual = []; } },
+  "The Waters' Wage": { when: /played this from face down/i, f: fx => { fx.play = [Object.assign(GOLD(1), { cond: 'notFdOwnTurn' }), { op: 'gearToken', n: 3, name: 'Gold', ready: true, cond: 'fdOwnTurn' }]; fx.manual = []; } },
+  'Mirror Image': { when: /becomes a copy of that unit/i, f: fx => { fx.play = [{ op: 'reflect', t: TG('any', ['U']) }]; fx.manual = []; } },
+  'Keeper of Masks': { when: /They become copies of me/i, f: fx => { fx.play = [{ op: 'reflectSelf', n: 2 }]; unman(fx, /Reflection|copies/); } },
+  'Bubble Bot': { when: /ready another friendly Mech/i, f: fx => { fx.play = [{ op: 'ready', t: TG('friend', ['U'], { tag: 'Mech', notSelf: true }) }]; fx.manual = []; } },
+  'Breakneck Mech': { when: /Your Mechs have \[Deflect\] and \[Ganking\]/i, f: fx => { fx.statics.push({ k: 'tagKw', tag: 'Mech', kw: 'deflect' }, { k: 'tagKw', tag: 'Mech', kw: 'ganking' }, { k: 'readyIfTag', tag: 'Mech' }); fx.manual = []; } },
+  'Rumble, Hotheaded': { when: /Your Mechs each have \[Assault\]/i, f: fx => { fx.statics.push({ k: 'tagKw', tag: 'Mech', kw: 'assault' }); unman(fx, /Assault/); } },
+  'Encore': { when: /^Choose two/i, f: fx => { fx.play = [{ op: 'modal', pick: 2, modes: [
+    { label: 'Deal 2 to a unit', ops: [{ op: 'dmg', n: 2, t: TG('any', ['U']) }] },
+    { label: 'Play two 1-might Recruits', ops: [{ op: 'token', name: 'Recruit', n: 2, m: 1, ready: false, where: 'base' }] },
+    { label: 'Give up to two units +1 might this turn', ops: [{ op: 'might', n: 1, t: TG('any', ['U'], { n: 2, upTo: true }) }] },
+    { label: 'Look at the top 2, draw 1, recycle the other', ops: [{ op: 'lookDraw', n: 2 }] }] }]; fx.manual = []; } },
+  'Void Gate': { when: /deal 1 Bonus Damage to units here/i, f: fx => { fx.statics.push({ k: 'voidGate', n: 1 }); fx.manual = []; } },
+  'The Dreaming Tree': { when: /chooses a friendly unit here with a spell for the first time/i, f: fx => { fx.statics.push({ k: 'dreamTree' }); fx.manual = []; } },
+  'Azir, Sovereign': { when: /move any number of your token units to this battlefield/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'moveToHere', t: TG('friend', ['U'], { tok: true, n: 9, upTo: true, notHere: true }) }]); unman(fx, /token units/); } },
+};
 const FU = (where, extra) => Object.assign({ side: 'friend', where: where || 'here', kinds: ['U'], all: false, n: 1, upTo: false }, extra || {});
 const BFX = {
   'Sunken Temple': { bfConquer: [{ op: 'mayPay', cost: ONE, ops: [{ op: 'draw', n: 1 }], cond: 'mightyHere' }] },
@@ -46,7 +101,6 @@ const BFX = {
   'The Candlelit Sanctum': { bfConquer: [{ op: 'predict', n: 2 }] },
   "Emperor's Dais": { bfConquer: [{ op: 'mayPay', cost: ONE, ops: [{ op: 'bounce', t: FU('here') }, { op: 'token', name: 'Sand Soldier', n: 1, m: 2, where: 'here' }] }] },
   'Veiled Temple': { bfConquer: [{ op: 'ready', t: { side: 'friend', where: 'any', kinds: ['G'], all: false, n: 1, upTo: true } }], keep: [/detach/] },
-  'Shadow Temple': { bfHold: [{ op: 'mill', n: 3 }] },
   'The Papertree': { bfHold: [{ op: 'channelEach', n: 1, exh: true }] },
   'Cosmic Vista': { bfHold: [{ op: 'score', n: 1, cond: 'runeDeckEmpty' }] },
   'The Grand Plaza': { bfHold: [{ op: 'win', cond: 'units7Here' }] },
@@ -118,6 +172,7 @@ function parseKeywords(t) {
   const h = t.match(/\[Hunt(?: (\d+))?\]/); if (h) kw.hunt = +(h[1] || 1);
   const eq = t.match(/\[Equip\] ((?:\{[^}]+\})+)/); if (eq) kw.equipCost = parseCost(eq[1]);
   const rp = t.match(/\[Repeat\] ((?:\{[^}]+\})+)/); if (rp) kw.repeat = parseCost(rp[1]);
+  const fl = t.match(/\[Flow\] ((?:\{[^}]+\})+)/); if (fl) kw.flow = parseCost(fl[1]);
   return kw;
 }
 
@@ -136,6 +191,11 @@ function parseCost(s) {
   if (/disempower (?:me|this)/i.test(s)) c.disemp = true;
   if (/discard an? spell/i.test(s)) { c.discard = 1; c.discardType = 'S'; }
   const x = s.match(/spend (\d+) xp/i); if (x) c.xp = +x[1];
+  // gear costs: Garbage Grabber, Assembly Rig, Whirling Twirligig, Invigorating Bloom, Forgotten Signpost
+  const rt = s.match(/recycle (\d+|a unit) from your trash/i); if (rt) c.recTrash = /a unit/i.test(rt[1]) ? { n: 1, kind: 'U' } : { n: +rt[1] };
+  const kf = s.match(/kill a friendly (unit|gear)/i); if (kf) c.killFriend = kf[1].toLowerCase() === 'unit' ? 'U' : 'G';
+  if (/exhaust a friendly \[Mighty\] unit/i.test(s)) c.exhFriend = { mighty: true };
+  else if (/exhaust a unit you control/i.test(s)) c.exhFriend = {};
   return c;
 }
 
@@ -149,7 +209,9 @@ function parseTarget(ph) {
   let m;
   if (/ at each location$/.test(ph)) { f.eachLoc = true; ph = ph.replace(/ at each location$/, ''); }
   if ((m = ph.match(/^(?:each of )?up to (\w+) /))) { f.n = NUMW[m[1]] || +m[1] || 1; f.upTo = true; ph = ph.slice(m[0].length); }
-  if (/^(each|all|every)\b/.test(ph) || /^(?:the )?(?:enemy |friendly |other )*units\b/.test(ph)) { f.all = true; }
+  else if ((m = ph.match(/^(two|three|four|[2-9]) (?=(?:enemy |friendly |other )*(?:units|gear)\b)/))) { f.n = NUMW[m[1]] || +m[1]; f.counted = true; ph = ph.slice(m[0].length); }
+  if (/^(each|all|every)\b/.test(ph) || /^(?:the )?(?:enemy |friendly |other )*units\b/.test(ph)) { f.all = !f.counted; }
+  delete f.counted;
   if (/enemy|opposing/.test(ph)) f.side = 'enemy';
   else if (/friendly|your|you control/.test(ph)) f.side = 'friend';
   if (/another|other/.test(ph)) f.notSelf = true;
@@ -242,7 +304,11 @@ function parseClause(c) {
   if ((m = c.match(/^channel (\d+|a|one|two) runes?( exhausted)?$/))) return [{ op: 'channel', n: NUMW[m[1]] || +m[1], exh: !!m[2] }];
   if ((m = c.match(/^play (a|an|one|two|three|four|\d+) (ready )?(gold) gear tokens?( exhausted)?(?: (?:to|in|into) your base)?$/i)))
     return [{ op: 'gearToken', n: NUMW[m[1].toLowerCase()] || +m[1], name: 'Gold', ready: !!m[2] && !m[4] }];
-  if ((m = c.match(/^play (a|an|one|two|three|four|\d+) (ready )?\{?(\d+)\}? \{M\} ([A-Za-z' ]+?) unit tokens?(?: with \[(\w+)\])?(?: (to your base|at your base|into your base|in your base|here|there|to (?:a|this|that) battlefield(?: you control)?))?$/)))
+  // Bombs: "play a Bomb gear token to a battlefield", "play three Bomb gear tokens to a single battlefield"
+  if ((m = c.match(/^play (a|an|one|two|three|four|\d+) bomb gear tokens? to a (?:single )?battlefield$/i)))
+    return [{ op: 'bfPick', f: 'deploy', label: 'a battlefield for the Bomb', ops: [{ op: 'gearToken', name: 'Bomb', n: NUMW[m[1].toLowerCase()] || +m[1], ready: true, where: 'here' }] }];
+  if ((m = c.match(/^\[?burn (\d+)\]?$/i))) return [{ op: 'mill', n: +m[1] }];
+  if ((m = c.match(/^play (a|an|one|two|three|four|\d+) (ready )?\{?(\d+)\}? \{M\} ([A-Za-z' ]+?) unit tokens?(?: with \[(\w+)\])?(?: from [A-Z][a-z]+)?(?: (to your base|at your base|into your base|in your base|here|there|to (?:a|this|that) battlefield(?: you control)?))?$/)))
     return [{ op: 'token', n: NUMW[m[1]] || +m[1], ready: !!m[2], m: +m[3], name: m[4], kw: m[5] ? m[5].toLowerCase() : null, where: m[6] && /here|there|this|that/.test(m[6]) ? 'here' : 'base' }];
   if ((m = c.match(/^(?:\[add\]|add) ((?:\{[^}]+\})+)$/i))) return [{ op: 'add', cost: parseCost(m[1]) }];
   if ((m = c.match(/^(?:you )?(?:score|gain) (\d+|a) points?$/))) return [{ op: 'score', n: +m[1] || 1 }];
@@ -324,6 +390,12 @@ function parseOps(text) {
       if (!r.manual.length && r.ops.length) { ops.push({ op: 'ifSo', ops: r.ops }); continue; }
       manual.push(s); continue;
     }
+    // Detonate, An Offer You Can't Refuse: "Kill a gear. Its controller draws 2 / plays a Gold gear token exhausted."
+    const icm = low.match(/^its controller (?:draws (\d+)|plays a gold gear token exhausted)[.!]?$/);
+    if (icm && ops.length && ops[ops.length - 1].op === 'kill') { if (icm[1]) ops[ops.length - 1].ctlDraw = +icm[1]; else ops[ops.length - 1].ctlGold = 1; continue; }
+    // Resource Extractor: "if you control this battlefield, X"
+    const ych = low.match(/^if you control this battlefield, (.+?)[.!]?$/);
+    if (ych) { const r = parseOps(ych[1].charAt(0).toUpperCase() + ych[1].slice(1) + '.'); if (!r.manual.length && r.ops.length) { ops.push(...r.ops.map(o => Object.assign(o, { cond: 'ctrlHere' }))); continue; } }
     // Abandon: "Counter a spell. Return it to its owner's hand instead of putting it in their trash."
     if (/^return it to its owner's hand instead of putting it in their trash[.!]?$/.test(low) && ops.length && ops[ops.length - 1].op === 'counter') { ops[ops.length - 1].toHand = true; continue; }
     // "you may pay {1} to [Predict], then reveal ..." — everything after "to" is what the payment buys
@@ -434,7 +506,7 @@ function parseCard(c) {
   body = body.replace(/When you play me, choose an opponent\. They reveal their hand\. Choose a card from it, and they discard that card\./i, 'When you play me, HANDPICK:discard.')
     .replace(/When you play me, choose an opponent\. They reveal their hand\. Choose a card revealed this way and banish it\. When they hold, return it to their hand(?: \([^()]*\))?\s*\./i, 'When you play me, HANDPICK:banishHold.')
     .replace(/When you play me, choose an opponent\. They reveal their hand\. You may pay (\d+) XP to choose a card from their hand\. If you do, they discard that card and draw (\d+)\./i, 'When you play me, HANDPICK:discardDraw:$1:$2.');
-  body = body.replace(/\[Equip\] (?:\{[^}]+\})+\s*/g, '').replace(/\[Repeat\] (?:\{[^}]+\})+\s*/g, '');
+  body = body.replace(/\[Equip\] (?:\{[^}]+\})+\s*/g, '').replace(/\[Repeat\] (?:\{[^}]+\})+\s*/g, '').replace(/\[Flow\] (?:\{[^}]+\})+\s*/g, '').trim();
   const KW = /\[(?:Accelerate|Assault(?: \d+)?|Shield(?: \d+)?|Tank|Ganking|Hidden|Temporary|Deflect(?: \d+)?|Backline|Ambush|Deploy|Quick-Draw|Vision|Unique|Mighty|Hunt(?: \d+)?|Repeat|Weaponmaster|Action|Reaction)\]/g;
   const KWL = new RegExp('^(?:' + KW.source + '[\\s,]*)+');
   const TRIG = [
@@ -445,8 +517,12 @@ function parseCard(c) {
     ['attack', /^When I attack, (.+)$/i], ['move', /^When I move(?: to a battlefield)?, (.+)$/i], ['defend', /^When I defend, (.+)$/i],
     ['attackDefend', /^When I attack or defend, (.+)$/i], ['sdBegin', /^When a showdown begins here, (.+)$/i],
     ['death', /^\[Deathknell\] —? ?(.+)$/i],
+    ['death', /^When this leaves the board, (.+)$/i],
     ['begin', /^At (?:the )?start of your Beginning Phase, (.+)$/i],
     ['end', /^At (?:the )?end of your turn, (.+)$/i],
+    ['playBegin', /^When you play me or at the start of your Beginning Phase, (.+)$/i], ['playExh', /^When you play me or when I become exhausted, (.+)$/i],
+    ['playScore', /^When you play me or when I score, (.+)$/i], ['moveFrom', /^When I move from a location, (.+)$/i],
+    ['winCombat', /^When I win a combat, (.+)$/i], ['playConquerHere', /^When you play this or when you conquer here, (.+)$/i],
     ['bfConquer', /^When you conquer here, (.+)$/i], ['bfHold', /^When you hold here, (.+)$/i],
     ['youConquer', /^When you conquer, (.+)$/i], ['youHold', /^When you hold, (.+)$/i],
   ];
@@ -476,6 +552,10 @@ function parseCard(c) {
     [/^Your \[Deathknell\] effects trigger an additional time\.?$/i, () => ({ k: 'dkExtra' })],
     [/^Friendly \[Deathknell\] effects here trigger an additional time\.?$/i, () => ({ k: 'dkExtraHere' })],
     [/^I must be assigned combat damage last\.?$/i, () => ({ k: 'backline' })],
+    [/^I don't deal combat damage\.?$/i, () => ({ k: 'noCombat' })],
+    [/^I don't deal combat damage unless there's a friendly gear here\.?$/i, () => ({ k: 'noCombat', unless: 'gearHere' })],
+    [/^I don't deal combat damage unless I'm at a battlefield with exactly one other unit you control\.?$/i, () => ({ k: 'noCombat', unless: 'oneOther' })],
+    [/^Enemy units here with less Might than me don't deal combat damage\.?$/i, () => ({ k: 'smallNoCombat' })],
     [/^I can't be chosen by enemy spells and abilities\.?$/i, () => ({ k: 'untargetable' })],
     [/^Units can move here from anywhere\.?$/i, () => ({ k: 'moveAnywhere' })],
     [/^Any amount of your damage is enough to kill enemy units\.?$/i, () => ({ k: 'anyDmgKills' })],
@@ -483,8 +563,25 @@ function parseCard(c) {
     [/^While you control (\d+) or more runes, prevent all damage that enemy spells and abilities would deal to me\.?$/i, m => ({ k: 'saWard', n: +m[1] })], // Esteemed Hierophant
     [/^\[Level (\d+)\] \[>\] I have \+(\d+) \{M\}(?: and enter ready)?\.?$/i, m => ({ k: 'level', lv: +m[1], n: +m[2], ready: /enter ready/.test(m[0]) })],
     [/^\[Legion\] — I cost \{(\d+)\} less\.?$/i, m => ({ k: 'legionCost', n: +m[1] })],
+    [/^Your ([A-Z][a-z]+)s' Energy costs are reduced by \{(\d+)\}, to a minimum of \{(\d+)\}\.?$/, m => ({ k: 'tagDiscount', tag: m[1], n: +m[2], min: +m[3] })], // Herald of Scales
+    [/^Your token units have \+(\d+) \{M\}\.?$/i, m => ({ k: 'tokM', n: +m[1] })], // Soul Shepherd
+    [/^Your token units have \[Tank\]\.?$/i, () => ({ k: 'tokTank' })], // Lillia, Protector of Dreams
+    [/^When you play a token unit, give me \+(\d+) \{M\} this turn\.?$/i, m => ({ k: 'tokPlayM', n: +m[1] })],
+    [/^Your tokens enter ready\.?$/i, () => ({ k: 'tokReady' })], // Renata Glasc, Industrialist
+    [/^Your ([A-Z][a-z]+(?: [A-Z][a-z]+)?)s have \+(\d+) \{M\}(?: \(including me\))? ?\.?$/, m => ({ k: 'tagM', tag: m[1], n: +m[2] })], // Rumble
+    [/^Your ([A-Z][a-z]+(?: [A-Z][a-z]+)?)s have \[(Weaponmaster|Tank|Assault|Shield|Deflect|Ganking)\]\.?$/, m => ({ k: 'tagKw', tag: m[1], kw: m[2].toLowerCase() })], // Azir
+    [/^I have \+(\d+) \{M\} for each token unit you control\.?$/i, m => ({ k: 'perTokM', n: +m[1] })], // Illaoi
+    [/^I have \+(\d+) \{M\} for each other exhausted unit you control\.?$/i, m => ({ k: 'perExhM', n: +m[1] })], // Seraphine
+    [/^Once each turn, if you would play a token unit while I'm at a battlefield, you may play that token and an additional copy of it instead\.?$/i, () => ({ k: 'tokDouble' })], // Zilean
+    [/^If you would play a unit token to a location while I'm at a battlefield, you may play a 3 \{M\} Mech unit token to that same location instead\.?$/i, () => ({ k: 'tokMech' })], // Heimerdinger
+    [/^This costs \{(\d+)\} less if you control a ([A-Z][a-z]+)\.?$/, m => ({ k: 'selfCutTag', n: +m[1], tag: m[2] })], // Production Surge
+    [/^While you control this battlefield, the first friendly non-token gear played each turn costs \{(\d+)\} less\.?$/i, m => ({ k: 'firstGearCut', n: +m[1] })], // Ornn's Forge
+    [/^Abilities of friendly gear deal (\d+) Bonus Damage\.?$/i, m => ({ k: 'gearBonus', n: +m[1] })], // Ziggs, Short-Fused
+    [/^While your score is within (\d+) points of the Victory Score, your Gold \[ADD\] an additional \{(\d+)\}\.?$/i, m => ({ k: 'goldExtra', within: +m[1], n: +m[2] })], // Renata Glasc
+    [/^At the start of your Beginning Phase, if you have exactly 4 cards in hand and exactly 4 units at battlefields, you win the game\.?$/i, () => ({ k: 'win44' })], // Gutter Palace
+    [/^Spells with \[Flow\] you play from your trash cost \{(\d+)\} less, to a minimum of \{(\d+)\}\.?$/i, m => ({ k: 'flowDiscount', n: +m[1], min: +m[2] })], // Stargazer
   ];
-  const ABIL = /^(?:\[(Reaction|Action)\](?:, \[Legion\])? (?:\[>\] )?)?((?:(?:Discard \d+|Kill this|Spend \d+ XP|Exhaust me|Disempower (?:me|this)|\{[^}]+\})(?:, | )?)+): (?:\[(Reaction|Action)\](?:, \[Legion\])? — )?(.+)$/;
+  const ABIL = /^(?:\[(Reaction|Action)\](?:, \[Legion\])? (?:\[>\] )?)?((?:(?:Discard \d+|Kill this|Spend \d+ XP|Exhaust me|Disempower (?:me|this)|Recycle (?:\d+|a unit) from your trash|Kill a friendly (?:unit|gear)|Exhaust a friendly \[Mighty\] unit|Exhaust a unit you control|\{[^}]+\})(?:, | )?)+): (?:\[(Reaction|Action)\](?:, \[Legion\])? — )?(.+)$/;
   let sents = body.split(/(?<=[.!])\s+(?=[A-Z\[{])/).map(x => x.trim()).filter(Boolean);
   sents = parseAddl(c, fx, sents);
   // "...choose an enemy unit. If it is stunned, kill it. Otherwise, stun it." reads as one effect
@@ -500,10 +597,11 @@ function parseCard(c) {
   }
   const spellBody = [];
   let lastAbility = null, prevAbil = false;
-  let skipNext = null, trigIdx = null;
+  let skipNext = null, trigIdx = null, lastTrig = null;
   for (let s0 of sents) {
     // a by-hand sentence that only continues the trigger or ability before it ("Then recycle it.") keeps that trigger's label
     const prevIdx = trigIdx; trigIdx = null;
+    const pTrig = lastTrig; lastTrig = null;
     const speed0 = (s0.match(/^\[(Reaction|Action)\]/) || [])[1] || '';
     let s = s0.replace(KWL, '').replace(/^[\s,—]+/, '').replace(/^\[>\] /, '').trim() || s0;
     if (skipNext && skipNext.test(s)) { skipNext = null; continue; }
@@ -516,8 +614,37 @@ function parseCard(c) {
     if (ka) { const ops = [{ op: 'might', n: +ka[1], t: { self: true }, cond: 'enemyAlone' }, { op: 'xp', n: +ka[2], cond: 'enemyAlone' }]; fx.attack = (fx.attack || []).concat(ops); fx.defend = (fx.defend || []).concat(ops.map(x => Object.assign({}, x))); continue; }
     let dm = s.match(/^\[Disarm (\d+)\]$/i);
     if (dm) { fx.attack = (fx.attack || []).concat([{ op: 'might', n: -dm[1], t: parseTarget('an enemy unit here') }]); prevAbil = false; continue; }
+    // Platewyrm Egg, Tools of Empire: "If this is [Empowered], [Add] {2} / give that unit +4 {M} this turn instead."
+    let ie = prevAbil && lastAbility && s.match(/^If this is \[Empowered\], (.+) instead\.$/i);
+    if (ie) {
+      const a0 = lastAbility.ops[0], am2 = ie[1].match(/^\[Add\] ((?:\{[^}]+\})+)$/i), mm = ie[1].match(/^give that unit \+(\d+) \{M\} this turn$/i);
+      if (a0 && a0.op === 'add' && am2) { a0.empCost = parseCost(am2[1]); lastAbility.text += ' ' + s; prevAbil = false; continue; }
+      if (a0 && a0.op === 'might' && mm) { a0.empN = +mm[1]; lastAbility.text += ' ' + s; prevAbil = false; continue; }
+    }
     if (prevAbil && lastAbility && /^Gain \d+ XP\.$/i.test(s)) { lastAbility.ops.push({ op: 'xp', n: +s.match(/\d+/)[0] }); lastAbility.text += ' ' + s; prevAbil = false; continue; }
+    // a second sentence of an ability's effect ("{1}, {T}: Return a friendly unit ... to its owner's hand. Play a Gold gear token exhausted.")
+    if (prevAbil && lastAbility && !lastAbility.manual.length && !/^(?:When|At |While|If|Once|Use|\[)/.test(s)) { const r = parseOps(s); if (!r.manual.length && r.ops.length) { lastAbility.ops.push(...r.ops); lastAbility.text += ' ' + s; prevAbil = false; continue; } }
     prevAbil = false;
+    // gear that may exhaust (and pay) when something happens: Titanic Shrine, Fresh Beans, Chemtech Cask, Mistfall
+    const mx = s.match(/^When (you play a unit with Might greater than each other unit on the board|you play a unit during a showdown|you play a spell on an opponent's turn|you buff a friendly unit), (?:you may )?(?:pay ((?:\{[^}]+\})+) and )?exhaust (?:me|this) to (.+)$/i);
+    if (mx) {
+      const when = { 'you play a unit with might greater than each other unit on the board': 'playBiggest', 'you play a unit during a showdown': 'playSd', "you play a spell on an opponent's turn": 'spellOppTurn', 'you buff a friendly unit': 'buff' }[mx[1].toLowerCase()];
+      const r = /^ready it\.?$/i.test(mx[3]) ? { ops: [{ op: 'readyIt' }], manual: [] } : parseOps(mx[3].charAt(0).toUpperCase() + mx[3].slice(1));
+      if (when && !r.manual.length) { fx.statics.push({ k: 'mayExh', when, ops: r.ops, cost: mx[2] ? parseCost(mx[2]) : null, what: mx[3].replace(/\.$/, '') }); continue; }
+    }
+    // Blood Rose: "When you play a unit, you may pay {1} to gain 1 XP."
+    const bp = s.match(/^When you play a unit, you may pay ((?:\{[^}]+\})+) to (.+)$/i);
+    if (bp) { const gx = bp[2].match(/^gain (\d+) XP\.?$/i); const r = gx ? { ops: [{ op: 'xp', n: +gx[1] }], manual: [] } : parseOps(bp[2].charAt(0).toUpperCase() + bp[2].slice(1)); if (!r.manual.length) { fx.statics.push({ k: 'playUnitPay', cost: parseCost(bp[1]), ops: r.ops }); continue; } }
+    // Sun Disc: "{T}: [Legion] — The next unit you play this turn enters ready."
+    if (/^\{T\}: \[Legion\] — The next unit you play this turn enters ready\.$/.test(s)) { lastAbility = { cost: parseCost('{T}'), ops: [{ op: 'nextReady' }], manual: [], text: s, speed: '', legion: true }; fx.abilities.push(lastAbility); continue; }
+    // Hextech Formula: "{T}: Empower another gear."
+    if (/^\{T\}: Empower another gear\.$/.test(s)) { lastAbility = { cost: parseCost('{T}'), ops: [{ op: 'empower', t: { side: 'friend', where: 'any', kinds: ['G'], all: false, n: 1, upTo: false, notSelf: true } }], manual: [], text: s, speed: '' }; fx.abilities.push(lastAbility); continue; }
+    // Honeyfruit: "[Level 6] [>] [>>] [Reaction] [>] {T}: [Add] {1}{A}." becomes the bigger tap ability while you have 6+ XP
+    const hl = s0.match(/^\[Level (\d+)\] \[>\] (?:\[>>\] )?(?:\[Reaction\] \[>\] )?\{T\}: \[Add\] ((?:\{[^}]+\})+)\.$/);
+    if (hl) { lastAbility = { cost: parseCost('{T}'), ops: [{ op: 'add', cost: parseCost(hl[2]) }], manual: [], text: `[Level ${hl[1]}] {T}: [Add] ${hl[2]}.`, speed: 'reaction', minXp: +hl[1] }; fx.abilities.push(lastAbility); continue; }
+    // Gentle Gemdragon: "When you play me or another Dragon, ready up to 2 runes."
+    const pt = s.match(/^When you play me or another ([A-Z][a-z]+), (.+)$/);
+    if (pt) { const r = parseOps(pt[2]); if (!r.manual.length) { fx.play = (fx.play || []).concat(r.ops); fx.statics.push({ k: 'playTag', tag: pt[1], ops: JSON.parse(JSON.stringify(r.ops)) }); continue; } }
     let bpm = s.match(/^For each player, the first time they play a unit or gear here each turn, they (.+)$/i);
     if (bpm) { const r = parseOps(bpm[1]); if (!r.manual.length) { fx.bfPlayFirst = r.ops; continue; } }
     bpm = s.match(/^While you control this battlefield, when you play a spell, if you spent \{(\d+)\} or more, (.+)$/i);
@@ -541,7 +668,22 @@ function parseCard(c) {
         }
         if (left.length) fx.manual.push('While Empowered: ' + left.map(x => /^can/.test(x) ? 'I ' + x : 'I have ' + x).join(' and ') + '.');
       } else if (/^\[Deathknell\]/.test(em[1])) { const r = parseDeath(fx, em[1].replace(/^\[Deathknell\] —? ?/, '')); fx.empDeath = r.ops; if (r.manual.length) { fx.manual.push('While Empowered: Deathknell: ' + r.manual.join(' ')); trigIdx = [fx.manual.length - 1]; } }
-      else { fx.manual.push('While Empowered: ' + em[1]); trigIdx = [fx.manual.length - 1]; }
+      else {
+        let ok = false;
+        // Jayce, Defender of Tomorrow: "[Empowered] [>] {1}, {T}: Ready 2 gear." is an ability usable only while Empowered
+        const eam = em[1].match(ABIL);
+        if (eam) {
+          const cost = parseCost(eam[2]);
+          if (cost.tap || cost.e || cost.any || Object.keys(cost.p).length) {
+            const r = parseOps(eam[4].replace(KWL, '').trim());
+            if (!r.manual.length) { fx.abilities.push({ cost, ops: r.ops, manual: [], text: '[Empowered] ' + em[1], speed: (eam[1] || eam[3] || speed0).toLowerCase(), empOnly: true }); ok = true; }
+          }
+        }
+        // Nasus, Covert Informant: "[Empowered] [>] When I conquer / move ..., X."
+        const et = !ok && em[1].match(/^When I (conquer|move|attack|defend|hold), (.+)$/i);
+        if (et) { const r = parseOps(et[2]); if (!r.manual.length) { fx.empTrig = fx.empTrig || {}; fx.empTrig[et[1].toLowerCase()] = r.ops; ok = true; } }
+        if (!ok) { fx.manual.push('While Empowered: ' + em[1]); trigIdx = [fx.manual.length - 1]; }
+      }
       continue;
     }
     const st = s.replace(/\[Stun\]/g, 'stun').match(/^When you stun (an enemy unit|one or more enemy units), (.+)$/i);
@@ -549,6 +691,21 @@ function parseCard(c) {
     // Gangplank: "If a spell or ability that chooses me would stun me, give me -{M}, or return me to hand, give me +3 {M} this turn instead."
     const be = s.match(/^When I become \[?Empowered\]?, (.+)$/i);
     if (be) { const r = parseOps(be[1]); fx.becomeEmp = r.ops; if (r.manual.length) fx.manual.push('When Empowered: ' + r.manual.join(' ')); continue; }
+    // things that happen elsewhere on the board and make something here act (tokens, Gold, readying)
+    {
+      const W = [
+        [/^When you play a card on an opponent's turn, (.+)$/i, 'oppTurnPlay'], [/^When another non-Recruit unit you control dies, (.+)$/i, 'otherDies'],
+        [/^When you spend a buff, (.+)$/i, 'spendBuff'], [/^When you play a card from face down, (.+)$/i, 'fdPlay'],
+        [/^Once each turn, when an enemy unit dies while I'm at a battlefield, (.+)$/i, 'enemyDiesOnce'], [/^When you hide a card here, (.+)$/i, 'bfHide'],
+        [/^When one or more enemy units die, (.+)$/i, 'enemiesDie'],
+      ];
+      let wk = null;
+      for (const [re, k] of W) { const m = s.match(re); if (!m) continue; const r = /^ready me\.?$/i.test(m[1]) ? { ops: [{ op: 'ready', t: { self: true } }], manual: [] } : parseOps(m[1].charAt(0).toUpperCase() + m[1].slice(1)); if (!r.manual.length && r.ops.length) { fx.statics.push({ k, ops: r.ops }); wk = k; } break; }
+      if (wk) continue;
+      // Renata Glasc, Sivir: "When you (or an ally) hold / recycle a rune, you may exhaust me to X"
+      const ex = s.match(/^When you (?:or an ally )?(hold|recycle a rune), you may exhaust me to (.+)$/i);
+      if (ex) { const r = parseOps(ex[2].charAt(0).toUpperCase() + ex[2].slice(1)); if (!r.manual.length && r.ops.length) { const mo = { op: 'mayExhaust', what: ex[2].replace(/\.$/, ''), ops: r.ops }; if (/hold/i.test(ex[1])) fx.youHold = (fx.youHold || []).concat([mo]); else fx.statics.push({ k: 'recycleRuneExh', ops: [mo] }); continue; } }
+    }
     for (const [re, f] of STAT) { const m = s.match(re); if (m) { const st = f(m); if (st.k === 'legionCost') fx.legionCost = st.n; else fx.statics.push(st); done = true; break; } }
     if (done) continue;
     const am = s.match(ABIL);
@@ -564,6 +721,8 @@ function parseCard(c) {
     }
     s = s.replace(KWL, '').replace(/^[\s,—]+/, '').trim();
     if (!s || /^[.\s—,]*$/.test(s)) continue;
+    // a trigger's effect that runs on into the next sentence ("When I conquer, draw 1. Play a Gold gear token exhausted.")
+    if (pTrig && fx[pTrig] && !/^(?:When|At |While|If|Once|Use|\[)/.test(s)) { const r = parseOps(s); if (!r.manual.length && r.ops.length) { fx[pTrig] = fx[pTrig].concat(r.ops); lastTrig = pTrig; continue; } }
     for (const [k, re] of TRIG) {
       const m = s.match(re); if (!m) continue;
       const eff = k === 'play' ? m[2] : m[1];
@@ -573,7 +732,11 @@ function parseCard(c) {
       else if (k === 'playHold') { fx.play = (fx.play || []).concat(r.ops); fx.hold = (fx.hold || []).concat(r.ops); }
       else if (k === 'playAttack') { fx.play = (fx.play || []).concat(r.ops); fx.attack = (fx.attack || []).concat(JSON.parse(JSON.stringify(r.ops))); }
       else if (k === 'attackTags4') { fx.attack = (fx.attack || []).concat(r.ops.map(o => Object.assign(o, { cond: 'tags4' }))); }
-      else fx[k] = (fx[k] || []).concat(r.ops);
+      else if (k === 'playBegin') { fx.play = (fx.play || []).concat(r.ops); fx.begin = (fx.begin || []).concat(JSON.parse(JSON.stringify(r.ops))); }
+      else if (k === 'playExh') { fx.play = (fx.play || []).concat(r.ops); fx.exhausted = (fx.exhausted || []).concat(JSON.parse(JSON.stringify(r.ops))); }
+      else if (k === 'playScore') { fx.play = (fx.play || []).concat(r.ops); fx.conquer = (fx.conquer || []).concat(JSON.parse(JSON.stringify(r.ops))); fx.hold = (fx.hold || []).concat(JSON.parse(JSON.stringify(r.ops))); }
+      else if (k === 'playConquerHere') { fx.play = (fx.play || []).concat(r.ops); fx.gearConquer = (fx.gearConquer || []).concat(JSON.parse(JSON.stringify(r.ops))); }
+      else { fx[k] = (fx[k] || []).concat(r.ops); if (!r.manual.length && k !== 'death') lastTrig = k; }
       if (r.manual.length && k === 'playHold') { fx.manual.push(labelTrig('play') + r.manual.join(' '), labelTrig('hold') + r.manual.join(' ')); trigIdx = [fx.manual.length - 2, fx.manual.length - 1]; }
       else if (r.manual.length) { fx.manual.push(labelTrig(k === 'attackDefend' || k === 'attackTags4' ? 'attack' : k === 'playAttack' ? 'play' : k) + r.manual.join(' ')); trigIdx = [fx.manual.length - 1]; }
       done = true; break;
@@ -593,6 +756,36 @@ function parseCard(c) {
     }
     // "If you paid the additional cost, deal 5 to it instead": the paid version replaces the base effect
     if (fx.addl && fx.addl.insteadText) { const r2 = parseOps(spellBody.join(' ').replace(fx.addl.insteadBase, fx.addl.insteadText)); if (!r2.manual.length && !r.manual.length) fx.addl.playPaid = r2.ops; else fx.manual.push('If you paid the additional cost, ' + fx.addl.insteadText + ' instead.'); }
+  }
+  // Forgotten Signpost: "Move a different unit you control to the location of the unit you exhausted to pay for this ability."
+  for (const a of fx.abilities) if (/to the location of the unit you exhausted/i.test(a.text)) { a.ops = [{ op: 'moveU', t: { side: 'friend', where: 'any', kinds: ['U'], all: false, n: 1, upTo: false, notPaid: true }, dest: 'paid' }]; a.manual = []; }
+  // Empower family: lines that only make sense with the card's other text, matched exactly so errata can't half-match
+  const takeMan = re => { const i = fx.manual.findIndex(x => re.test(x)); if (i < 0) return false; fx.manual.splice(i, 1); return true; };
+  if (takeMan(/^If I'm \[Empowered\], they have \+(\d+) \{M\} instead\.$/)) { const st = fx.statics.find(x => x.k === 'allM'); if (st) st.empN = +c.text.match(/they have \+(\d+) \{M\} instead/)[1]; } // Rage Amplifier
+  if (takeMan(/^Opponents' spells cost \{1\} more\.$/)) { takeMan(/^If this is \[Empowered\], they cost \{1\}\{A\} more instead\.$/); fx.statics.push({ k: 'oppSpellTax', e: 1, empAny: 1 }); } // Helm of Suppression
+  if (takeMan(/^While Empowered: Your spells cost \{1\}\{A\} less, to a minimum of \{1\}\.$/)) fx.statics.push({ k: 'empSpellCut', e: 1, any: 1, min: 1 }); // Applied Researchers
+  if (takeMan(/^This costs \{(\d+)\} less if you control something that's \[Empowered\]\.$/)) fx.statics.push({ k: 'empSelfCut', n: +c.text.match(/This costs \{(\d+)\} less if you control something/)[1] }); // Shock Blast
+  if (takeMan(/^If it's \[Empowered\], give it \+(\d+) \{M\} this turn instead\.$/) && fx.play && fx.play[0] && fx.play[0].op === 'might') fx.play[0].empTN = +c.text.match(/give it \+(\d+) \{M\} this turn instead/)[1]; // Guttural Roar
+  if (takeMan(/^While Empowered: Your units that are \[Empowered\] have \+(\d+) \{M\} ?\.$/)) fx.statics.push({ k: 'empAllEmpM', n: +c.text.match(/\[Empowered\] have \+(\d+)/)[1] }); // Aurok General
+  if (takeMan(/^When you empower something else, empower me\.$/)) fx.statics.push({ k: 'empEcho' }); // Mel, Soul's Reflection; Ambessa, Matriarch of War
+  if (takeMan(/^When you banish a card you own, empower me\.$/)) fx.statics.push({ k: 'banishEmp' }); // Zed
+  if (takeMan(/^When you play a card from anywhere other than your hand, empower me\.$/)) fx.statics.push({ k: 'notHandEmp' }); // Kennen
+  if (takeMan(/^When a combat that I was in ends, empower me\.$/)) fx.statics.push({ k: 'combatEndEmp' }); // Mournful Witness
+  if (takeMan(/^When my Might becomes (\d+) or more, empower me\.$/)) fx.statics.push({ k: 'mightEmp', n: +c.text.match(/When my Might becomes (\d+) or more/)[1] }); // Renekton
+  if (takeMan(/^While Empowered: I can't be dealt damage unless I'm in combat\.$/)) fx.statics.push({ k: 'empNoDmg' }); // Ambessa, The Wolf
+  if (takeMan(/^When Empowered: banish an enemy unit at a battlefield with (\d+) \{M\} or less\.$/)) fx.becomeEmp = [{ op: 'banishU', t: { side: 'enemy', where: 'bf', kinds: ['U'], all: false, n: 1, upTo: false, maxM: +c.text.match(/battlefield with (\d+) \{M\} or less/)[1] } }]; // Mel, Defiant Soul
+  if (takeMan(/^On play: if you control (\d+) or more runes, choose an enemy gear\.$/) && takeMan(/^If it's \[Empowered\], disempower it\. Otherwise, kill it\.$/)) fx.play = [{ op: 'disempOrKill', minRunes: +c.text.match(/control (\d+) or more runes/)[1], t: { side: 'enemy', where: 'any', kinds: ['G'], all: false, n: 1, upTo: false } }]; // Tomb-Raider Barbara
+  if (fx.manual.join('|') === "Choose a unit.|If it's [Empowered], disempower it.|Then kill it if it has 3 {M} or less.") { fx.manual = []; fx.play = [{ op: 'lacerate', n: 3, t: { side: 'any', where: 'any', kinds: ['U'], all: false, n: 1, upTo: false } }]; } // Lacerate
+  if (takeMan(/^If I'm \[Empowered\], deal (\d+) instead\.$/) && fx.move && fx.move[0] && fx.move[0].op === 'dmg') fx.move[0].empN = +c.text.match(/If I'm \[Empowered\], deal (\d+) instead/)[1]; // Akali, Deadly Weapon
+  if (takeMan(/^While Empowered: When I attack, kill an enemy unit here with less Might than me\.$/)) (fx.empTrig = fx.empTrig || {}).attack = [{ op: 'kill', t: { side: 'enemy', where: 'here', kinds: ['U'], all: false, n: 1, upTo: false, lessSrc: true } }]; // Ambessa, Respected and Feared
+  // "Use only to play spells": resources an ability adds are kept apart and spent only on that
+  for (const a of fx.abilities) if (a.restrict) {
+    const r = a.restrict; let lim = null;
+    if (/only to play spells/i.test(r)) lim = 'spell';
+    else if (/only to play gear or use gear abilities/i.test(r)) lim = 'gear';
+    else if (/only to play units or gear/i.test(r)) lim = 'unitgear';
+    else if (/only to play units or activated abilities of units/i.test(r)) lim = 'unit';
+    if (lim) for (const o of a.ops) if (o.op === 'add') o.lim = lim;
   }
   fx.auto = fx.manual.length === 0;
   return fx;

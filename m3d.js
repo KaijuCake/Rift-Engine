@@ -43,6 +43,7 @@ function load(url) {
   if (template) st.tpl.delete(url); // Refresh the cached template's position.
   else template = new Promise(res => {
     new T.GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(url, g => {
+      if (url.startsWith('models/units/')) liveIdle(g);
       g.fit = fitModel(g, !url.startsWith('models/score/'));
       res(g);
     }, undefined, e => { console.warn('3D model failed to load', url, e); st.err = 'load ' + url + ' ' + (e && e.message || e); res(null); });
@@ -50,6 +51,49 @@ function load(url) {
   st.tpl.set(url, template);
   trimTemplates();
   return template;
+}
+
+/* Jungle monsters only: a model whose idle clip holds one still pose (Blue Sentinel ships that way)
+   gets a slow breathing loop built from that pose, so it idles like the other monsters. */
+const IDLE_SWAY = {
+  Pelvis: [0, .02, .015], Spine1: [.02, 0, 0], Spine2: [.03, .02, 0], Spine3: [.03, -.02, 0], Head: [-.05, .04, 0],
+  L_Clavicle: [0, 0, .03], R_Clavicle: [0, 0, -.03], L_Shoulder: [.04, 0, .05], R_Shoulder: [.04, 0, -.05],
+  L_ElbowUpper: [.05, 0, 0], R_ElbowUpper: [.05, 0, 0], BackRock: [.04, .04, 0],
+  L_ShoulderRock1: [.05, 0, .04], L_ShoulderRock2: [.06, .03, 0], L_ShoulderRock3: [0, .05, .05],
+  R_ShoulderRock1: [.05, 0, -.04], R_ShoulderRock2: [.06, -.03, 0], R_ShoulderRock3: [0, -.05, -.05],
+};
+function trackMoves(t) {
+  const n = t.getValueSize(), v = t.values;
+  for (let i = n; i < v.length; i++) if (Math.abs(v[i] - v[i % n]) > 1e-4) return true;
+  return false;
+}
+function quatMul(a, b) {
+  return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+}
+function eulerQuat([x, y, z]) {
+  const c = [Math.cos(x / 2), Math.cos(y / 2), Math.cos(z / 2)], s = [Math.sin(x / 2), Math.sin(y / 2), Math.sin(z / 2)];
+  return [s[0] * c[1] * c[2] + c[0] * s[1] * s[2], c[0] * s[1] * c[2] - s[0] * c[1] * s[2], c[0] * c[1] * s[2] + s[0] * s[1] * c[2], c[0] * c[1] * c[2] - s[0] * s[1] * s[2]];
+}
+function liveIdle(g) {
+  const clip = pick(g.animations, [], /idle/);
+  if (!clip || !clip.tracks.length || clip.tracks.some(trackMoves)) return;
+  const D = 2.6, N = 13, times = Array.from({ length: N }, (_, i) => D * i / (N - 1));
+  let swayed = 0;
+  const tracks = clip.tracks.map(t => {
+    const dot = t.name.lastIndexOf('.'), bone = t.name.slice(0, dot), prop = t.name.slice(dot + 1);
+    const n = t.getValueSize(), base = Array.from(t.values.slice(0, n));
+    const amp = IDLE_SWAY[bone];
+    if (prop === 'quaternion' && amp) {
+      swayed++;
+      const lag = (bone.length % 5) * .25; // limbs trail the chest a little so the loop doesn't read as one stiff piece
+      const vals = times.flatMap((_, i) => { const w = Math.sin(2 * Math.PI * i / (N - 1) - lag); return quatMul(base, eulerQuat(amp.map(a => a * w * 3))); });
+      return new t.constructor(t.name, times, vals);
+    }
+    return new t.constructor(t.name, [0, D], base.concat(base));
+  });
+  if (!swayed) return;
+  g.animations[g.animations.indexOf(clip)] = new clip.constructor(clip.name, D, tracks);
 }
 
 function fitModel(g, champion) {

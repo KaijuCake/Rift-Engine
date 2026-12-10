@@ -1,0 +1,496 @@
+// Card rules checks for the Dec 10 round (restricted pool, discounts, Dragon triggers, Flow, banish, gear costs,
+// Origins legends and champions). Usage: node test/cards.js
+const RB = require('../engine.js'); RB.loadDB(require('../cards.json'));
+let fails = 0, n = 0;
+function check(cond, msg) { n++; if (!cond) { fails++; console.log('FAIL:', msg); } }
+const byName = name => { const c = RB.cards().find(x => x.name === name); if (!c) throw new Error('no card ' + name); return c; };
+const runeOf = d => RB.cards().find(c => c.type === 'R' && c.dom[0] === d).i;
+const legends = RB.cards().filter(c => c.type === 'L');
+function setup(l0, l1) {
+  const L0 = l0 ? byName(l0).i : legends[0].i, L1 = l1 ? byName(l1).i : legends[1].i;
+  const G = RB.newGame([RB.buildStarter(L0, 1), RB.buildStarter(L1, 2)], { seed: 11, bots: [false, false], first: 0 });
+  G.auto = [false, false];
+  RB.act(G, 0, { t: 'answer', uids: [] }); RB.act(G, 1, { t: 'answer', uids: [] });
+  return G;
+}
+function give(G, pi, name, zone) {
+  const p = G.P[pi], u = p.deck.pop(), o = G.O[u];
+  o.c = byName(name).i; o.zone = zone || 'hand'; o.own = pi; o.ctl = pi; o.exh = false;
+  if (o.zone === 'hand') p.hand.push(u);
+  if (o.zone === 'trash') p.trash.push(u);
+  return o;
+}
+function runes(G, pi, list) { G.P[pi].runes = list.map(d => ({ c: runeOf(d), exh: false })); }
+const opts = (G, pi, o) => RB.playOptions(G, pi, o.uid);
+const legendOf = (G, pi) => G.O[G.P[pi].legend];
+function settleChain(G) { for (let k = 0; k < 12 && G.prio && !G.pend; k++) RB.act(G, G.prio.pi, { t: 'pass' }); }
+function cast(G, pi, o, pick) { const os = opts(G, pi, o); if (!os.length) return false; const r = RB.act(G, pi, Object.assign({ t: 'play', uid: o.uid }, (pick && os.find(pick)) || os.find(x => !x.accel && !x.hide) || os[0])); return r.ok !== false; }
+const manual = name => RB.card(byName(name).i).fx.manual;
+module.exports = { RB, check, byName, setup, give, runes, opts, settleChain, cast, manual };
+
+/* Lux, Crownguard and Kai'Sa: the resources they add pay for spells only */
+{
+  const G = setup(); runes(G, 0, []);
+  const lux = give(G, 0, 'Lux, Crownguard', 'base');
+  const i = RB.abilityOptions(G, 0, lux.uid)[0];
+  check(i !== undefined, 'Lux, Crownguard can use her ability');
+  RB.act(G, 0, { t: 'ability', uid: lux.uid, i });
+  const pool = G.P[0].pool;
+  check(pool.e === 0 && pool.lim.length === 1 && pool.lim[0].e === 2 && pool.lim[0].for === 'spell', 'Lux adds 2 spell-only energy (' + JSON.stringify(pool) + ')');
+  const unit = give(G, 0, 'Clockwork Keeper'); // a unit that costs energy
+  const uc = RB.card(unit.c);
+  if (uc.e <= 2 && !uc.p) check(!opts(G, 0, unit).length, 'spell-only energy does not pay for a unit');
+  const sp = RB.cards().find(c => c.type === 'S' && c.e === 2 && !c.p && !(c.fx.addl && !c.fx.addl.opt));
+  const so = give(G, 0, sp.name);
+  check(opts(G, 0, so).length > 0, 'spell-only energy pays for a 2-cost spell (' + sp.name + ')');
+  cast(G, 0, so);
+  check(G.P[0].pool.lim.length === 0, 'casting the spell spends the spell-only energy');
+}
+{
+  const G = setup("Kai'Sa, Daughter of the Void"); runes(G, 0, []);
+  const L = legendOf(G, 0), i = RB.abilityOptions(G, 0, L.uid)[0];
+  RB.act(G, 0, { t: 'ability', uid: L.uid, i });
+  check(G.P[0].pool.lim.length === 1 && G.P[0].pool.lim[0].any === 1 && G.P[0].pool.any === 0, "Kai'Sa adds 1 spell-only power");
+  const plan = RB.planPay(G, 0, { e: 0, reqs: [{ doms: ['Fury'], n: 1 }], kind: 'U' });
+  check(!plan || plan.recycle.length === 1, "Kai'Sa's power does not pay a unit's power");
+  const plan2 = RB.planPay(G, 0, { e: 0, reqs: [{ doms: ['Fury'], n: 1 }], kind: 'S' });
+  check(plan2 && plan2.recycle.length === 0 && plan2.lim[0] && plan2.lim[0].any === 1, "Kai'Sa's power pays a spell's power");
+}
+
+/* Herald of Scales: Dragons cost 2 less, to a minimum of 1 */
+{
+  const G = setup(); give(G, 0, 'Herald of Scales', 'base');
+  const gem = give(G, 0, 'Gentle Gemdragon'); const gc = RB.card(gem.c);
+  check(RB.playCost(G, 0, gem).e === gc.e - 2, 'Herald makes Gentle Gemdragon cost 2 less (' + RB.playCost(G, 0, gem).e + ' of ' + gc.e + ')');
+  const cheap = RB.cards().filter(c => c.type === 'U' && (c.tags || []).includes('Dragon') && c.e >= 1 && c.e <= 2);
+  for (const c of cheap.slice(0, 2)) { const o = give(G, 0, c.name); check(RB.playCost(G, 0, o).e === Math.min(c.e, 1), `${c.name} (cost ${c.e}) goes no lower than 1 (${RB.playCost(G, 0, o).e})`); }
+  const ck = give(G, 0, 'Clockwork Keeper'); check(RB.playCost(G, 0, ck).e === RB.card(ck.c).e, 'a non-Dragon costs the same');
+  const G2 = setup(); const gem2 = give(G2, 0, 'Gentle Gemdragon'); check(RB.playCost(G2, 0, gem2).e === gc.e, 'without Herald on the board there is no discount');
+}
+/* Gentle Gemdragon: ready up to 2 runes when you play it or another Dragon */
+{
+  const G = setup(); runes(G, 0, Array(8).fill('Order'));
+  const gem = give(G, 0, 'Gentle Gemdragon');
+  cast(G, 0, gem); for (let k = 0; k < 6 && G.q && G.q.length && !G.pend; k++) RB.act(G, 0, { t: 'pass' });
+  const exh = G.P[0].runes.filter(r => r.exh).length;
+  check(gem.zone === 'base' && exh === RB.card(gem.c).e - 2, 'playing Gemdragon readies 2 of the runes it used (' + exh + ' still exhausted)');
+  const G2 = setup(); runes(G2, 0, Array(8).fill('Order'));
+  give(G2, 0, 'Gentle Gemdragon', 'base');
+  const other = RB.cards().find(c => c.type === 'U' && (c.tags || []).includes('Dragon') && c.name !== 'Gentle Gemdragon' && c.e >= 2 && c.e <= 6 && !(c.fx.addl && !c.fx.addl.opt));
+  const od = give(G2, 0, other.name); G2.P[0].runes = G2.P[0].runes.slice(0, RB.card(od.c).e + (RB.card(od.c).p || 0)).map(r => ({ c: RB.cards().find(c => c.type === 'R' && c.dom[0] === (RB.card(od.c).dom[0] || 'Order')).i, exh: false }));
+  const before = G2.P[0].runes.length;
+  check(cast(G2, 0, od), 'another Dragon (' + other.name + ') can be played');
+  const ready = G2.P[0].runes.filter(r => !r.exh).length;
+  check(ready === Math.min(2, G2.P[0].runes.length), 'Gemdragon readies 2 runes when another Dragon is played (' + ready + ' ready of ' + G2.P[0].runes.length + ')');
+}
+/* Flow: cast a spell from the trash for its Flow cost, then it's banished; Stargazer makes it 2 cheaper */
+{
+  const G = setup(); runes(G, 0, Array(6).fill('Mind'));
+  const du = give(G, 0, 'Dredge Up', 'trash'); // Draw 1. [Flow] {2}
+  check(RB.card(du.c).fx.manual.length === 0, 'Dredge Up has nothing left to resolve by hand');
+  const os = opts(G, 0, du);
+  check(os.length && os.every(x => x.flow), 'a Flow spell in the trash can be cast');
+  check(RB.playCost(G, 0, du).e === 2, 'from the trash it costs its Flow cost');
+  const h0 = G.P[0].hand.length;
+  cast(G, 0, du); settleChain(G);
+  check(G.P[0].hand.length === h0 + 1, 'the Flow spell resolves (drew 1)');
+  check(du.zone === 'banish' && G.P[0].banish.includes(du.uid) && !G.P[0].trash.includes(du.uid), 'after resolving it is banished (zone ' + du.zone + ')');
+  const nf = give(G, 0, 'Hextech Ray', 'trash'); check(!opts(G, 0, nf).length, 'a spell without Flow can\'t be cast from the trash');
+  const G2 = setup(); runes(G2, 0, Array(6).fill('Chaos')); give(G2, 0, 'Stargazer', 'base');
+  const tr = give(G2, 0, 'Twilight Step', 'trash'); // [Flow] {4}{Chaos}
+  check(RB.playCost(G2, 0, tr).e === 2, 'Stargazer makes Twilight Step\'s Flow cost 2 less (' + RB.playCost(G2, 0, tr).e + ')');
+  const ts = give(G2, 0, 'Twilight Shroud', 'trash'); // [Flow] {2}
+  check(RB.playCost(G2, 0, ts).e === 1, 'Stargazer goes no lower than 1 (' + RB.playCost(G2, 0, ts).e + ')');
+  const inHand = give(G2, 0, 'Twilight Step'); check(RB.playCost(G2, 0, inHand).e === RB.card(inHand.c).e, 'Stargazer doesn\'t change the cost from hand');
+}
+/* Banish from the trash with a hand tool, and back */
+{
+  const G = setup(); const o = give(G, 0, 'Clockwork Keeper', 'trash');
+  RB.act(G, 0, { t: 'manual', op: 'banish', uid: o.uid });
+  check(o.zone === 'banish' && G.P[0].banish.includes(o.uid) && !G.P[0].trash.includes(o.uid), 'a card in the trash can be banished');
+  RB.act(G, 0, { t: 'manual', op: 'unbanish', uid: o.uid });
+  check(o.zone === 'trash' && G.P[0].trash.includes(o.uid), 'a banished card can go back to the trash');
+}
+
+/* Elder Dragon: its play effect goes on the chain, and the opponent can answer it with a Reaction spell */
+{
+  const G = setup(); runes(G, 0, Array(12).fill('Body'));
+  const ed = give(G, 0, 'Elder Dragon'); const foe = give(G, 1, 'Clockwork Keeper', 'base');
+  const rx = RB.cards().find(c => c.type === 'S' && c.kw.reaction && c.e <= 2 && !c.p && !(c.fx.addl && !c.fx.addl.opt));
+  const ro = give(G, 1, rx.name); runes(G, 1, ['Calm', 'Calm', 'Calm']);
+  cast(G, 0, ed, x => x.dest === 'base');
+  check(G.chain.length === 1 && G.chain[0].abil === 'play' && G.prio && G.prio.pi === 1, 'Elder Dragon\'s play effect waits on the chain');
+  check(RB.playOptions(G, 1, ro.uid).length > 0, 'the opponent can cast a Reaction spell (' + rx.name + ') in response');
+  for (let k = 0; k < 4 && G.prio && !G.pend; k++) RB.act(G, G.prio.pi, { t: 'pass' });
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [foe.uid] });
+  check(foe.zone === 'trash', 'once both pass, the 1 damage resolves and kills');
+  // a play effect that only helps its own side resolves at once
+  const G2 = setup(); runes(G2, 0, Array(8).fill('Order')); const gem = give(G2, 0, 'Gentle Gemdragon'); cast(G2, 0, gem);
+  check(!G2.chain.length, 'a play effect on your own side (Gemdragon readying runes) resolves at once');
+}
+
+/* gear with an exhaust cost pays it and resolves without hand tools */
+const useAb = (G, pi, o, i) => { const os = RB.abilityOptions(G, pi, o.uid); const k = i === undefined ? os[0] : i; if (!os.includes(k)) return false; RB.act(G, pi, { t: 'ability', uid: o.uid, i: k }); return true; };
+{
+  // Garbage Grabber: Recycle 3 from your trash, {1}, {T}: Draw 1.
+  const G = setup(); runes(G, 0, ['Fury']);
+  const gg = give(G, 0, 'Garbage Grabber', 'base');
+  check(manual('Garbage Grabber').length === 0, 'Garbage Grabber resolves on its own');
+  check(!RB.abilityOptions(G, 0, gg.uid).length, 'Garbage Grabber needs 3 cards in the trash');
+  const tr = [give(G, 0, 'Clockwork Keeper', 'trash'), give(G, 0, 'Hextech Ray', 'trash'), give(G, 0, 'Clockwork Keeper', 'trash'), give(G, 0, 'Dredge Up', 'trash')];
+  const h0 = G.P[0].hand.length, d0 = G.P[0].deck.length;
+  check(useAb(G, 0, gg), 'with 3 cards in the trash Garbage Grabber can be used'); settleChain(G);
+  check(gg.exh && G.P[0].trash.length === 1 && G.P[0].hand.length === h0 + 1, 'it exhausts, recycles 3 and draws 1 (trash ' + G.P[0].trash.length + ')');
+  check(G.P[0].trash.includes(tr[3].uid), 'the Flow spell is kept in the trash');
+  check(G.P[0].deck.length === d0 + 3 - 1, 'the recycled cards go to the bottom of the deck');
+}
+{
+  // Assembly Rig: {1}{Fury}, Recycle a unit from your trash, {T}: Play a 3 {M} Mech unit token to your base.
+  const G = setup(); runes(G, 0, ['Fury', 'Fury']);
+  const ar = give(G, 0, 'Assembly Rig', 'base'); give(G, 0, 'Hextech Ray', 'trash');
+  check(!RB.abilityOptions(G, 0, ar.uid).length, 'Assembly Rig needs a unit in the trash');
+  give(G, 0, 'Clockwork Keeper', 'trash');
+  const t0 = Object.values(G.O).filter(o => o.tok && o.ctl === 0).length;
+  check(useAb(G, 0, ar), 'Assembly Rig can be used with a unit in the trash'); settleChain(G);
+  check(Object.values(G.O).filter(o => o.tok && o.ctl === 0 && o.zone === 'base').length === t0 + 1 && G.P[0].trash.length === 1, 'it recycles the unit and makes a Mech');
+}
+{
+  // Whirling Twirligig: Kill a friendly gear, {T}: Recruit token
+  const G = setup(); const wt = give(G, 0, 'Whirling Twirligig', 'base');
+  check(!RB.abilityOptions(G, 0, wt.uid).includes(1), 'no other gear, no kill-a-gear ability');
+  const fodder = give(G, 0, 'Seal of Rage', 'base');
+  check(useAb(G, 0, wt, 1), 'with another gear the kill-a-gear ability is offered');
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [fodder.uid] });
+  settleChain(G);
+  check(fodder.zone === 'trash' && wt.exh, 'it kills the chosen gear and exhausts (zone ' + fodder.zone + ')');
+  check(Object.values(G.O).some(o => o.tok && o.ctl === 0 && o.zone === 'base' && RB.card(o.c).type === 'U'), 'and makes a Recruit');
+}
+{
+  // Invigorating Bloom: Exhaust a friendly [Mighty] unit, {T}: Draw 1.
+  const G = setup(); const ib = give(G, 0, 'Invigorating Bloom', 'base'); const small = give(G, 0, 'Clockwork Keeper', 'base');
+  check(!RB.abilityOptions(G, 0, ib.uid).length, 'Bloom needs a ready Mighty unit');
+  small.tmp = 6; const h0 = G.P[0].hand.length;
+  check(useAb(G, 0, ib), 'a Mighty unit lets Bloom be used');
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [small.uid] });
+  settleChain(G);
+  check(small.exh && ib.exh && G.P[0].hand.length === h0 + 1, 'the Mighty unit and Bloom exhaust and you draw 1');
+}
+{
+  // Forgotten Signpost: exhaust a unit, move a different unit to its location
+  const G = setup(); const sp = give(G, 0, 'Forgotten Signpost', 'base');
+  const a = give(G, 0, 'Clockwork Keeper', 'base'); a.zone = 'bf'; a.bf = 0; const b = give(G, 0, 'Clockwork Keeper', 'base');
+  check(useAb(G, 0, sp), 'Signpost can be used');
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [a.uid] });
+  settleChain(G);
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [b.uid] });
+  settleChain(G);
+  check(a.exh && b.zone === 'bf' && b.bf === 0, 'the other unit moves to where the exhausted unit is (zone ' + b.zone + ' ' + b.bf + ')');
+}
+{
+  // Sun Disc: the next unit you play this turn enters ready ([Legion])
+  const G = setup(); runes(G, 0, Array(8).fill('Order')); const sd = give(G, 0, 'Sun Disc', 'base');
+  check(!RB.abilityOptions(G, 0, sd.uid).length, 'Sun Disc needs another card played this turn');
+  G.P[0].played = 1; check(useAb(G, 0, sd), 'after playing a card Sun Disc can be used'); settleChain(G);
+  const u = give(G, 0, 'Clockwork Keeper'); cast(G, 0, u, x => x.dest === 'base' && !x.accel);
+  check(u.zone === 'base' && !u.exh, 'the next unit enters ready');
+  const u2 = give(G, 0, 'Clockwork Keeper'); cast(G, 0, u2, x => x.dest === 'base' && !x.accel);
+  check(u2.exh, 'only the next one');
+}
+{
+  // Platewyrm Egg and Tools of Empire: bigger while Empowered
+  const G = setup(); const pe = give(G, 0, 'Platewyrm Egg', 'base');
+  const addI = RB.card(pe.c).fx.abilities.findIndex(a => !a.emp);
+  useAb(G, 0, pe, addI); check(G.P[0].pool.e === 1, 'Platewyrm Egg adds 1');
+  pe.exh = false; pe.emp = true; G.P[0].pool.e = 0; useAb(G, 0, pe, addI); check(G.P[0].pool.e === 2, 'Empowered it adds 2');
+  const te = give(G, 0, 'Tools of Empire', 'base'); const u = give(G, 0, 'Clockwork Keeper', 'base'); te.emp = true;
+  const ti = RB.card(te.c).fx.abilities.findIndex(a => !a.emp); useAb(G, 0, te, ti); settleChain(G);
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [u.uid] }); settleChain(G);
+  check(u.tmp === 4, 'Empowered Tools of Empire gives +4 (' + u.tmp + ')');
+  check(manual('Platewyrm Egg').length === 0 && manual('Tools of Empire').length === 0, 'neither leaves text to resolve by hand');
+}
+{
+  // Hextech Formula: Empower another gear
+  const G = setup(); const hf = give(G, 0, 'Hextech Formula', 'base'); const g2 = give(G, 0, 'Tools of Empire', 'base');
+  useAb(G, 0, hf); settleChain(G); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [g2.uid] }); settleChain(G);
+  check(g2.emp && !hf.emp, 'Hextech Formula empowers another gear');
+}
+{
+  // Fresh Beans and Titanic Shrine: may exhaust to draw when you play a unit
+  const G = setup(); runes(G, 0, Array(8).fill('Order')); const ts = give(G, 0, 'Titanic Shrine', 'base');
+  const big = give(G, 0, 'Clockwork Keeper'); const h0 = G.P[0].hand.length; cast(G, 0, big, x => x.dest === 'base');
+  check(G.pend && G.pend.what === 'mayExhaust', 'playing the biggest unit offers Titanic Shrine');
+  RB.act(G, 0, { t: 'answer', i: 0, choice: 0, opt: 0 }); if (G.pend && G.pend.what === 'mayExhaust') RB.act(G, 0, { t: 'answer', i: 0 });
+  check(ts.exh && G.P[0].hand.length === h0, 'it exhausts and draws 1 (' + G.P[0].hand.length + ' vs ' + h0 + ')');
+  // Blood Rose: may pay {1} to gain 1 XP
+  const G2 = setup(); runes(G2, 0, Array(8).fill('Order')); give(G2, 0, 'Blood Rose', 'base'); const u = give(G2, 0, 'Clockwork Keeper'); cast(G2, 0, u, x => x.dest === 'base');
+  check(G2.pend && G2.pend.what === 'mayPay', 'playing a unit with Blood Rose out asks to pay 1 for XP');
+  RB.act(G2, 0, { t: 'answer', choice: 0 }); check(G2.P[0].xp === 1, 'paying gains 1 XP');
+}
+{
+  // Treasure Trove: when it leaves the board, draw 1 and channel 1 rune exhausted
+  const G = setup(); runes(G, 0, ['Chaos']); const tt = give(G, 0, 'Treasure Trove', 'base'); const h0 = G.P[0].hand.length, r0 = G.P[0].runes.length;
+  check(manual('Treasure Trove').length === 0, 'Treasure Trove resolves on its own');
+  useAb(G, 0, tt); settleChain(G);
+  check(tt.zone === 'trash' && G.P[0].hand.length === h0 + 1 && G.P[0].runes.length === r0, 'killing it draws 1 and channels a rune (runes ' + G.P[0].runes.length + ')');
+}
+
+/* "I don't deal combat damage": Galio, Orianna (without a friendly gear), Vilemaw's small enemies */
+function fight(G, a, d) {
+  d.zone = 'bf'; d.bf = 0; G.bfs[0].ctrl = d.ctl;
+  RB.act(G, a.ctl, { t: 'move', uids: [a.uid], dest: 0 });
+  for (let k = 0; k < 16 && (G.prio || G.pend || G.sd); k++) { if (G.prio || !G.pend) RB.act(G, G.prio ? G.prio.pi : G.sd.focus, { t: 'pass' }); else if (G.pend.kind === 'choice') RB.act(G, G.pend.pi, { t: 'answer', choice: 0 }); else RB.act(G, G.pend.pi, { t: 'answer', uids: G.pend.cands ? G.pend.cands.slice(0, 1) : [] }); }
+}
+{
+  const G = setup(); const gal = give(G, 0, 'Galio, Indefatigable', 'base'); const foe = give(G, 1, 'Clockwork Keeper', 'base');
+  fight(G, gal, foe);
+  check(foe.zone === 'bf' && !foe.dmg, 'Galio deals no combat damage (defender damage ' + foe.dmg + ', zone ' + foe.zone + ')');
+  check(G.log.some(l => /Galio.* doesn't deal combat damage/.test(l.t)), 'the log says Galio deals no combat damage');
+  check(manual('Galio, Indefatigable').length === 0 && manual('Graves, Blasting Through').length === 0, 'Galio and Graves have nothing left to resolve by hand');
+}
+{
+  const G = setup(); const ori = give(G, 0, 'Orianna, Exquisite', 'base'); const foe = give(G, 1, 'Clockwork Keeper', 'base');
+  check(!RB.dealsCombat(G, Object.assign(ori, { zone: 'bf', bf: 0 }), 'att'), 'Orianna without a friendly gear here deals no combat damage');
+  const g = give(G, 0, 'Seal of Rage', 'base'); g.zone = 'bf'; g.bf = 0;
+  check(RB.dealsCombat(G, ori, 'att'), 'with a friendly gear at her battlefield she does');
+  const vm = give(G, 1, 'Vilemaw', 'base'); vm.zone = 'bf'; vm.bf = 0; const small = give(G, 0, 'Clockwork Keeper', 'base'); small.zone = 'bf'; small.bf = 0;
+  check(!RB.dealsCombat(G, small, 'att'), 'Vilemaw stops enemy units with less Might at its battlefield');
+}
+/* Empower: the Empowered version of each card actually happens */
+{
+  const G = setup(); runes(G, 0, Array(8).fill('Order'));
+  const jay = legendOf(G, 0); jay.c = byName('Jayce, Defender of Tomorrow').i; jay.exh = false;
+  const g1 = give(G, 0, 'Seal of Rage', 'base'), g2 = give(G, 0, 'Seal of Rage', 'base'); g1.exh = g2.exh = true;
+  const ab = RB.card(jay.c).fx.abilities, two = ab.findIndex(a => a.empOnly);
+  check(two > 0 && !RB.abilityOptions(G, 0, jay.uid).includes(two), 'Jayce: "Ready 2 gear" is not offered until he is Empowered');
+  jay.emp = true;
+  check(RB.abilityOptions(G, 0, jay.uid).includes(two), 'Empowered Jayce offers "Ready 2 gear"');
+  RB.act(G, 0, { t: 'ability', uid: jay.uid, i: two }); settleChain(G);
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [g1.uid, g2.uid] }); settleChain(G);
+  check(!g1.exh && !g2.exh, 'and it readies both gear');
+}
+{
+  const G = setup(); const ra = give(G, 0, 'Rage Amplifier', 'base'); const u = give(G, 0, 'Clockwork Keeper', 'base'); const base = RB.card(u.c).m;
+  check(RB.might(G, u) === base + 1, 'Rage Amplifier gives +1');
+  ra.emp = true; check(RB.might(G, u) === base + 2, 'Empowered Rage Amplifier gives +2 instead');
+  const ag = give(G, 0, 'Aurok General', 'base'); ag.emp = true; u.emp = true;
+  check(RB.might(G, u) === base + 4, 'Empowered Aurok General gives Empowered units +2 (' + RB.might(G, u) + ')');
+}
+{
+  const G = setup(); runes(G, 0, Array(8).fill('Fury')); const sb = give(G, 0, 'Shock Blast'); const e0 = RB.playCost(G, 0, sb).e;
+  const pr = give(G, 0, 'Punching Poro', 'base'); pr.emp = true;
+  check(RB.playCost(G, 0, sb).e === Math.max(0, e0 - 2), 'Shock Blast costs 2 less while you control something Empowered');
+  const helm = give(G, 1, 'Helm of Suppression', 'base'); const e1 = RB.playCost(G, 0, sb).e, r1 = RB.playCost(G, 0, sb).reqs.reduce((t, r) => t + r.n, 0);
+  check(e1 === Math.max(0, e0 - 2) + 1, 'an opponent\'s Helm of Suppression makes your spells cost 1 more');
+  helm.emp = true; const r2 = RB.playCost(G, 0, sb).reqs.reduce((t, r) => t + r.n, 0);
+  check(r2 === r1 + 1, 'Empowered Helm adds a Power too');
+  const G2 = setup(); const sb2 = give(G2, 0, 'Hextech Ray'); const ar = give(G2, 0, 'Applied Researchers', 'base'); const c0 = RB.playCost(G2, 0, sb2), p0 = c0.reqs.reduce((t, r) => t + r.n, 0);
+  ar.emp = true; const c1 = RB.playCost(G2, 0, sb2);
+  check(c1.e === Math.max(1, c0.e - 1) && c1.reqs.reduce((t, r) => t + r.n, 0) === Math.max(0, p0 - 1), 'Empowered Applied Researchers cuts spells by {1}{A} (' + JSON.stringify([c0, c1]) + ')');
+}
+{
+  const G = setup(); runes(G, 0, Array(6).fill('Body')); const u = give(G, 0, 'Clockwork Keeper', 'base'); u.emp = true;
+  const gr = give(G, 0, 'Guttural Roar'); cast(G, 0, gr); settleChain(G); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [u.uid] }); settleChain(G);
+  check(u.tmp === 4, 'Guttural Roar gives an Empowered unit +4 (' + u.tmp + ')');
+}
+{
+  const G = setup(); const mel = legendOf(G, 0); mel.c = byName("Mel, Soul's Reflection").i; mel.emp = false;
+  const pr = give(G, 0, 'Punching Poro', 'base'); RB.act(G, 0, { t: 'ability', uid: pr.uid, i: 0 }); settleChain(G);
+  if (G.pend && G.pend.kind === 'discard') RB.act(G, 0, { t: 'answer', uids: [G.P[0].hand[0]] }); settleChain(G);
+  check(pr.emp && mel.emp, 'Mel, Soul\'s Reflection empowers when you empower something else');
+  const G2 = setup(); const zed = legendOf(G2, 0); zed.c = byName('Zed, Master of Shadows').i; zed.emp = false;
+  const t = give(G2, 0, 'Clockwork Keeper', 'trash'); RB.act(G2, 0, { t: 'manual', op: 'banish', uid: t.uid });
+  check(t.zone === 'banish' && zed.emp, 'Zed empowers when you banish a card you own');
+  const G3 = setup(); runes(G3, 0, Array(8).fill('Mind')); const ken = legendOf(G3, 0); ken.c = byName('Kennen, Heart of the Tempest').i; ken.emp = false;
+  const du = give(G3, 0, 'Dredge Up', 'trash'); cast(G3, 0, du, x => x.flow);
+  check(ken.emp, 'Kennen empowers when you play a card from the trash with Flow');
+}
+{
+  const G = setup(); const mw = give(G, 0, 'Mournful Witness', 'base'); const foe = give(G, 1, 'Clockwork Keeper', 'base');
+  fight(G, mw, foe); check(mw.emp || mw.zone === 'trash', 'Mournful Witness empowers when its combat ends');
+  const G2 = setup(); runes(G2, 0, Array(10).fill('Fury')); const rk = give(G2, 0, 'Renekton, Brute', 'base'); rk.tmp = 9; RB.act(G2, 0, { t: 'ability', uid: rk.uid, i: 0 }); settleChain(G2);
+  check(rk.emp, 'Renekton empowers when his Might reaches 10 (' + RB.might(G2, rk) + ')');
+}
+{
+  const G = setup(); runes(G, 0, Array(8).fill('Chaos')); const amb = give(G, 1, 'Ambessa, The Wolf', 'base'); amb.emp = true;
+  const hr = give(G, 0, 'Hextech Ray'); cast(G, 0, hr); settleChain(G); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [amb.uid] }); settleChain(G);
+  check(!amb.dmg && amb.zone !== 'trash', 'Empowered Ambessa, The Wolf takes no spell damage outside combat');
+}
+{
+  const G = setup(); runes(G, 0, Array(8).fill('Order')); const lac = give(G, 0, 'Lacerate'); const u = give(G, 1, 'Clockwork Keeper', 'base'); u.emp = true;
+  check(manual('Lacerate').length === 0 && manual('Tomb-Raider Barbara').length === 0, 'Lacerate and Tomb-Raider Barbara resolve on their own');
+  cast(G, 0, lac, x => !x.flow); settleChain(G); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [u.uid] }); settleChain(G);
+  check(!u.emp && (RB.card(u.c).m <= 3 ? u.zone === 'trash' : true), 'Lacerate disempowers, then kills a small unit');
+  const nas = RB.card(byName('Nasus, Ascended').i).fx.empTrig, ci = RB.card(byName('Covert Informant').i).fx.empTrig;
+  check(nas && nas.conquer && ci && ci.move, 'Nasus scores on conquer and Covert Informant draws on move while Empowered');
+  check(RB.card(byName('Back to Back').i).fx.play[0].t.n === 2, 'Back to Back gives two units +2, not one');
+}
+
+/* Tokens: Bombs, Mechs, Gold, Recruits and the cards that use them */
+const tokens = (G, pi, name) => Object.values(G.O).filter(x => x.tok && x.ctl === pi && (x.zone === 'base' || x.zone === 'bf') && RB.card(x.c).name.split(' (')[0] === name);
+const pickBf = (G, pi, i) => { if (G.pend && G.pend.what === 'bfPick') RB.act(G, pi, { t: 'answer', choice: G.pend.bfs.indexOf(i) >= 0 ? G.pend.bfs.indexOf(i) : 0 }); };
+{
+  const G = setup(); runes(G, 0, Array(6).fill('Fury'));
+  check(manual('Amateur Demolitionist').length === 0, 'Amateur Demolitionist resolves on its own');
+  const ad = give(G, 0, 'Amateur Demolitionist'); cast(G, 0, ad, x => x.dest === 'base'); settleChain(G);
+  check(G.pend && G.pend.what === 'bfPick' && G.pend.bfs.length === G.bfs.length, 'Amateur Demolitionist asks which battlefield gets the Bomb (' + JSON.stringify(G.pend && G.pend.options) + ')');
+  pickBf(G, 0, 1);
+  const b = tokens(G, 0, 'Bomb');
+  check(b.length === 1 && b[0].zone === 'bf' && b[0].bf === 1, 'the Bomb gear token is on the chosen battlefield');
+  // Bomb chain: a Bomb dies, deals 2 to an enemy unit there and kills the other Bombs there
+  const G2 = setup(); runes(G2, 0, ['Chaos', 'Chaos', 'Chaos', 'Chaos', 'Fury', 'Fury']);
+  const foe = give(G2, 1, 'Clockwork Keeper', 'bf'); foe.bf = 0; G2.bfs[0].ctrl = 1;
+  const foe2 = give(G2, 1, 'Clockwork Keeper', 'bf'); foe2.bf = 0;
+  G2.bfs[0].ctrl = null;
+  const ex = give(G2, 0, 'Explosimian', 'base');
+  const ops = RB.card(ex.c).fx.hold; check(ops && ops[0].op === 'bfPick' && ops[0].ops[0].n === 3, 'Explosimian plays three Bombs to one battlefield when it holds');
+  const yo = give(G2, 0, 'Yordle, Hexplosives Expert', 'base');
+  for (let k = 0; k < 2; k++) { yo.exh = false; RB.act(G2, 0, { t: 'ability', uid: yo.uid, i: 0 }); settleChain(G2); pickBf(G2, 0, 0); }
+  const bombs = tokens(G2, 0, 'Bomb');
+  check(bombs.length === 2 && bombs.every(x => x.bf === 0), 'Yordle puts two Bombs at the enemy battlefield (' + bombs.length + ')');
+  const det = give(G2, 0, 'Detonate'); const hand0 = G2.P[0].hand.length;
+  cast(G2, 0, det); settleChain(G2); if (G2.pend && G2.pend.kind === 'target') RB.act(G2, 0, { t: 'answer', uids: [bombs[0].uid] }); settleChain(G2);
+  for (let k = 0; k < 3 && G2.pend && G2.pend.kind === 'target'; k++) { RB.act(G2, G2.pend.pi, { t: 'answer', uids: [G2.pend.cands ? G2.pend.cands[0] : foe.uid] }); settleChain(G2); }
+  check(tokens(G2, 0, 'Bomb').length === 0, 'killing one Bomb sets off the other Bomb there');
+  const hits = (foe.zone === 'trash' ? 1 : 0) + (foe2.zone === 'trash' ? 1 : 0) + (foe.dmg ? 1 : 0) + (foe2.dmg ? 1 : 0);
+  check(hits >= 2, 'each Bomb deals 2 to an enemy unit there (' + [foe.zone, foe.dmg, foe2.zone, foe2.dmg] + ')');
+  check(G2.P[0].hand.length === hand0 - 1 + 2, 'Detonate: the killed gear\'s controller draws 2 (' + (G2.P[0].hand.length - hand0 + 1) + ')');
+}
+{ // Detonate on an opponent's gear: they draw 2
+  const G = setup(); runes(G, 0, Array(4).fill('Fury'));
+  const g = give(G, 1, 'Treasure Trove', 'base'); const h1 = G.P[1].hand.length, h0 = G.P[0].hand.length;
+  const det = give(G, 0, 'Detonate'); cast(G, 0, det); settleChain(G); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [g.uid] }); settleChain(G);
+  check(g.zone === 'trash', 'Detonate kills the gear');
+  check(G.P[1].hand.length === h1 + 2 + 1, 'Detonate: the opponent draws 2, plus 1 from Treasure Trove (' + (G.P[1].hand.length - h1) + ')');
+  check(G.P[0].hand.length === h0, 'Detonate: the caster draws nothing for an enemy gear');
+}
+{ // Treasure Trove: {Chaos}, {T}: kill this -> draw 1 and channel 1 rune exhausted; also when it's returned to hand
+  const G = setup(); runes(G, 0, ['Chaos', 'Chaos']);
+  const tt = give(G, 0, 'Treasure Trove', 'base'); const h = G.P[0].hand.length, r = G.P[0].runes.length;
+  check(manual('Treasure Trove').length === 0, 'Treasure Trove resolves on its own');
+  const i = RB.abilityOptions(G, 0, tt.uid)[0];
+  check(i !== undefined, 'Treasure Trove\'s ability can be used');
+  RB.act(G, 0, { t: 'ability', uid: tt.uid, i }); settleChain(G);
+  check(tt.zone === 'trash', 'Treasure Trove kills itself');
+  check(G.P[0].hand.length === h + 1, 'Treasure Trove draws 1 when it leaves the board (' + (G.P[0].hand.length - h) + ')');
+  check(G.P[0].runes.length === r && G.P[0].runes[G.P[0].runes.length - 1].exh, 'Treasure Trove channels 1 rune exhausted (its Chaos cost recycled one)');
+}
+{ // Mechs, Rumble, Production Surge, Soul Shepherd, Illaoi, Seraphine
+  const G = setup(); runes(G, 0, Array(8).fill('Mind'));
+  const rum = give(G, 0, 'Rumble, Scrapper', 'base');
+  const ps = give(G, 0, 'Production Surge'); cast(G, 0, ps); settleChain(G);
+  const m = tokens(G, 0, 'Mech');
+  check(m.length === 1 && RB.might(G, m[0]) === 4, 'Production Surge plays a Mech; Rumble gives Mechs +1 (' + (m[0] && RB.might(G, m[0])) + ')');
+  check(RB.might(G, rum) === RB.card(rum.c).m + 1, 'Rumble is a Mech too and gets +1');
+  const ss = give(G, 0, 'Soul Shepherd', 'base'); check(RB.might(G, m[0]) === 5, 'Soul Shepherd gives tokens +1');
+  const il = give(G, 0, 'Illaoi, Prophet of the Great Kraken', 'base'); check(RB.might(G, il) === RB.card(il.c).m + 1, 'Illaoi has +1 for each token unit (' + RB.might(G, il) + ')');
+}
+{ // Heimerdinger, Academy Instructor turns small tokens into 3-might Mechs; Zilean doubles once a turn; Renata readies them
+  const G = setup('Viktor, Herald of the Arcane'); runes(G, 0, Array(8).fill('Order'));
+  const hd = give(G, 0, 'Heimerdinger, Academy Instructor', 'bf'); hd.bf = 0; const zl = give(G, 0, 'Zilean, Time Mage', 'bf'); zl.bf = 0; give(G, 0, 'Renata Glasc, Industrialist', 'base');
+  const v = G.O[G.P[0].legend];
+  RB.act(G, 0, { t: 'ability', uid: v.uid, i: 0 }); settleChain(G);
+  const m = tokens(G, 0, 'Mech');
+  check(m.length === 2 && m.every(x => RB.might(G, x) === 3 && !x.exh), 'Recruit becomes a ready 3-might Mech, and Zilean adds one (' + m.length + ')');
+  check(tokens(G, 0, 'Recruit').length === 0, 'no Recruit is played instead');
+}
+{ // Lillia: tokens have Tank and she gets +1 for each token played; Viktor Leader; Sprite Queen begin; Black Market Broker
+  const G = setup(); runes(G, 0, Array(8).fill('Calm'));
+  const li = give(G, 0, 'Lillia, Protector of Dreams', 'base'); const m0 = RB.might(G, li);
+  const vl = give(G, 0, 'Viktor, Leader', 'base'); const dummy = give(G, 0, 'Clockwork Keeper', 'base');
+  RB.act(G, 0, { t: 'manual', op: 'kill', uid: dummy.uid });
+  const r = tokens(G, 0, 'Recruit');
+  check(r.length === 1, 'Viktor, Leader plays a Recruit when another non-Recruit unit dies');
+  check(r.length && RB.kwOf(G, r[0], 'tank'), 'Lillia gives tokens Tank');
+  check(RB.might(G, li) === m0 + 1, 'Lillia gets +1 might when a token is played (' + (RB.might(G, li) - m0) + ')');
+  const sq = RB.card(byName('Sprite Queen').i).fx.begin; check(sq && sq[0].name === 'Sprite', 'Sprite Queen has a Beginning Phase token');
+}
+{ // Gold makers: Blood Money, Pickpocket, An Offer You Can't Refuse, Deadly Flourish, Card Sharp, The Waters' Wage, Bushwhack
+  const fund = (G, name) => runes(G, 0, Array(10).fill(RB.card(byName(name).i).dom[0]));
+  const golds = (G, pi) => tokens(G, pi, 'Gold').length;
+  const target = (G, uid) => { settleChain(G); if (G.pend && G.pend.kind === 'target') RB.act(G, G.pend.pi, { t: 'answer', uids: uid ? [uid] : [] }); settleChain(G); };
+  let G = setup(); fund(G, 'Blood Money'); let f = give(G, 0, 'Clockwork Keeper', 'bf'); f.bf = 0; f.mb = 2;
+  cast(G, 0, give(G, 0, 'Blood Money')); target(G, f.uid);
+  check(f.zone === 'trash' && golds(G, 0) === 2, 'Blood Money on a friendly unit plays two Gold (' + golds(G, 0) + ')');
+  G = setup(); fund(G, 'Blood Money'); f = give(G, 1, 'Clockwork Keeper', 'bf'); f.bf = 0; f.mb = 2;
+  cast(G, 0, give(G, 0, 'Blood Money')); target(G, f.uid);
+  check(f.zone === 'trash' && golds(G, 0) === 1, 'Blood Money on an enemy unit plays one Gold');
+  G = setup(); fund(G, 'Pickpocket'); const cheap = RB.cards().find(c => c.type === 'G' && c.e <= 1 && !c.sup); const g1 = give(G, 1, cheap.name, 'base');
+  cast(G, 0, give(G, 0, 'Pickpocket'), x => x.dest === 'base'); target(G, g1.uid);
+  check(g1.zone === 'trash' && golds(G, 0) === 1, 'Pickpocket kills a cheap gear and plays a Gold');
+  G = setup(); fund(G, "An Offer You Can't Refuse"); const g2 = give(G, 1, 'Treasure Trove', 'base');
+  cast(G, 0, give(G, 0, "An Offer You Can't Refuse")); target(G, g2.uid);
+  check(g2.zone === 'trash' && golds(G, 1) === 1 && golds(G, 0) === 0, "An Offer You Can't Refuse: the gear's controller gets the Gold");
+  G = setup(); fund(G, 'Deadly Flourish'); f = give(G, 1, 'Clockwork Keeper', 'base'); f.mb = 3;
+  cast(G, 0, give(G, 0, 'Deadly Flourish')); target(G, f.uid);
+  check(f.zone === 'trash' && golds(G, 0) === 1, 'Deadly Flourish plays a Gold when the unit dies (' + f.zone + ')');
+  G = setup(); fund(G, 'Card Sharp'); cast(G, 0, give(G, 0, 'Card Sharp'), x => x.dest === 'base'); settleChain(G);
+  if (G.pend && G.pend.what === 'csAsk') RB.act(G, 1, { t: 'answer', choice: 0 });
+  check(golds(G, 0) === 2 && golds(G, 1) === 1, 'Card Sharp: both take a Gold, and Card Sharp\'s player gets one more (' + golds(G, 0) + '/' + golds(G, 1) + ')');
+  G = setup(); fund(G, "The Waters' Wage"); cast(G, 0, give(G, 0, "The Waters' Wage"), x => !x.hide); settleChain(G);
+  check(golds(G, 0) === 1, "The Waters' Wage from hand plays one Gold");
+  G = setup(); fund(G, 'Bushwhack'); cast(G, 0, give(G, 0, 'Bushwhack'), x => !x.hide); settleChain(G);
+  const u = give(G, 0, 'Clockwork Keeper'); runes(G, 0, Array(10).fill(RB.card(u.c).dom[0])); cast(G, 0, u, x => x.dest === 'base' && !x.accel);
+  check(golds(G, 0) === 1 && !u.exh, 'Bushwhack plays a Gold and the next unit enters ready');
+}
+{ // Recruits and other unit tokens: Rally for War, Guards!, Walking Roost, Encore, Mirror Image, Keeper of Masks, Bubble Bot, Breakneck Mech, Viktor Innovator
+  const fund = (G, name) => runes(G, 0, Array(10).fill(RB.card(byName(name).i).dom[0]));
+  let G = setup(); fund(G, 'Rally for War'); const e = give(G, 1, 'Clockwork Keeper', 'bf'); e.bf = 1;
+  cast(G, 0, give(G, 0, 'Rally for War')); settleChain(G); pickBf(G, 0, 1); settleChain(G);
+  const rr = tokens(G, 0, 'Recruit');
+  check(rr.length === 3 && rr.every(x => x.zone === 'bf' && x.bf === 1), 'Rally for War plays three Recruits at the occupied enemy battlefield');
+  check(G.sd || G.sdQ || G.pend, 'and that starts a showdown there');
+  G = setup(); fund(G, 'Guards!'); runes(G, 0, Array(10).fill('Order')); cast(G, 0, give(G, 0, 'Guards!'), x => !x.hide); settleChain(G);
+  if (G.pend && G.pend.what === 'mayPay') RB.act(G, 0, { t: 'answer', choice: 0 });
+  const ss = tokens(G, 0, 'Sand Soldier'); check(ss.length === 1 && RB.might(G, ss[0]) === 2 && !ss[0].exh, 'Guards! plays a Sand Soldier and pays Order to ready it');
+  G = setup(); fund(G, 'Walking Roost'); cast(G, 0, give(G, 0, 'Walking Roost'), x => x.dest === 'base'); settleChain(G);
+  const bird = tokens(G, 1, 'Bird'); check(bird.length === 1 && RB.kwOf(G, bird[0], 'deflect'), 'Walking Roost gives the opponent a Bird with Deflect');
+  G = setup(); fund(G, 'Encore'); const t1 = give(G, 1, 'Clockwork Keeper', 'base'); const h = G.P[0].hand.length;
+  cast(G, 0, give(G, 0, 'Encore')); settleChain(G);
+  check(G.pend && G.pend.what === 'modal' && G.pend.options.length === 4, 'Encore asks for its first mode');
+  RB.act(G, 0, { t: 'answer', choice: 1 }); settleChain(G);
+  check(G.pend && G.pend.what === 'modal' && G.pend.options.length === 3, 'then for a second, different mode');
+  RB.act(G, 0, { t: 'answer', choice: 2 }); settleChain(G);
+  check(tokens(G, 0, 'Recruit').length === 2 && G.P[0].hand.length === h + 1, 'Encore: two Recruits plus look at 2 and draw 1 (' + (G.P[0].hand.length - h) + ')');
+  G = setup(); fund(G, 'Mirror Image'); const big = give(G, 1, 'Clockwork Keeper', 'base'); cast(G, 0, give(G, 0, 'Mirror Image')); settleChain(G);
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [big.uid] }); settleChain(G);
+  const ref = Object.values(G.O).filter(x => x.tok && x.ctl === 0 && x.c === big.c);
+  check(ref.length === 1 && ref[0].temp && !ref[0].exh, 'Mirror Image: a ready Reflection that copies the unit, with Temporary');
+  G = setup(); fund(G, 'Keeper of Masks'); const km = give(G, 0, 'Keeper of Masks'); cast(G, 0, km, x => x.dest === 'base' && !x.hide); settleChain(G);
+  check(Object.values(G.O).filter(x => x.tok && x.ctl === 0 && x.c === km.c).length === 2, 'Keeper of Masks plays two Reflections that copy it');
+  G = setup(); fund(G, 'Bubble Bot'); const mech = give(G, 0, 'Rumble, Scrapper', 'base'); mech.exh = true; cast(G, 0, give(G, 0, 'Bubble Bot'), x => x.dest === 'base'); settleChain(G);
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [mech.uid] }); settleChain(G);
+  check(!mech.exh, 'Bubble Bot readies another friendly Mech');
+  G = setup(); fund(G, 'Breakneck Mech'); give(G, 0, 'Rumble, Scrapper', 'base'); const bm = give(G, 0, 'Breakneck Mech'); cast(G, 0, bm, x => x.dest === 'base' && !x.accel); settleChain(G);
+  check(!bm.exh && RB.kwOf(G, bm, 'ganking') && RB.kwOf(G, bm, 'deflect'), 'Breakneck Mech enters ready with another Mech, and Mechs have Deflect and Ganking');
+  G = setup(); runes(G, 0, Array(10).fill('Calm')); give(G, 0, 'Viktor, Innovator', 'base'); G.turn = 1;
+  const rx = RB.cards().find(c => c.type === 'S' && c.e <= 2 && /\[Reaction\]/.test(c.text) && c.dom[0] === 'Calm' && !c.fx.manual.length);
+  if (rx) { const so = give(G, 0, rx.name); G.P[0].runes = Array(10).fill(0).map(() => ({ c: RB.cards().find(c => c.type === 'R' && c.dom[0] === 'Calm').i, exh: false })); const o = RB.playOptions(G, 0, so.uid); if (o.length) { RB.act(G, 0, Object.assign({ t: 'play', uid: so.uid }, o[0])); for (let k = 0; k < 6 && (G.prio || G.pend); k++) { if (G.pend) RB.act(G, G.pend.pi, G.pend.kind === 'target' ? { t: 'answer', uids: [] } : { t: 'answer', choice: 0 }); else RB.act(G, G.prio.pi, { t: 'pass' }); } check(tokens(G, 0, 'Recruit').length >= 1, 'Viktor, Innovator plays a Recruit when you play a card on an opponent\'s turn'); } }
+}
+{ // Hexplosive Minefield: kill your Bombs now, play that many at end of turn; Ziggs adds 1 to Bomb damage
+  let G = setup(); runes(G, 0, Array(10).fill(RB.card(byName('Hexplosive Minefield').i).dom[0]));
+  const b1 = RB.parseOps ? null : null;
+  const bombs = []; for (let k = 0; k < 2; k++) { const yo = give(G, 0, 'Amateur Demolitionist'); }
+  const z = give(G, 0, 'Ziggs, Short-Fused', 'base');
+  const foe = give(G, 1, 'Clockwork Keeper', 'bf'); foe.bf = 0; foe.mb = 9;
+  const ad = give(G, 0, 'Amateur Demolitionist'); runes(G, 0, Array(10).fill('Fury')); cast(G, 0, ad, x => x.dest === 'base'); settleChain(G); pickBf(G, 0, 0);
+  const bm = tokens(G, 0, 'Bomb'); check(bm.length === 1 && bm[0].bf === 0, 'Bomb placed at the enemy battlefield');
+  runes(G, 0, Array(10).fill(RB.card(byName('Hexplosive Minefield').i).dom[0]));
+  cast(G, 0, give(G, 0, 'Hexplosive Minefield')); settleChain(G); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: bm.map(x => x.uid) }); settleChain(G);
+  check(tokens(G, 0, 'Bomb').length === 0 && foe.dmg === 3, 'Hexplosive Minefield kills the Bomb; with Ziggs it deals 3 (' + foe.dmg + ')');
+  check((G.eotBombs || []).length === 1 && G.eotBombs[0].n === 1, 'one Bomb is owed at end of turn');
+}
+{ // Battlefields from the video: Void Gate (+1 spell damage here), The Dreaming Tree (draw 1 the first time you choose a friendly unit here with a spell)
+  let G = setup(); G.bfs[0].c = byName('Void Gate').i; const f = give(G, 1, 'Clockwork Keeper', 'bf'); f.bf = 0; f.mb = 9;
+  runes(G, 0, Array(10).fill(RB.card(byName('Deadly Flourish').i).dom[0])); cast(G, 0, give(G, 0, 'Deadly Flourish')); settleChain(G);
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [f.uid] }); settleChain(G);
+  check(f.dmg === 4, 'Void Gate: a 3-damage spell deals 4 to a unit there (' + f.dmg + ')');
+  G = setup(); G.bfs[0].c = byName('The Dreaming Tree').i; const m = give(G, 0, 'Clockwork Keeper', 'bf'); m.bf = 0;
+  const sp = RB.cards().find(c => c.type === 'S' && /give a (friendly )?unit \+\d/i.test(c.text) && !c.fx.manual.length && c.fx.play && c.fx.play[0].op === 'might');
+  if (sp) { runes(G, 0, Array(10).fill(sp.dom[0])); const s0 = give(G, 0, sp.name); const h = G.P[0].hand.length; cast(G, 0, s0, x => !x.hide && !x.flow); settleChain(G);
+    if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [m.uid] }); settleChain(G);
+    const own = /Draw 1\./.test(sp.text) ? 1 : 0;
+    check(G.P[0].hand.length === h + own, 'The Dreaming Tree: choosing a friendly unit there with ' + sp.name + ' draws 1 (' + (G.P[0].hand.length - h + 1) + ')'); }
+  else check(false, 'found a spell to test The Dreaming Tree');
+}
+
+if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
