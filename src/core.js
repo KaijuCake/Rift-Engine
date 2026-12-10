@@ -146,6 +146,45 @@ const CFX = {
   "Rek'Sai, Breacher": { when: /Friendly units played from anywhere other than a player's hand have \[Accelerate\]/i, f: fx => { fx.statics.push({ k: 'breacher' }); unman(fx, /other than a player's hand/); } },
   'Irelia, Graceful': { when: /Your spells that choose me cost \{1\} or \{A\} less/i, f: fx => { fx.statics.push({ k: 'ireliaCut' }); unman(fx, /spells that choose me/); } },
   'Ezreal, Prodigy': { when: /Optional additional costs you pay cost \{1\} or \{A\} less/i, f: fx => { fx.statics.push({ k: 'ezAddl' }); unman(fx, /Optional additional costs/); } },
+  // round 6: popular units and spells with simple by-hand text
+  'Raging Soul': { when: /If you've discarded a card this turn, I have \[Assault\] and \[Ganking\]/i, f: fx => { fx.statics.push({ k: 'selfKw', kws: ['assault', 'ganking'], when: 'discarded' }); unman(fx, /discarded a card/); } },
+  'Wizened Elder': { when: /While I'm buffed, I have an additional \+1 \{M\}/i, f: fx => { fx.statics.push({ k: 'selfM', n: 1, when: 'buffed' }); unman(fx, /buffed/); } },
+  'Bilgewater Bully': { when: /While I'm buffed, I have \[Ganking\]/i, f: fx => { fx.statics.push({ k: 'selfKw', kws: ['ganking'], when: 'buffed' }); unman(fx, /buffed/); } },
+  'Master Yi, Meditative': { when: /While you have 8\+ runes, I have \+4 \{M\}/i, f: fx => { fx.statics.push({ k: 'selfM', n: 4, when: 'runes8' }); unman(fx, /8\+ runes/); } },
+  'Fiora, Victorious': { when: /While I'm \[Mighty\], I have \[Deflect\], \[Ganking\], and \[Shield\]/i, f: fx => { fx.statics.push({ k: 'selfKw', kws: ['deflect', 'ganking', 'shield'], when: 'mighty' }); unman(fx, /Mighty/); } },
+  'Mosstomper': { when: /\[Level 3\] \[>\] I have \+1 \{M\} and \[Deflect\]/i, f: fx => { fx.statics.push({ k: 'selfM', n: 1, when: 'lv3' }, { k: 'selfKw', kws: ['deflect'], when: 'lv3' }); unman(fx, /Level 3/); } },
+  'Gustwalker': { when: /\[Level 3\] \[>\] I have \+1 \{M\} and \[Ganking\]/i, f: fx => { fx.statics.push({ k: 'selfM', n: 1, when: 'lv3' }, { k: 'selfKw', kws: ['ganking'], when: 'lv3' }); unman(fx, /Level 3/); } },
+  'Steadfast Outrider': { when: /While there are 2 or more other friendly units and\/or gear at my battlefield, I have \+2 \{M\}/i, f: fx => { fx.statics.push({ k: 'selfM', n: 2, when: 'others2Here' }); unman(fx, /2 or more other/); } },
+  'Overloaded Traveler': { when: /While there's a friendly gear with \[Deploy\] at my battlefield, I have \+1 \{M\}/i, f: fx => { fx.statics.push({ k: 'selfM', n: 1, when: 'deployHere' }); unman(fx, /Deploy/); } },
+  'Lee Sin, Centered': { when: /Other buffed friendly units at my battlefield have \+2 \{M\}/i, f: fx => { fx.statics.push({ k: 'buffedHereOtherM', n: 2 }); unman(fx, /Other buffed/); } },
+  'Dr. Mundo, Expert': { when: /My Might is increased by the number of cards in your trash/i, f: fx => { fx.statics.push({ k: 'trashM' }); fx.begin = (fx.begin || []).concat([{ op: 'trashRecAuto', n: 3 }]); unman(fx, /cards in your trash|recycle 3 from your trash/); } },
+  'Hunting Blind': { when: /Friendly units here have \[Shield 2\]/i, f: fx => { fx.statics.push({ k: 'hereKw', kw: 'shield', n: 2 }); unman(fx, /Friendly units here/); } },
+  'Portable Portal': { when: /Friendly units here have \[Ganking\]/i, f: fx => { fx.statics.push({ k: 'hereKw', kw: 'ganking', n: 1 }); unman(fx, /Friendly units here/); } },
+  "Spirit's Refuge": { when: /Friendly buffed units have \[Deflect\]/i, f: fx => { fx.statics.push({ k: 'buffedKw', kw: 'deflect', n: 1 }); unman(fx, /buffed units/); } },
+  'Dune Drake': { when: /give me \+2 \{M\} this turn if there is a ready enemy unit here/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'might', n: 2, t: { self: true }, cond: 'readyEnemyHere' }]); unman(fx, /ready enemy unit here/); } },
+  'Ravenbloom Student': { when: /When you play a spell, give me \+1 \{M\} this turn/i, f: fx => { fx.statics.push({ k: 'spellMin', min: 0, ops: [{ op: 'might', n: 1, t: { self: true } }] }); unman(fx, /play a spell/); } },
+  'Lux, Illuminated': { when: /When you play a spell that costs \{5\} or more, give me \+3 \{M\} this turn/i, f: fx => { fx.statics.push({ k: 'spellMin', min: 5, ops: [{ op: 'might', n: 3, t: { self: true } }] }); unman(fx, /costs \{5\}/); } },
+  'Pit Crew': { when: /When you play a gear, ready me/i, f: fx => { fx.statics.push({ k: 'gearReadyMe' }); unman(fx, /play a gear/); } },
+  'Cithria of Cloudfield': { when: /When you play another unit, buff me/i, f: fx => { fx.statics.push({ k: 'playUnitBuffMe' }); unman(fx, /another unit/); } },
+  'Kadregrin the Infernal': { when: /draw 1 for each of your \[Mighty\] units/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'drawMighty' }]); unman(fx, /Mighty/); } },
+  'Qiyana, Victorious': { when: /When I conquer, draw 1 or channel 1 rune exhausted/i, f: fx => { fx.conquer = [{ op: 'modal', pick: 1, modes: [{ label: 'Draw 1', ops: [{ op: 'draw', n: 1 }] }, { label: 'Channel 1 rune exhausted', ops: [{ op: 'channel', n: 1, exh: true }] }] }]; unman(fx, /draw 1 or channel/); } },
+  'Warwick, Hunter': { when: /kill all damaged enemy units here/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'killDamagedHere' }]); unman(fx, /damaged enemy units/); } },
+  'Harpoon Squad': { when: /When I move from a battlefield, give me \+2 \{M\} this turn/i, f: fx => { fx.moveFrom = (fx.moveFrom || []).concat([{ op: 'might', n: 2, t: { self: true }, cond: 'hereBf' }]); unman(fx, /move from a battlefield/); } },
+  'Sona, Harmonious': { when: /if I'm at a battlefield, ready up to 4 friendly runes/i, f: fx => { fx.end = (fx.end || []).concat([{ op: 'readyRunes', n: 4, cond: 'selfAtBf' }]); unman(fx, /ready up to 4/); } },
+  'Wraith of Echoes': { when: /The first time a friendly unit dies each turn, draw 1/i, f: fx => { fx.statics.push({ k: 'firstFriendDies', ops: [{ op: 'draw', n: 1 }] }); unman(fx, /friendly unit dies/); } },
+  'Poro Herder': { when: /if you control a Poro, buff me and draw 1/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'buff', t: { self: true }, cond: 'poro' }, { op: 'draw', n: 1, cond: 'poro' }]); unman(fx, /Poro/); } },
+  'Cemetery Attendant': { when: /return a unit from your trash to your hand/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'trashToHand', kind: 'U' }]); unman(fx, /from your trash/); } },
+  'Morbid Return': { when: /Return a unit from your trash to your hand/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'trashToHand', kind: 'U' }]); unman(fx, /from your trash/); } },
+  'Darius, Trifarian': { when: /When you play your second card in a turn, give me \+2 \{M\} this turn and ready me/i, f: fx => { fx.statics.push({ k: 'secondCard', ops: [{ op: 'might', n: 2, t: { self: true } }, { op: 'ready', t: { self: true } }] }); unman(fx, /second card/); } },
+  'Disposal Expert': { when: /I enter ready if you control no other units/i, f: fx => { fx.statics.push({ k: 'readyIf', when: 'noOtherUnits' }); unman(fx, /enter ready/); } },
+  'Lingering Animus': { when: /I enter ready if a friendly unit or gear died this turn/i, f: fx => { fx.statics.push({ k: 'readyIf', when: 'friendDied' }); unman(fx, /enter ready/); } },
+  'Vayne, Hunter': { when: /If an opponent controls a battlefield, I enter ready/i, f: fx => { fx.statics.push({ k: 'readyIf', when: 'oppCtrlBf' }); unman(fx, /enter ready/); } },
+  'Rhasa the Sunderer': { when: /I cost \{1\} less for each card in your trash/i, f: fx => { fx.statics.push({ k: 'costPer', per: 'trash', n: 1 }); unman(fx, /cost \{1\} less/); } },
+  'Party Crasher': { when: /I cost \{1\} less for each exhausted unit you control/i, f: fx => { fx.statics.push({ k: 'costPer', per: 'exhUnits', n: 1 }); unman(fx, /cost \{1\} less/); } },
+  'Bloodscent Swarm': { when: /I cost \{2\} less for each battlefield you've conquered this turn/i, f: fx => { fx.statics.push({ k: 'costPer', per: 'conqTurn', n: 2 }); unman(fx, /cost \{2\} less/); } },
+  'Spoils of War': { when: /If an enemy unit has died this turn, this costs \{2\} less/i, f: fx => { fx.statics.push({ k: 'costIf', when: 'enemyDied', n: 2 }); unman(fx, /costs \{2\} less/); } },
+  "Hold 'Em": { when: /This costs \{2\} less if you've played a unit or gear to a battlefield this turn/i, f: fx => { fx.statics.push({ k: 'costIf', when: 'playedToBf', n: 2 }); unman(fx, /costs \{2\} less/); } },
+  'Eager Apprentice': { when: /While I'm at a battlefield, the Energy costs for spells you play is reduced by \{1\}, to a minimum of \{1\}/i, f: fx => { fx.statics.push({ k: 'bfSpellCut', n: 1, min: 1 }); unman(fx, /Energy costs for spells/); } },
   'Azir, Sovereign': { when: /move any number of your token units to this battlefield/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'moveToHere', t: TG('friend', ['U'], { tok: true, n: 9, upTo: true, notHere: true }) }]); unman(fx, /token units/); } },
 };
 const FU = (where, extra) => Object.assign({ side: 'friend', where: where || 'here', kinds: ['U'], all: false, n: 1, upTo: false }, extra || {});
@@ -698,8 +737,8 @@ function parseCard(c) {
     // Kha'Zix: "When I attack or defend, if an enemy unit is alone here, give me +2 {M} this turn and gain 2 XP."
     let ka = s.match(/^When I attack or defend, if an enemy unit is alone here, give me \+(\d+) \{M\} this turn and gain (\d+) XP\.$/i);
     if (ka) { const ops = [{ op: 'might', n: +ka[1], t: { self: true }, cond: 'enemyAlone' }, { op: 'xp', n: +ka[2], cond: 'enemyAlone' }]; fx.attack = (fx.attack || []).concat(ops); fx.defend = (fx.defend || []).concat(ops.map(x => Object.assign({}, x))); continue; }
-    let dm = s.match(/^\[Disarm (\d+)\]$/i);
-    if (dm) { fx.attack = (fx.attack || []).concat([{ op: 'might', n: -dm[1], t: parseTarget('an enemy unit here') }]); prevAbil = false; continue; }
+    let dm = s.match(/^\[Disarm(?: (\d+))?\](?: \[Ganking\])?\s*\.?$/i);
+    if (dm) { fx.attack = (fx.attack || []).concat([{ op: 'might', n: -(dm[1] || 1), t: parseTarget('an enemy unit here') }]); prevAbil = false; continue; }
     // Platewyrm Egg, Tools of Empire: "If this is [Empowered], [Add] {2} / give that unit +4 {M} this turn instead."
     let ie = prevAbil && lastAbility && s.match(/^If this is \[Empowered\], (.+) instead\.$/i);
     if (ie) {

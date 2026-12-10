@@ -147,6 +147,45 @@ const CFX = {
   "Rek'Sai, Breacher": { when: /Friendly units played from anywhere other than a player's hand have \[Accelerate\]/i, f: fx => { fx.statics.push({ k: 'breacher' }); unman(fx, /other than a player's hand/); } },
   'Irelia, Graceful': { when: /Your spells that choose me cost \{1\} or \{A\} less/i, f: fx => { fx.statics.push({ k: 'ireliaCut' }); unman(fx, /spells that choose me/); } },
   'Ezreal, Prodigy': { when: /Optional additional costs you pay cost \{1\} or \{A\} less/i, f: fx => { fx.statics.push({ k: 'ezAddl' }); unman(fx, /Optional additional costs/); } },
+  // round 6: popular units and spells with simple by-hand text
+  'Raging Soul': { when: /If you've discarded a card this turn, I have \[Assault\] and \[Ganking\]/i, f: fx => { fx.statics.push({ k: 'selfKw', kws: ['assault', 'ganking'], when: 'discarded' }); unman(fx, /discarded a card/); } },
+  'Wizened Elder': { when: /While I'm buffed, I have an additional \+1 \{M\}/i, f: fx => { fx.statics.push({ k: 'selfM', n: 1, when: 'buffed' }); unman(fx, /buffed/); } },
+  'Bilgewater Bully': { when: /While I'm buffed, I have \[Ganking\]/i, f: fx => { fx.statics.push({ k: 'selfKw', kws: ['ganking'], when: 'buffed' }); unman(fx, /buffed/); } },
+  'Master Yi, Meditative': { when: /While you have 8\+ runes, I have \+4 \{M\}/i, f: fx => { fx.statics.push({ k: 'selfM', n: 4, when: 'runes8' }); unman(fx, /8\+ runes/); } },
+  'Fiora, Victorious': { when: /While I'm \[Mighty\], I have \[Deflect\], \[Ganking\], and \[Shield\]/i, f: fx => { fx.statics.push({ k: 'selfKw', kws: ['deflect', 'ganking', 'shield'], when: 'mighty' }); unman(fx, /Mighty/); } },
+  'Mosstomper': { when: /\[Level 3\] \[>\] I have \+1 \{M\} and \[Deflect\]/i, f: fx => { fx.statics.push({ k: 'selfM', n: 1, when: 'lv3' }, { k: 'selfKw', kws: ['deflect'], when: 'lv3' }); unman(fx, /Level 3/); } },
+  'Gustwalker': { when: /\[Level 3\] \[>\] I have \+1 \{M\} and \[Ganking\]/i, f: fx => { fx.statics.push({ k: 'selfM', n: 1, when: 'lv3' }, { k: 'selfKw', kws: ['ganking'], when: 'lv3' }); unman(fx, /Level 3/); } },
+  'Steadfast Outrider': { when: /While there are 2 or more other friendly units and\/or gear at my battlefield, I have \+2 \{M\}/i, f: fx => { fx.statics.push({ k: 'selfM', n: 2, when: 'others2Here' }); unman(fx, /2 or more other/); } },
+  'Overloaded Traveler': { when: /While there's a friendly gear with \[Deploy\] at my battlefield, I have \+1 \{M\}/i, f: fx => { fx.statics.push({ k: 'selfM', n: 1, when: 'deployHere' }); unman(fx, /Deploy/); } },
+  'Lee Sin, Centered': { when: /Other buffed friendly units at my battlefield have \+2 \{M\}/i, f: fx => { fx.statics.push({ k: 'buffedHereOtherM', n: 2 }); unman(fx, /Other buffed/); } },
+  'Dr. Mundo, Expert': { when: /My Might is increased by the number of cards in your trash/i, f: fx => { fx.statics.push({ k: 'trashM' }); fx.begin = (fx.begin || []).concat([{ op: 'trashRecAuto', n: 3 }]); unman(fx, /cards in your trash|recycle 3 from your trash/); } },
+  'Hunting Blind': { when: /Friendly units here have \[Shield 2\]/i, f: fx => { fx.statics.push({ k: 'hereKw', kw: 'shield', n: 2 }); unman(fx, /Friendly units here/); } },
+  'Portable Portal': { when: /Friendly units here have \[Ganking\]/i, f: fx => { fx.statics.push({ k: 'hereKw', kw: 'ganking', n: 1 }); unman(fx, /Friendly units here/); } },
+  "Spirit's Refuge": { when: /Friendly buffed units have \[Deflect\]/i, f: fx => { fx.statics.push({ k: 'buffedKw', kw: 'deflect', n: 1 }); unman(fx, /buffed units/); } },
+  'Dune Drake': { when: /give me \+2 \{M\} this turn if there is a ready enemy unit here/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'might', n: 2, t: { self: true }, cond: 'readyEnemyHere' }]); unman(fx, /ready enemy unit here/); } },
+  'Ravenbloom Student': { when: /When you play a spell, give me \+1 \{M\} this turn/i, f: fx => { fx.statics.push({ k: 'spellMin', min: 0, ops: [{ op: 'might', n: 1, t: { self: true } }] }); unman(fx, /play a spell/); } },
+  'Lux, Illuminated': { when: /When you play a spell that costs \{5\} or more, give me \+3 \{M\} this turn/i, f: fx => { fx.statics.push({ k: 'spellMin', min: 5, ops: [{ op: 'might', n: 3, t: { self: true } }] }); unman(fx, /costs \{5\}/); } },
+  'Pit Crew': { when: /When you play a gear, ready me/i, f: fx => { fx.statics.push({ k: 'gearReadyMe' }); unman(fx, /play a gear/); } },
+  'Cithria of Cloudfield': { when: /When you play another unit, buff me/i, f: fx => { fx.statics.push({ k: 'playUnitBuffMe' }); unman(fx, /another unit/); } },
+  'Kadregrin the Infernal': { when: /draw 1 for each of your \[Mighty\] units/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'drawMighty' }]); unman(fx, /Mighty/); } },
+  'Qiyana, Victorious': { when: /When I conquer, draw 1 or channel 1 rune exhausted/i, f: fx => { fx.conquer = [{ op: 'modal', pick: 1, modes: [{ label: 'Draw 1', ops: [{ op: 'draw', n: 1 }] }, { label: 'Channel 1 rune exhausted', ops: [{ op: 'channel', n: 1, exh: true }] }] }]; unman(fx, /draw 1 or channel/); } },
+  'Warwick, Hunter': { when: /kill all damaged enemy units here/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'killDamagedHere' }]); unman(fx, /damaged enemy units/); } },
+  'Harpoon Squad': { when: /When I move from a battlefield, give me \+2 \{M\} this turn/i, f: fx => { fx.moveFrom = (fx.moveFrom || []).concat([{ op: 'might', n: 2, t: { self: true }, cond: 'hereBf' }]); unman(fx, /move from a battlefield/); } },
+  'Sona, Harmonious': { when: /if I'm at a battlefield, ready up to 4 friendly runes/i, f: fx => { fx.end = (fx.end || []).concat([{ op: 'readyRunes', n: 4, cond: 'selfAtBf' }]); unman(fx, /ready up to 4/); } },
+  'Wraith of Echoes': { when: /The first time a friendly unit dies each turn, draw 1/i, f: fx => { fx.statics.push({ k: 'firstFriendDies', ops: [{ op: 'draw', n: 1 }] }); unman(fx, /friendly unit dies/); } },
+  'Poro Herder': { when: /if you control a Poro, buff me and draw 1/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'buff', t: { self: true }, cond: 'poro' }, { op: 'draw', n: 1, cond: 'poro' }]); unman(fx, /Poro/); } },
+  'Cemetery Attendant': { when: /return a unit from your trash to your hand/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'trashToHand', kind: 'U' }]); unman(fx, /from your trash/); } },
+  'Morbid Return': { when: /Return a unit from your trash to your hand/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'trashToHand', kind: 'U' }]); unman(fx, /from your trash/); } },
+  'Darius, Trifarian': { when: /When you play your second card in a turn, give me \+2 \{M\} this turn and ready me/i, f: fx => { fx.statics.push({ k: 'secondCard', ops: [{ op: 'might', n: 2, t: { self: true } }, { op: 'ready', t: { self: true } }] }); unman(fx, /second card/); } },
+  'Disposal Expert': { when: /I enter ready if you control no other units/i, f: fx => { fx.statics.push({ k: 'readyIf', when: 'noOtherUnits' }); unman(fx, /enter ready/); } },
+  'Lingering Animus': { when: /I enter ready if a friendly unit or gear died this turn/i, f: fx => { fx.statics.push({ k: 'readyIf', when: 'friendDied' }); unman(fx, /enter ready/); } },
+  'Vayne, Hunter': { when: /If an opponent controls a battlefield, I enter ready/i, f: fx => { fx.statics.push({ k: 'readyIf', when: 'oppCtrlBf' }); unman(fx, /enter ready/); } },
+  'Rhasa the Sunderer': { when: /I cost \{1\} less for each card in your trash/i, f: fx => { fx.statics.push({ k: 'costPer', per: 'trash', n: 1 }); unman(fx, /cost \{1\} less/); } },
+  'Party Crasher': { when: /I cost \{1\} less for each exhausted unit you control/i, f: fx => { fx.statics.push({ k: 'costPer', per: 'exhUnits', n: 1 }); unman(fx, /cost \{1\} less/); } },
+  'Bloodscent Swarm': { when: /I cost \{2\} less for each battlefield you've conquered this turn/i, f: fx => { fx.statics.push({ k: 'costPer', per: 'conqTurn', n: 2 }); unman(fx, /cost \{2\} less/); } },
+  'Spoils of War': { when: /If an enemy unit has died this turn, this costs \{2\} less/i, f: fx => { fx.statics.push({ k: 'costIf', when: 'enemyDied', n: 2 }); unman(fx, /costs \{2\} less/); } },
+  "Hold 'Em": { when: /This costs \{2\} less if you've played a unit or gear to a battlefield this turn/i, f: fx => { fx.statics.push({ k: 'costIf', when: 'playedToBf', n: 2 }); unman(fx, /costs \{2\} less/); } },
+  'Eager Apprentice': { when: /While I'm at a battlefield, the Energy costs for spells you play is reduced by \{1\}, to a minimum of \{1\}/i, f: fx => { fx.statics.push({ k: 'bfSpellCut', n: 1, min: 1 }); unman(fx, /Energy costs for spells/); } },
   'Azir, Sovereign': { when: /move any number of your token units to this battlefield/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'moveToHere', t: TG('friend', ['U'], { tok: true, n: 9, upTo: true, notHere: true }) }]); unman(fx, /token units/); } },
 };
 const FU = (where, extra) => Object.assign({ side: 'friend', where: where || 'here', kinds: ['U'], all: false, n: 1, upTo: false }, extra || {});
@@ -699,8 +738,8 @@ function parseCard(c) {
     // Kha'Zix: "When I attack or defend, if an enemy unit is alone here, give me +2 {M} this turn and gain 2 XP."
     let ka = s.match(/^When I attack or defend, if an enemy unit is alone here, give me \+(\d+) \{M\} this turn and gain (\d+) XP\.$/i);
     if (ka) { const ops = [{ op: 'might', n: +ka[1], t: { self: true }, cond: 'enemyAlone' }, { op: 'xp', n: +ka[2], cond: 'enemyAlone' }]; fx.attack = (fx.attack || []).concat(ops); fx.defend = (fx.defend || []).concat(ops.map(x => Object.assign({}, x))); continue; }
-    let dm = s.match(/^\[Disarm (\d+)\]$/i);
-    if (dm) { fx.attack = (fx.attack || []).concat([{ op: 'might', n: -dm[1], t: parseTarget('an enemy unit here') }]); prevAbil = false; continue; }
+    let dm = s.match(/^\[Disarm(?: (\d+))?\](?: \[Ganking\])?\s*\.?$/i);
+    if (dm) { fx.attack = (fx.attack || []).concat([{ op: 'might', n: -(dm[1] || 1), t: parseTarget('an enemy unit here') }]); prevAbil = false; continue; }
     // Platewyrm Egg, Tools of Empire: "If this is [Empowered], [Add] {2} / give that unit +4 {M} this turn instead."
     let ie = prevAbil && lastAbility && s.match(/^If this is \[Empowered\], (.+) instead\.$/i);
     if (ie) {
@@ -1309,9 +1348,18 @@ function kwOf(G, o, k) {
   }
   if (G && G.bfs && o.zone === 'bf') for (const s of bfStat(G, o.bf, 'bfKw')) if (s.kw === k && (!s.f || (s.f === 'temporary' && (c.kw.temporary || o.temp)))) return 1;
   if (k === 'backline' && c.fx.statics.some(s => s.k === 'backline')) return 1;
+  // round 6: "While I'm buffed, I have [Ganking]" (Bilgewater Bully), Raging Soul, Fiora Victorious, Mosstomper ...
+  if (G && G.P && isUnit(o) && inPlay(o)) for (const s of c.fx.statics) if (s.k === 'selfKw' && s.kws.includes(k) && selfWhen(G, o, s.when)) return 1;
+  // Hunting Blind / Portable Portal: "Friendly units here have ..."; Spirit's Refuge: "Friendly buffed units have [Deflect]"
+  if (G && G.O && isUnit(o) && inPlay(o)) { let a = 0; for (const x of friendlySrcs(G, o.ctl)) for (const s of C(x).fx.statics) {
+    if (s.k === 'hereKw' && s.kw === k && o.zone === 'bf' && x.zone === 'bf' && x.bf === o.bf && !x.att) a = Math.max(a, s.n);
+    if (s.k === 'buffedKw' && s.kw === k && o.buff) a = Math.max(a, s.n);
+  } if (a) { if (k === 'shield') { const own = c.kw[k] || 0; return (typeof own === 'number' ? own : 0) + a; } return a; } }
   // Sivir, Mercenary: "If you've spent at least {A}{A} this turn, I have ... [Ganking]."
   if (G && G.P && c.fx.statics.some(s => s.k === 'spentPBoost' && s.kw === k && spentP(G, o.ctl) >= s.n)) return 1;
-  let v = c.kw[k] || 0;
+  // a conditional "I have [X]" (round 6) puts X in the card's keyword list; it only counts while its condition holds
+  const offKw = G && G.P && c.fx.statics.some(s => s.k === 'selfKw' && s.kws.includes(k));
+  let v = offKw ? 0 : c.kw[k] || 0;
   if (k === 'assault' && o.ksTn !== undefined && G && o.ksTn === G.tn) { const t = o.ksTn; o.ksTn = undefined; v += kwOf(G, o, 'shield'); o.ksTn = t; }
   // Lucian, Purifier: "Your Equipment each give [Assault]."
   if (k === 'assault' && G && G.O && isUnit(o) && inPlay(o) && friendlySrcs(G, o.ctl).some(x => C(x).fx.statics.some(s => s.k === 'eqAssault'))) v += Object.values(G.O).filter(x => x.att === o.uid && isEquip(x)).length;
@@ -1325,6 +1373,18 @@ function kwOf(G, o, k) {
 /* a unit is alone when no other friendly unit is at its location */
 function aloneAt(G, o) {
   return !all(G, x => x.uid !== o.uid && inPlay(x) && isUnit(x) && x.zone === o.zone && (o.zone === 'bf' ? x.bf === o.bf : true) && isFriend(G, x.ctl, o.ctl)).length;
+}
+/* round 6: conditions on "While I'm ... / If ..., I have ..." statics */
+function selfWhen(G, o, w) {
+  const p = G.P[o.ctl];
+  if (w === 'discarded') return p.discTn === G.tn;
+  if (w === 'buffed') return !!o.buff;
+  if (w === 'runes8') return p.runes.length >= 8;
+  if (w === 'lv3') return (p.xp || 0) >= 3;
+  if (w === 'mighty') { if (o._sw) return false; o._sw = true; try { return might(G, o) >= 5; } finally { o._sw = false; } }
+  if (w === 'others2Here') return o.zone === 'bf' && all(G, x => inPlay(x) && !x.fd && !x.att && x.ctl === o.ctl && x.uid !== o.uid && x.zone === 'bf' && x.bf === o.bf && (isUnit(x) || C(x).type === 'G')).length >= 2;
+  if (w === 'deployHere') return o.zone === 'bf' && all(G, x => inPlay(x) && !x.fd && x.ctl === o.ctl && x.zone === 'bf' && x.bf === o.bf && C(x).type === 'G' && C(x).kw.deploy).length > 0;
+  return false;
 }
 function might(G, o, role) {
   if (!isUnit(o)) return 0;
@@ -1343,12 +1403,15 @@ function might(G, o, role) {
     else if (s.k === 'empAllEmpM' && x.emp && o.emp) m += s.n;
     else if (s.k === 'otherM' && x.uid !== o.uid) m += s.n;
     else if (s.k === 'hereM' && x.uid !== o.uid && x.zone === o.zone && x.bf === o.bf) m += s.n;
+    else if (s.k === 'buffedHereOtherM' && x.uid !== o.uid && o.buff && o.zone === 'bf' && x.zone === 'bf' && x.bf === o.bf) m += s.n; // Lee Sin, Centered
     else if (role === 'att' && s.k === 'hereAssault' && x.uid !== o.uid && o.zone === 'bf' && x.zone === 'bf' && x.bf === o.bf) m += 1;
     else if (role === 'def' && s.k === 'hereShield' && x.uid !== o.uid && o.zone === 'bf' && x.zone === 'bf' && x.bf === o.bf) m += 1;
   }
   // Illaoi: +1 for each token unit you control; Seraphine: +1 for each other exhausted unit you control
   for (const s of c.fx.statics) {
     if (s.k === 'ptsM') m += p.pts || 0; // Draven, Showboat
+    if (s.k === 'selfM' && selfWhen(G, o, s.when)) m += s.n; // round 6: Wizened Elder, Master Yi Meditative, Mosstomper ...
+    if (s.k === 'trashM') m += p.trash.length; // Dr. Mundo, Expert
     if (s.k === 'buffedHereM') m += s.n * all(G, x => inPlay(x) && isUnit(x) && x.buff && x.ctl === o.ctl && x.zone === o.zone && (o.zone !== 'bf' || x.bf === o.bf)).length; // Sett, Kingpin
     if (s.k === 'spentPBoost' && spentP(G, o.ctl) >= s.n) m += s.m; // Sivir, Mercenary
     if (s.k === 'perTokM') m += s.n * all(G, x => inPlay(x) && isUnit(x) && x.tok && x.ctl === o.ctl).length;
@@ -1560,6 +1623,9 @@ function playCost(G, pi, o, accel, hide, addl, repeat, x) {
     if (s.k === 'flowDiscount' && flow) cut(s.n, s.min);
   }
   for (const s of c.fx.statics) if (s.k === 'stunDiscount' && stunnedEnemyOf(G, pi)) e = Math.max(0, e - s.n);
+  // round 6: Rhasa, Party Crasher, Bloodscent Swarm ("I cost {N} less for each ..."); Spoils of War, Hold 'Em ("This costs {2} less if ...")
+  for (const s of c.fx.statics) if (s.k === 'costPer') { const k = s.per === 'trash' ? p.trash.length : s.per === 'exhUnits' ? all(G, y => inPlay(y) && isUnit(y) && y.exh && y.ctl === pi).length : (p.conq && p.conq.tn === G.tn ? p.conq.n : 0); e = Math.max(0, e - s.n * k); }
+  for (const s of c.fx.statics) if (s.k === 'costIf' && (s.when === 'enemyDied' ? p.enemyDiedTn === G.tn : p.bfPlayTn === G.tn)) e = Math.max(0, e - s.n);
   // Shock Blast: "This costs {2} less if you control something that's [Empowered]."
   for (const s of c.fx.statics) if (s.k === 'empSelfCut' && friendlySrcs(G, pi).some(x => x.emp)) e = Math.max(0, e - s.n);
   for (const s of c.fx.statics) if (s.k === 'cutIfNear' && oppNear(G, pi, s.n)) e = Math.max(0, e - s.e);
@@ -1571,6 +1637,8 @@ function playCost(G, pi, o, accel, hide, addl, repeat, x) {
   if (c.type === 'S' && !hide) {
     // Applied Researchers (while Empowered): "Your spells cost {1}{A} less, to a minimum of {1}."
     for (const x of friendlySrcs(G, pi)) for (const s of C(x).fx.statics) if (s.k === 'empSpellCut' && x.emp) { cut(s.e, s.min); powCut += s.any; }
+    // Eager Apprentice: "While I'm at a battlefield, the Energy costs for spells you play is reduced by {1}, to a minimum of {1}."
+    for (const x of friendlySrcs(G, pi)) for (const s of C(x).fx.statics) if (s.k === 'bfSpellCut' && x.zone === 'bf') cut(s.n, s.min);
     // Helm of Suppression: "Opponents' spells cost {1} more. If this is [Empowered], they cost {1}{A} more instead."
     for (const x of all(G, y => (inPlay(y) || y.zone === 'legend') && !y.fd && isEnemy(G, y.ctl, pi))) for (const s of C(x).fx.statics) if (s.k === 'oppSpellTax') { e += s.e; if (x.emp) powAdd += s.empAny; }
   }
@@ -1946,7 +2014,7 @@ function banishCard(G, o, why) {
 }
 function discardCard(G, pi, u) {
   const p = G.P[pi]; p.hand.splice(p.hand.indexOf(u), 1);
-  const o = G.O[u]; resetObj(o); o.zone = 'trash'; p.trash.push(u);
+  const o = G.O[u]; resetObj(o); o.zone = 'trash'; p.trash.push(u); p.discTn = G.tn;
   log(G, `${G.names[pi]} discards ${nm(o)}.`, pi);
 }
 
@@ -1977,7 +2045,7 @@ function play(G, pi, a) {
     log(G, `${G.names[pi]} pays to accelerate ${c.name} (Rek'Sai)${ac ? ' (' + ac + ')' : ''}.`, pi);
   }
   const legionOn = p.played > 0;
-  p.played++;
+  p.played++; playedHooks(G, pi, o, opt.hide ? null : opt.dest);
   if (opt.hide) {
     o.zone = 'bf'; o.bf = opt.dest; o.fd = true; o.hidTurn = G.tn; o.ctl = pi;
     log(G, `${G.names[pi]} hides a card at ${CARDS[G.bfs[opt.dest].c].name}${paid ? ' (' + paid + ')' : ''}.`, pi);
@@ -2053,6 +2121,16 @@ function play(G, pi, a) {
     // Forgotten Library: "While you control this battlefield, when you play a spell, if you spent {4} or more, [Predict]."
     G.bfs.forEach((b, i) => { const f = CARDS[b.c].fx.bfSpell; if (f && b.ctrl === pi && spent >= f.min) { log(G, `${CARDS[b.c].name}: ${G.names[pi]} spent ${spent}, so they predict.`, pi); queueOps(G, f.ops, null, pi, i); for (let k = G.q.length - f.ops.length; k < G.q.length; k++) G.q[k].via = CARDS[b.c].name; } });
     G.prio = { pi: nextSeat(G, pi), top: pi, passes: 0 };
+  }
+}
+/* round 6: Darius Trifarian (second card in a turn), Pit Crew (a gear), Cithria (another unit), Hold 'Em (played to a battlefield) */
+function playedHooks(G, pi, o, dest) {
+  const p = G.P[pi], c = C(o);
+  if ((c.type === 'U' || c.type === 'G') && dest !== null && dest !== undefined && dest !== 'base') p.bfPlayTn = G.tn;
+  for (const x of friendlySrcs(G, pi)) if (x.uid !== o.uid) for (const s of C(x).fx.statics) {
+    if (s.k === 'secondCard' && p.played === 2) { log(G, `${nm(x)}: ${G.names[pi]} played a second card this turn.`, pi); queueOps(G, s.ops, x, pi); }
+    if (s.k === 'gearReadyMe' && c.type === 'G' && isUnit(x) && x.exh) queueOps(G, [{ op: 'ready', t: { self: true } }], x, pi);
+    if (s.k === 'playUnitBuffMe' && c.type === 'U' && isUnit(x)) queueOps(G, [{ op: 'buff', t: { self: true } }], x, pi);
   }
 }
 /* Viktor, Innovator: "When you play a card on an opponent's turn ..."; Black Market Broker, Evelynn, Katarina:
@@ -2191,6 +2269,8 @@ function selfEntersReady(G, pi, o) {
   if (p.allReady === G.tn && c.type === 'U') return true;
   // Breakneck Mech: "I enter ready if you control another Mech."
   for (const s of c.fx.statics) if (s.k === 'readyIfTag' && all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi && x.uid !== o.uid && (C(x).tags || []).includes(s.tag)).length) return true;
+  // round 6: Disposal Expert, Lingering Animus, Vayne Hunter
+  for (const s of c.fx.statics) if (s.k === 'readyIf' && (s.when === 'noOtherUnits' ? !all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi && x.uid !== o.uid).length : s.when === 'friendDied' ? p.friendDiedTn === G.tn : G.bfs.some(b => b.ctrl !== null && b.ctrl !== undefined && isEnemy(G, b.ctrl, pi)))) return true;
   if (c.fx.statics.some(s => s.k === 'readyIfNear' && (s.who === 'opp' ? oppNear(G, pi, s.n) : teamScore(G, pi) < G.target - s.n))) return true;
   if (c.fx.statics.some(s => s.k === 'selfReady' || (s.k === 'level' && s.ready && p.xp >= s.lv) || (s.k === 'stunDiscount' && stunnedEnemyOf(G, pi)))) return true;
   const srcs = all(G, x => inPlay(x) && x.ctl === pi && x.uid !== o.uid && !x.fd).concat(p.legend ? [G.O[p.legend]] : []);
@@ -2643,6 +2723,7 @@ function conquer(G, pi, bf) {
   b.ctrl = pi;
   for (const o of all(G, x => x.zone === 'bf' && x.bf === bf && x.fd && x.ctl !== pi)) { trashObj(G, o); }
   log(G, `${G.names[pi]} conquers ${CARDS[b.c].name}.`, pi);
+  p.conq = { tn: G.tn, n: (p.conq && p.conq.tn === G.tn ? p.conq.n : 0) + 1 }; // Bloodscent Swarm
   if (!cantScore(G, pi, bf)) {
     p.scored.push(bf);
     // final point rule: the winning point from a conquer needs every battlefield scored this turn (2v2: except those a
@@ -2713,6 +2794,10 @@ function condOk(G, op) {
   if (op.cond === 'tags4') { const tags = new Set(); for (const o of all(G, x => inPlay(x) && isUnit(x) && !x.fd && x.ctl === op.ctl)) for (const t of C(o).tags || []) tags.add(t); return ['Bird', 'Cat', 'Dog', 'Poro'].every(t => tags.has(t)); }
   if (op.cond === 'units4Here') return op.here >= 0 && unitsAt(G, op.here, op.ctl).length >= 4;
   if (op.cond === 'myTurn') return G.turn === op.ctl;
+  if (op.cond === 'readyEnemyHere') return op.here >= 0 && all(G, x => inPlay(x) && isUnit(x) && !x.exh && x.zone === 'bf' && x.bf === op.here && isEnemy(G, x.ctl, op.ctl)).length > 0;
+  if (op.cond === 'hereBf') return op.here >= 0;
+  if (op.cond === 'selfAtBf') { const s = op.src && G.O[op.src]; return !!(s && inPlay(s) && s.zone === 'bf'); }
+  if (op.cond === 'poro') return all(G, x => inPlay(x) && !x.fd && x.ctl === op.ctl && x.uid !== op.src && ((C(x).tags || []).includes('Poro') || /Poro/.test(C(x).name))).length > 0;
   if (op.cond === 'notMyTurn') return G.turn !== op.ctl;
   if (op.cond === 'hand1') { const q = G.P[op.ctl], b = q.begHand; return (b && b.tn === G.tn ? b.n : q.hand.length) <= 1; }
   if (op.cond === 'mightyHere') return op.here >= 0 && unitsAt(G, op.here, op.ctl).some(o => might(G, o) >= 5);
@@ -2818,6 +2903,7 @@ function die(G, o) {
   // Deadly Flourish: "When it dies this turn, play a Gold gear token exhausted."
   if (flour && flour.tn === G.tn) makeGearTokens(G, flour.pi, 'Gold', 1, false, -1, 'Deadly Flourish');
   trashObj(G, o);
+  if (wasUnit || c.type === 'G') G.P.forEach((q, qi) => { if (!isEnemy(G, qi, ctl)) q.friendDiedTn = G.tn; }); // Lingering Animus
   if (wasUnit) unitDiedWatch(G, o, c, ctl, wasTok);
   if (all0.length && !deathOps.length) log(G, `${c.name}'s Deathknell doesn't apply (${all0[0].if === 'alone' ? 'it wasn\'t alone' : all0[0].if === 'notAlone' ? 'it died alone' : all0[0].if === 'mighty' ? 'it wasn\'t Mighty' : 'condition not met'}).`, ctl);
   if (deathOps.length) for (let k = 0; k <= extra; k++) { if (k) log(G, `${c.name}'s Deathknell triggers again.`, ctl); const n0 = G.q.length; queueOps(G, deathOps, o, ctl, zone === 'bf' ? at : -1); if (o.tok) for (let j = n0; j < G.q.length; j++) G.q[j].via = G.q[j].via || c.name; }
@@ -2828,6 +2914,9 @@ function die(G, o) {
 /* Viktor, Leader: "When another non-Recruit unit you control dies ..."; Pyke, Returned: "Once each turn, when an enemy
    unit dies while I'm at a battlefield ..."; Sivir, Battle Mistress: "When one or more enemy units die, ready me." */
 function unitDiedWatch(G, o, c, ctl, wasTok) {
+  G.P.forEach((q, qi) => { if (isEnemy(G, qi, ctl)) q.enemyDiedTn = G.tn; }); // Spoils of War
+  // Wraith of Echoes: "The first time a friendly unit dies each turn, draw 1."
+  for (const x of all(G, x => inPlay(x) && !x.fd && isFriend(G, x.ctl, ctl))) for (const s of C(x).fx.statics) if (s.k === 'firstFriendDies' && x.ffdTn !== G.tn) { x.ffdTn = G.tn; log(G, `${nm(x)}: the first friendly unit died this turn.`, x.ctl); queueOps(G, s.ops, x, x.ctl); }
   for (const x of all(G, x => inPlay(x) && !x.fd && x.uid !== o.uid).concat(G.P.map(p => p.legend && G.O[p.legend]).filter(Boolean))) for (const s of C(x).fx.statics) {
     if (s.k === 'otherDiesAll' && x.ctl === ctl && isUnit(x)) { log(G, `${nm(x)}: another friendly unit died.`, ctl); queueOps(G, s.ops, x, ctl); }
     if (s.k === 'otherDies' && x.ctl === ctl && isUnit(x) && c.name !== 'Recruit') { log(G, `${nm(x)}: another unit died.`, ctl); queueOps(G, s.ops, x, ctl); }
@@ -3363,12 +3452,19 @@ function runOp(G, op0) {
     case 'shieldAssault': for (const o of T) { o.ksTn = G.tn; log(G, `${sn}: ${nm(o)} has Assault equal to its Shield this turn.`, pi); } break;
     case 'trashToHand': {
       const pool = p.trash.filter(u => G.O[u] && C(G.O[u]).type === op.kind);
-      if (!pool.length) { log(G, `${sn}: no spell in ${G.names[pi]}'s trash.`, pi); break; }
+      const kn = op.kind === 'U' ? 'unit' : 'spell';
+      if (!pool.length) { log(G, `${sn}: no ${kn} in ${G.names[pi]}'s trash.`, pi); break; }
       if (G.bots[pi] || pool.length === 1) { const u = pool.slice().sort((a, b) => (C(G.O[b]).e || 0) - (C(G.O[a]).e || 0))[0]; trashToHand(G, pi, u, sn); break; }
       const show = pool.slice(-12).reverse();
-      G.pend = { pi, kind: 'choice', label: `${sn}: return a spell from your trash to your hand`, options: show.map(u => C(G.O[u]).name), what: 'trashToHand', uids: show, op };
+      G.pend = { pi, kind: 'choice', label: `${sn}: return a ${kn} from your trash to your hand`, options: show.map(u => C(G.O[u]).name), what: 'trashToHand', uids: show, op };
       break;
     }
+    // Dr. Mundo, Expert: "At the start of your Beginning Phase, recycle 3 from your trash."
+    case 'trashRecAuto': { const q = p.trash.filter(u => G.O[u] && !G.O[u].tok).slice(0, op.n); for (const u of q) recycleFromTrash(G, u, sn); break; }
+    // Kadregrin the Infernal: "draw 1 for each of your [Mighty] units"
+    case 'drawMighty': { const n = all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi && might(G, x) >= 5).length; if (n) draw(G, pi, n); log(G, `${sn}: ${G.names[pi]} draws ${n} for ${n} Mighty unit${n === 1 ? '' : 's'}.`, pi); break; }
+    // Warwick, Hunter: "When I attack, kill all damaged enemy units here."
+    case 'killDamagedHere': { if (op.here < 0) break; const ks = all(G, x => inPlay(x) && isUnit(x) && x.dmg > 0 && x.zone === 'bf' && x.bf === op.here && isEnemy(G, x.ctl, pi)); if (!ks.length) { log(G, `${sn}: no damaged enemy units here.`, pi); break; } for (const x of ks) log(G, `${sn} kills ${nm(x)} (damaged).`, pi); G._killer = pi; try { dieBatch(G, ks); } finally { G._killer = null; } break; }
     case 'trashRec': {
       const left = op.n - (op.done || 0); if (left <= 0) break;
       const pool = []; G.P.forEach((q, qi) => { for (const u of q.trash) if (G.O[u] && !G.O[u].tok) pool.push(u); });
@@ -3458,7 +3554,7 @@ function playRevealed(G, pi, o, dest, accel) {
   p.banish.splice(p.banish.indexOf(o.uid), 1); resetObj(o);
   o.zone = dest === 'base' ? 'base' : 'bf'; o.bf = dest === 'base' ? -1 : +dest; o.ctl = pi;
   o.exh = c.type === 'U' ? !(accel || selfEntersReady(G, pi, o)) : !!c.fx.entersExh;
-  p.played++; notHandPlayed(G, pi);
+  p.played++; notHandPlayed(G, pi); playedHooks(G, pi, o, dest);
   G.plays = G.plays || []; G.plays.push({ id: (G.playN = (G.playN || 0) + 1), c: o.c, pi, tn: G.tn }); if (G.plays.length > 24) G.plays.shift();
   log(G, `${G.names[pi]} plays ${c.name}${accel ? ' (accelerated)' : ''} to ${o.zone === 'base' ? 'base' : CARDS[G.bfs[o.bf].c].name}${paid ? ` (${paid})` : ''}.`, pi);
   playWatch(G, pi, o, false);

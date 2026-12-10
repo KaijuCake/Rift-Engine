@@ -957,4 +957,105 @@ const spellE = (min, max, more) => RB.cards().find(c => c.type === 'S' && (c.e |
   check(c1.e === c0.e, 'Ezreal, Prodigy: Accelerate costs {1} less (' + ac.name + ': ' + c0.e + ' / ' + c1.e + ')');
 }
 
+/* round 6 */
+{
+  const G = setup(); const w = give(G, 0, 'Wizened Elder', 'base'); const m0 = RB.might(G, w); w.buff = 1;
+  check(RB.might(G, w) === m0 + 2, 'Wizened Elder: +1 more while buffed (' + m0 + ' -> ' + RB.might(G, w) + ')');
+  const b = give(G, 0, 'Bilgewater Bully', 'base'); const k0 = !!RB.kwOf(G, b, 'ganking'); b.buff = 1;
+  check(!k0 && RB.kwOf(G, b, 'ganking'), 'Bilgewater Bully has Ganking while buffed');
+}
+{
+  const G = setup(); const y = give(G, 0, 'Master Yi, Meditative', 'base'); runes(G, 0, Array(7).fill('Calm')); const m0 = RB.might(G, y);
+  runes(G, 0, Array(8).fill('Calm')); check(RB.might(G, y) === m0 + 4, 'Master Yi, Meditative: +4 with 8 runes');
+}
+{
+  const G = setup(); const r = give(G, 0, 'Raging Soul', 'base'); const k0 = RB.kwOf(G, r, 'ganking');
+  give(G, 0, 'Clockwork Keeper'); const t0 = G.P[0].trash.length; G.q.push({ op: 'discard', n: 1, ctl: 0, src: null, here: -1 }); drain(G);
+  check(!k0 && G.P[0].trash.length === t0 + 1 && RB.kwOf(G, r, 'ganking') && RB.kwOf(G, r, 'assault'), 'Raging Soul gets Assault and Ganking after a discard');
+}
+{
+  const G = setup(); const f = give(G, 0, 'Fiora, Victorious', 'base'); f.tmp = 0; const k0 = RB.kwOf(G, f, 'deflect');
+  f.tmp = 10; check(!!RB.kwOf(G, f, 'deflect') && !!RB.kwOf(G, f, 'shield') && !!RB.kwOf(G, f, 'ganking') && (RB.might(G, f) >= 5), 'Fiora, Victorious has Deflect, Ganking and Shield while Mighty' + (k0 ? ' (and maybe base)' : ''));
+}
+{
+  const G = setup(); const m = give(G, 0, 'Mosstomper', 'base'); const m0 = RB.might(G, m); G.P[0].xp = 3;
+  check(RB.might(G, m) === m0 + 1 && RB.kwOf(G, m, 'deflect'), 'Mosstomper at Level 3: +1 and Deflect');
+}
+{
+  const G = setup(); const s = atBf(give(G, 0, 'Steadfast Outrider', 'base'), 0); const m0 = RB.might(G, s);
+  atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0);
+  check(RB.might(G, s) === m0 + 2, 'Steadfast Outrider: +2 with two other friendly units here');
+}
+{
+  const G = setup(); const l = atBf(give(G, 0, 'Lee Sin, Centered', 'base'), 0); const k = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); k.buff = 1; const m0 = RB.might(G, k);
+  l.zone = 'base'; l.bf = -1; check(RB.might(G, k) === m0 - 2, 'Lee Sin, Centered gives other buffed units at his battlefield +2');
+}
+{
+  const G = setup(); const d = give(G, 0, 'Dr. Mundo, Expert', 'base'); const m0 = RB.might(G, d); give(G, 0, 'Clockwork Keeper', 'trash'); give(G, 0, 'Clockwork Keeper', 'trash');
+  check(RB.might(G, d) === m0 + 2, 'Dr. Mundo, Expert: +1 for each card in the trash');
+}
+{
+  const G = setup(); const h = atBf(give(G, 0, 'Hunting Blind', 'base'), 0); const k = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0);
+  check(RB.kwOf(G, k, 'shield') === 2, 'Hunting Blind gives friendly units here Shield 2 (' + RB.kwOf(G, k, 'shield') + ')');
+  const p = atBf(give(G, 0, 'Portable Portal', 'base'), 1); const k2 = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 1);
+  check(RB.kwOf(G, k2, 'ganking') && !RB.kwOf(G, k, 'ganking'), 'Portable Portal gives Ganking only here');
+  give(G, 0, "Spirit's Refuge", 'base'); k.buff = 1; check(RB.kwOf(G, k, 'deflect') && !RB.kwOf(G, k2, 'deflect'), "Spirit's Refuge gives buffed units Deflect");
+}
+{
+  const G = setup(); const l = give(G, 0, 'Lux, Illuminated', 'base'); const sp = spellE(5, 7, c => c.fx.play.every(o => o.op === 'draw'));
+  if (sp) { const s = give(G, 0, sp.name); payFor(G, 0, s); cast(G, 0, s); drain(G); check(l.tmp === 3, 'Lux, Illuminated: +3 for a spell that costs 5 or more (' + sp.name + ')'); } else check(true, 'no 5+ spell to test Lux');
+  const G2 = setup(); const r = give(G2, 0, 'Ravenbloom Student', 'base'); const s2 = give(G2, 0, spellE(1, 3).name); payFor(G2, 0, s2); cast(G2, 0, s2); drain(G2);
+  check(r.tmp === 1, 'Ravenbloom Student: +1 when you play a spell');
+}
+{
+  const G = setup(); const pc = give(G, 0, 'Pit Crew', 'base'); pc.exh = true; const ci = give(G, 0, 'Cithria of Cloudfield', 'base');
+  const gc = RB.cards().find(c => c.type === 'G' && !c.kw.deploy && !c.kw.equip && (c.e || 0) <= 3 && !c.p); const g = give(G, 0, gc.name); payFor(G, 0, g); cast(G, 0, g); drain(G);
+  check(!pc.exh, 'Pit Crew readies when you play a gear (' + gc.name + ')');
+  const u = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, u); cast(G, 0, u, x => x.dest === 'base'); drain(G);
+  check(ci.buff, 'Cithria buffs herself when you play another unit');
+}
+{
+  const G = setup(); const d = give(G, 0, 'Darius, Trifarian', 'base'); d.exh = true; G.P[0].played = 0;
+  const u1 = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, u1); cast(G, 0, u1, x => x.dest === 'base'); drain(G);
+  check(d.exh, 'Darius: nothing on the first card');
+  const u2 = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, u2); cast(G, 0, u2, x => x.dest === 'base'); drain(G);
+  check(!d.exh && d.tmp === 2, 'Darius, Trifarian: the second card readies him and gives +2');
+}
+{
+  const G = setup(); give(G, 0, 'Wraith of Echoes', 'base'); const a = give(G, 0, 'Clockwork Keeper', 'base'), b = give(G, 0, 'Clockwork Keeper', 'base'); const h0 = G.P[0].hand.length;
+  G.q.push({ op: 'kill', tg: [a.uid], ctl: 1, src: null, here: -1 }); RB.settle(G); drain(G);
+  G.q.push({ op: 'kill', tg: [b.uid], ctl: 1, src: null, here: -1 }); RB.settle(G); drain(G);
+  check(G.P[0].hand.length === h0 + 1, 'Wraith of Echoes draws once for the first friendly death (' + (G.P[0].hand.length - h0) + ')');
+}
+{
+  const G = setup(); const w = atBf(give(G, 0, 'Warwick, Hunter', 'base'), 0); const e1 = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0), e2 = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); e1.dmg = 1;
+  G.q.push({ op: 'killDamagedHere', ctl: 0, src: w.uid, here: 0 }); RB.settle(G); drain(G);
+  check(e1.zone === 'trash' && e2.zone === 'bf', 'Warwick, Hunter kills only damaged enemies here');
+}
+{
+  const G = setup(); const k = give(G, 0, 'Clockwork Keeper', 'trash'); const c = give(G, 0, 'Cemetery Attendant'); payFor(G, 0, c); cast(G, 0, c, x => x.dest === 'base'); drain(G);
+  check(G.P[0].hand.includes(k.uid), 'Cemetery Attendant returns a unit from the trash');
+}
+{
+  const G = setup(); const r = give(G, 0, 'Rhasa the Sunderer'); const e0 = RB.playCost(G, 0, r).e; give(G, 0, 'Clockwork Keeper', 'trash'); give(G, 0, 'Clockwork Keeper', 'trash');
+  check(RB.playCost(G, 0, r).e === Math.max(0, e0 - 2), 'Rhasa costs 1 less per card in the trash');
+  const pc = give(G, 0, 'Party Crasher'); const p0 = RB.playCost(G, 0, pc).e; const x = give(G, 0, 'Clockwork Keeper', 'base'); x.exh = true;
+  check(RB.playCost(G, 0, pc).e === Math.max(0, p0 - 1), 'Party Crasher costs 1 less per exhausted unit');
+  const sw = give(G, 0, 'Spoils of War'); const s0 = RB.playCost(G, 0, sw).e; const e = give(G, 1, 'Clockwork Keeper', 'base');
+  G.q.push({ op: 'kill', tg: [e.uid], ctl: 0, src: null, here: -1 }); RB.settle(G); drain(G);
+  check(RB.playCost(G, 0, sw).e === Math.max(0, s0 - 2), 'Spoils of War costs 2 less after an enemy unit died');
+  const ea = atBf(give(G, 0, 'Eager Apprentice', 'base'), 0); const sp = give(G, 0, spellE(3, 6).name); const c0 = RB.card(sp.c).e;
+  check(RB.playCost(G, 0, sp).e === c0 - 1, 'Eager Apprentice at a battlefield cuts spells by 1');
+}
+{
+  const G = setup(); const v = give(G, 0, 'Disposal Expert'); payFor(G, 0, v); cast(G, 0, v, x => x.dest === 'base'); drain(G);
+  check(!v.exh, 'Disposal Expert enters ready with no other units');
+  const G2 = setup(); G2.bfs[0].ctrl = 1; const vy = give(G2, 0, 'Vayne, Hunter'); payFor(G2, 0, vy); cast(G2, 0, vy, x => x.dest === 'base'); drain(G2);
+  check(!vy.exh, 'Vayne, Hunter enters ready when an opponent controls a battlefield');
+}
+{
+  const G = setup(); const t = give(G, 0, 'Trinket Peddler', 'base');
+  check(RB.card(t.c).fx.attack && RB.card(t.c).fx.attack.some(o => o.op === 'might' && o.n === -1) && !manual('Siren of the Shallows').length, 'Disarm without a number gives -1');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
