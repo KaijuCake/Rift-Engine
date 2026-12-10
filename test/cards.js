@@ -2235,6 +2235,10 @@ function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type ===
   // Mystic Reversal: take control of the spell, then make its choices
   G = setup(); let mu = atBf(give(G, 0, 'Mega-Mech', 'base'), 0), eu = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); let hr = enemySpell(G, 'Hextech Ray');
   runOps(G, [{ op: 'stealSp' }]); check(G.chain[0].ctl === 0 && hr.ctl === 0, 'Mystic Reversal: gain control of a spell');
+  // Mystic Reversal: any spell on the chain, not just the newest
+  G = setup(); const sp1 = enemySpell(G, 'Hextech Ray'), sp2 = enemySpell(G, 'Hextech Ray'); G.q.push({ op: 'stealSp', ctl: 0, src: null, here: -1 }); RB.settle(G);
+  check(G.pend && G.pend.what === 'spPick' && G.pend.options.length === 2, 'Mystic Reversal: choose which spell'); RB.act(G, 0, { t: 'answer', choice: 1 }); drainT(G);
+  check(sp1.ctl === 0 && sp2.ctl === 1, 'Mystic Reversal: the older spell can be taken');
   // Rebuttal: pay {A} to take it, otherwise counter it
   G = setup(); hr = enemySpell(G, 'Hextech Ray'); runes(G, 0, []); runOps(G, [{ op: 'rebuttal', maxE: 4 }]); drainT(G);
   check(!G.chain.length && hr.zone === 'trash', 'Rebuttal: no {A}, so it counters the spell');
@@ -2332,6 +2336,38 @@ function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type ===
   G = setup(); G.O[G.P[0].legend].c = byName('Orianna, Lady of Clockwork').i; const g3 = give(G, 0, "Doran's Shield", 'base'); runes(G, 0, ['Calm']);
   G.q.push({ op: 'oriStart', ctl: 0, src: null, here: -1 }); RB.settle(G); check(G.pend && G.pend.what === 'mayPay', 'Orianna: asks to pay {1} at the start of the Main Phase'); RB.act(G, 0, { t: 'answer', choice: 0 }); drainT(G);
   check(g3.oriU === true, 'Orianna: paying makes the gear a unit');
+}
+
+{
+  // Divine Judgment ruling: you may (and with fewer than 2 of your own, must) choose other players' units, and they stay
+  const G = setup(); G.bots[1] = true; const dj = give(G, 0, 'Divine Judgment'); const eu = [1, 2, 3].map(() => give(G, 1, 'Clockwork Keeper', 'base'));
+  runes(G, 0, ['Order', 'Order', 'Order', 'Order', 'Order', 'Order', 'Order', 'Order', 'Order']); cast(G, 0, dj); settleChain(G);
+  check(G.pend && G.pend.kind === 'target' && eu.every(o => G.pend.cands.includes(o.uid)), 'Divine Judgment: you can choose an opponent’s units');
+  RB.act(G, 0, { t: 'answer', uids: [eu[2].uid, eu[1].uid] }); drainT(G);
+  check(eu[2].zone === 'base' && eu[1].zone === 'base', 'Divine Judgment: units anyone chose are kept');
+}
+
+{
+  // Orianna ruling (riftjudge #13251, verified): an animated Equipment keeps Equip; attaching it ends its time as a unit
+  const G = setup(); const g = give(G, 0, "Doran's Shield", 'base'), u = give(G, 0, 'Clockwork Keeper', 'base');
+  runOps(G, [{ op: 'oriPick', tg: [g.uid], t: { side: 'friend', kinds: ['G'], where: 'any', n: 1 } }]); runes(G, 0, ['Body', 'Body', 'Calm', 'Calm']);
+  const eo = RB.abilityOptions(G, 0, g.uid).filter(i => String(i).startsWith('equip'));
+  check(g.oriU && eo.length > 0, 'Orianna: the animated Equipment can still Equip');
+  RB.act(G, 0, { t: 'ability', uid: g.uid, i: eo[0] }); for (let k = 0; k < 6 && (G.pend || G.prio || G.q.length); k++) { if (G.pend && G.pend.kind === 'equip') RB.act(G, 0, { t: 'answer', uids: [u.uid] }); else drainT(G); }
+  check(g.att === u.uid && !g.oriU, 'Orianna: once attached it is no longer a unit');
+}
+
+/* round 27 */
+{
+  // The Zero Drive: the equipped unit is banished when it dies; later, unattached, play them all for free
+  const G = setup(); const zd = give(G, 0, 'The Zero Drive', 'base'), zu = give(G, 0, 'Clockwork Keeper', 'base');
+  RB.act(G, 0, { t: 'manual', op: 'attach', uid: zd.uid, to: zu.uid }); drainT(G);
+  check(zd.att === zu.uid && RB.abilityOptions(G, 0, zd.uid).filter(i => !String(i).startsWith('equip')).length === 0, 'The Zero Drive: its ability needs it unattached');
+  runOps(G, [{ op: 'kill', tg: [zu.uid], t: { side: 'any', kinds: ['U'], where: 'any', n: 1 } }]);
+  check(zu.zone === 'banish' && !zd.att && zd.zone === 'base', 'The Zero Drive: the equipped unit is banished when it dies');
+  runes(G, 0, ['Mind', 'Mind', 'Mind', 'Mind']); const ab = RB.abilityOptions(G, 0, zd.uid).find(i => !String(i).startsWith('equip'));
+  check(ab !== undefined, 'The Zero Drive: unattached, the ability is offered'); RB.act(G, 0, { t: 'ability', uid: zd.uid, i: ab }); settleChain(G); drainT(G);
+  check(zu.zone === 'base' && zd.zone === 'banish', 'The Zero Drive: banish it to play the units banished with it');
 }
 
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

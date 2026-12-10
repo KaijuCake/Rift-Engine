@@ -403,6 +403,8 @@ const CFX = {
   'Mageseeker Warden': { when: /opponents can only play units to their base/i, f: fx => { fx.statics.push({ k: 'wardenBase' }, { k: 'wardenNoReady' }); fx.manual = []; } },
   'Sandstone Chimera': { when: /players only channel 1 rune at the start of their Channel Phase/i, f: fx => { fx.statics.push({ k: 'channelOne' }); fx.manual = []; } },
   'Otterpus': { when: /during their first or second turn, they draw 1 instead/i, f: fx => { fx.statics.push({ k: 'otterpus' }); fx.manual = []; } },
+  // round 27: The Zero Drive (printed card: "+2 {M}. [Deathknell] — Banish me." on the equipped unit, missing from cards.json)
+  'The Zero Drive': { when: /Play all units banished with this, ignoring their costs/i, f: fx => { fx.statics.push({ k: 'zeroDrive' }); fx.abilities.push({ cost: parseCost('{3}{Mind}'), ops: [{ op: 'zdPlay' }], restrict: 'Use only if unattached.', text: '{3}{Mind}, Banish this: Play all units banished with this, ignoring their costs. (Use only if unattached.)', manual: [] }); fx.manual = []; } },
   // round 26: Divine Judgment, Endless Riches, Orianna, Lady of Clockwork
   'Divine Judgment': { when: /Each player chooses 2 units, 2 gear, 2 runes, and 2 cards in their hands/i, f: fx => { fx.play = [{ op: 'divine' }]; fx.manual = []; } },
   'Endless Riches': { when: /banish your hand and trash, then \[Burn 7\]/i, f: fx => { fx.play = [{ op: 'riches' }]; fx.statics.push({ k: 'riches' }); fx.manual = []; } },
