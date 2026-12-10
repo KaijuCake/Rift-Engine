@@ -1732,4 +1732,56 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
   G = setup(); const ff = give(G, 0, 'Fretful Feline', 'base'); ff.exh = true; G.lastTg = [ff.uid]; runOps(G, [{ op: 'ready', t: { prev: true } }]); check(ff.tmp === 2 && !ff.exh, 'Fretful Feline gets +2 when it becomes ready');
 }
 
+/* round 14 */
+{
+  const top = (G, pi, name) => { const o = give(G, pi, name, 'deck'); G.P[pi].deck.unshift(o.uid); return o; };
+  const inPlay = o => o.zone === 'base' || o.zone === 'bf';
+  // Blind Fury: play a unit off the top of the opponent's deck
+  let G = setup(); const mm = top(G, 1, 'Mega-Mech'); castT(G, 'Blind Fury', []);
+  check(inPlay(mm) && mm.ctl === 0 && mm.own === 1, 'Blind Fury plays the opponent\'s top unit for you');
+  // ... or cast their spell for free
+  G = setup(); const foe = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); const rk = top(G, 1, 'Super Mega Death Rocket!'); castT(G, 'Blind Fury', []);
+  check(foe.zone === 'trash' && rk.zone === 'trash' && G.P[1].trash.includes(rk.uid), 'or casts their top spell for free, and it goes to its owner\'s trash');
+  // Drakehound Packmaster
+  G = setup(); const mm2 = top(G, 1, 'Mega-Mech'); const dh = give(G, 0, 'Drakehound Packmaster'); payFor(G, 0, dh); cast(G, 0, dh, x => x.dest === 'base'); drainT(G);
+  check(inPlay(mm2) && mm2.ctl === 0, 'Drakehound Packmaster plays the opponent\'s top unit');
+  // Reinforce: a unit from the top 5 for {5} less
+  G = setup(); const big = top(G, 0, 'Drakehound Packmaster'); const rf = give(G, 0, 'Reinforce'); runes(G, 0, ['Calm', 'Calm', 'Calm', 'Calm', 'Calm', 'Fury', 'Fury', 'Fury', 'Fury', 'Fury', 'Fury']); cast(G, 0, rf); drainT(G);
+  check(inPlay(big), 'Reinforce plays a unit from the top 5 for 5 less');
+  // Dazzling Aurora: reveal until a unit, play it, recycle the rest
+  G = setup(); const au = give(G, 0, 'Dazzling Aurora', 'base'); const u1 = top(G, 0, 'Mega-Mech'); const s1 = top(G, 0, 'Blind Fury');
+  runOps(G, RB.card(au.c).fx.end); check(inPlay(u1) && G.P[0].deck[G.P[0].deck.length - 1] === s1.uid, 'Dazzling Aurora plays the first unit and recycles the spell before it');
+  // Baited Hook: kill a unit, play one with Might up to 1 more
+  G = setup(); const bh = give(G, 0, 'Baited Hook', 'base'); const fodder = give(G, 0, 'Mega-Mech', 'base'); const hk = top(G, 0, 'Clockwork Keeper'); runes(G, 0, ['Order', 'Order']);
+  useAb(G, 0, bh); drainT(G, P => [fodder.uid]); check(fodder.zone === 'trash' && inPlay(hk), 'Baited Hook kills a unit and plays one from the top 5');
+  // Kai'Sa, Evolutionary: a spell from the trash, then recycle it
+  G = setup(); const sp = give(G, 0, 'Bullet Time', 'trash'); G.P[0].pts = 3; atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); runes(G, 0, ['Fury', 'Fury']);
+  runOps(G, [{ op: 'trashCast' }]); check(sp.zone === 'deck' && G.P[0].deck[G.P[0].deck.length - 1] === sp.uid, "Kai'Sa, Evolutionary casts a spell from the trash and recycles it");
+  // Flame Chompers
+  G = setup(); const fc = give(G, 0, 'Flame Chompers'); G.P[0].hand = [fc.uid]; runes(G, 0, ['Fury']); runOps(G, [{ op: 'discard', n: 1 }]);
+  check(inPlay(fc), 'Flame Chompers: discarded, pay Fury to play it');
+  // Bullet Time
+  G = setup(); const e1 = atBf(give(G, 1, 'Mega-Mech', 'base'), 0), e2 = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); runes(G, 0, ['Fury', 'Fury', 'Fury', 'Fury']);
+  const bt = give(G, 0, 'Bullet Time'); cast(G, 0, bt); drainT(G); check(e1.dmg === 4 && e2.dmg === 4, 'Bullet Time: pay all your Power, deal that much to each enemy unit there');
+  // Immortal Phoenix
+  G = setup(); const ph = give(G, 0, 'Immortal Phoenix', 'trash'); const vic = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); castT(G, 'Super Mega Death Rocket!', [vic.uid]);
+  runes(G, 0, ['Fury', 'Fury']); drainT(G); check(vic.zone === 'trash' && inPlay(ph), 'Immortal Phoenix comes back when a spell kills a unit');
+  // Super Mega Death Rocket!: conquer, discard 1 to return it
+  G = setup(); const rr = give(G, 0, 'Super Mega Death Rocket!', 'trash'); give(G, 0, 'Mega-Mech'); G.bfs[0].ctrl = null; atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); RB.conquer(G, 0, 0); drainT(G);
+  check(rr.zone === 'hand', 'Super Mega Death Rocket! returns to hand when you conquer');
+  // Guerilla Warfare
+  const hid = RB.cards().filter(c => c.kw && c.kw.hidden && c.type === 'U').slice(0, 2);
+  G = setup(); const h1 = give(G, 0, hid[0].name, 'trash'), h2 = give(G, 0, hid[1].name, 'trash'); castT(G, 'Guerilla Warfare', []);
+  check(h1.zone === 'hand' && h2.zone === 'hand' && G.P[0].hideFreeTn === G.tn, 'Guerilla Warfare returns two Hidden cards and makes hiding free');
+  check(RB.playCost(G, 0, h1, false, true).e === 0, 'and hiding costs nothing this turn');
+  // Undying Loyalty
+  const cheap = RB.cards().find(c => c.type === 'U' && (c.e || 0) <= 2 && (c.p || 0) <= 1 && !c.tok && c.fx.auto);
+  G = setup(); const ch = give(G, 0, cheap.name, 'trash'); castT(G, 'Undying Loyalty', []); check(inPlay(ch), 'Undying Loyalty plays a cheap unit from the trash');
+  // Promising Future: both players play one of their top 5
+  G = setup(); top(G, 0, 'Mega-Mech'); top(G, 1, 'Mega-Mech'); const n0 = Object.values(G.O).filter(o => inPlay(o)).length; castT(G, 'Promising Future', []);
+  check(Object.values(G.O).filter(o => inPlay(o)).length >= n0 + 2 && !G.pend, 'Promising Future: each player plays a card');
+  // Ava Achiever: on attack, pay Mind to play a Hidden card here
+  check(RB.card(byName('Ava Achiever').i).fx.attack.length === 1, 'Ava Achiever has its attack trigger');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

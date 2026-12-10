@@ -406,6 +406,21 @@ const CFX = {
   'Mageseeker Warden': { when: /opponents can only play units to their base/i, f: fx => { fx.statics.push({ k: 'wardenBase' }, { k: 'wardenNoReady' }); fx.manual = []; } },
   'Sandstone Chimera': { when: /players only channel 1 rune at the start of their Channel Phase/i, f: fx => { fx.statics.push({ k: 'channelOne' }); fx.manual = []; } },
   'Otterpus': { when: /during their first or second turn, they draw 1 instead/i, f: fx => { fx.statics.push({ k: 'otterpus' }); fx.manual = []; } },
+  // round 14: cards that banish and play something, or play from the trash
+  'Blind Fury': { when: /Each opponent reveals the top card/i, f: fx => { fx.play = [{ op: 'revealPlay', from: 'oppTop', free: 'all' }]; fx.manual = []; } },
+  'Drakehound Packmaster': { when: /reveal the top card of each opponent's Main Deck/i, f: fx => { fx.play = [{ op: 'revealPlay', from: 'oppTop', free: 'all' }]; fx.manual = []; } },
+  'Reinforce': { when: /reducing its cost by \{5\}/i, f: fx => { fx.play = [{ op: 'revealPlay', n: 5, look: true, kind: 'U', free: 'cut5' }]; fx.manual = []; } },
+  'Promising Future': { when: /Each player looks at the top 5 cards/i, f: fx => { fx.play = [{ op: 'promising' }]; fx.manual = []; } },
+  'Dazzling Aurora': { when: /until you reveal a unit and banish it/i, f: fx => { fx.end = [{ op: 'revealPlay', until: true, kind: 'U', must: true, free: 'all' }]; fx.manual = []; } },
+  'Baited Hook': { when: /Might up to 1 more than the killed unit/i, f: fx => { const a = fx.abilities[0]; if (a) { a.ops.push({ op: 'revealPlay', n: 5, look: true, kind: 'U', maxKill: true, free: 'all' }); a.manual = []; } fx.manual = []; } },
+  "Kai'Sa, Evolutionary": { when: /play a spell from your trash with Energy cost less than your points/i, f: fx => { fx.conquer = [{ op: 'trashCast' }]; fx.manual = []; } },
+  'Undying Loyalty': { when: /Play a unit with cost no more than \{2\}/i, f: fx => { fx.play = [{ op: 'freePlay', from: 'trash', kind: 'U', maxE: 2, maxP: 1, free: 'all' }]; fx.manual = []; } },
+  'Flame Chompers': { when: /When you discard me, you may pay/i, f: fx => { fx.discard = [{ op: 'mayPay', cost: { e: 0, p: { Fury: 1 }, any: 0 }, ops: [{ op: 'playThis' }] }]; fx.manual = []; } },
+  'Ava Achiever': { when: /play a card with \[Hidden\] from your hand, ignoring its cost/i, f: fx => { fx.attack = [{ op: 'mayPay', cost: { e: 0, p: { Mind: 1 }, any: 0 }, ops: [{ op: 'freePlay', from: 'hand', kind: 'any', hidden: true, free: 'all', dest: 'here', may: true }] }]; fx.manual = []; } },
+  'Guerilla Warfare': { when: /Return up to two cards with \[Hidden\]/i, f: fx => { fx.play = [{ op: 'trashToHand', kinds: ['U', 'G', 'S'], hidden: true }, { op: 'trashToHand', kinds: ['U', 'G', 'S'], hidden: true }, { op: 'hideFree' }]; fx.manual = []; } },
+  'Super Mega Death Rocket!': { when: /return this from your trash to your hand/i, f: fx => { fx.statics.push({ k: 'rocketBack' }); fx.manual = []; } },
+  'Bullet Time': { when: /Pay any amount of \{A\}/i, f: fx => { fx.play = [{ op: 'bulletTime' }]; fx.manual = []; } },
+  'Immortal Phoenix': { when: /When you kill a unit with a spell, you may pay/i, f: fx => { fx.statics.push({ k: 'phoenix' }); fx.manual = []; } },
   'Gearhead': { when: /double its base Might bonus/i, f: fx => { fx.statics.push({ k: 'eqDouble' }); fx.manual = []; } },
   'Affectionate Poro': { when: /if I haven't been dealt damage this turn, draw 1/i, f: fx => { fx.statics.push({ k: 'poroDraw' }); fx.manual = []; } },
   'Prize of Progress': { when: /activated ability of a gear, give me \+1/i, f: fx => { fx.statics.push({ k: 'gearAbilM', n: 1 }); fx.manual = []; } },
@@ -1914,6 +1929,7 @@ function costReqs(c) { return c.p ? [{ doms: c.dom.length ? c.dom : DOMAINS, n: 
 function playCost(G, pi, o, accel, hide, addl, repeat, x) {
   const c = C(o), p = G.P[pi], A = c.fx.addl;
   // Teemo, Swift Scout: "You may pay {1} to hide a card with [Hidden] instead of {A}."
+  if (hide && p.hideFreeTn === G.tn) return { e: 0, reqs: [], kind: 'hide' }; // Guerilla Warfare
   if (hide) return x && x.hideE ? { e: 1, reqs: [], kind: 'hide' } : { e: 0, reqs: [{ doms: DOMAINS, n: 1 }], kind: 'hide' };
   const flow = o.zone === 'trash' ? flowCost(G, o) : null;
   let e = flow ? flow.e : c.e;
@@ -2340,7 +2356,7 @@ function discardCard(G, pi, u) {
   // round 9: Jinx, Rebel ("When you discard one or more cards, ready me and give me +1 {M} this turn.")
   if (G.O) for (const x of all(G, y => inPlay(y) && !y.fd && isUnit(y) && y.ctl === pi && C(y).fx.statics.some(st => st.k === 'discardReady'))) if (!G.q.some(q => q.op === 'jinx' && q.src === x.uid)) G.q.unshift({ op: 'jinx', src: x.uid, ctl: pi, here: -1 });
   // round 8: "When you discard me ..." (Mask Mother), "When this is ... discarded ..." (Scrapheap)
-  const dops = C(o).fx.discard; if (dops && dops.length) { const n0 = G.q.length; queueOps(G, dops, null, pi, -1); for (let k = n0; k < G.q.length; k++) G.q[k].via = C(o).name; }
+  const dops = C(o).fx.discard; if (dops && dops.length) { const n0 = G.q.length; queueOps(G, withUid(dops, u), null, pi, -1); for (let k = n0; k < G.q.length; k++) G.q[k].via = C(o).name; }
 }
 
 function play(G, pi, a) {
@@ -3093,6 +3109,8 @@ function conquer(G, pi, bf) {
   log(G, `${G.names[pi]} conquers ${CARDS[b.c].name}.`, pi);
   p.conq = { tn: G.tn, n: (p.conq && p.conq.tn === G.tn ? p.conq.n : 0) + 1 }; // Bloodscent Swarm
   if (!p.cqBf || p.cqBf.tn !== G.tn) p.cqBf = { tn: G.tn, list: [] }; p.cqBf.list.push(bf); // Perched Grimwyrm
+  // round 14: Super Mega Death Rocket! ("When you conquer, you may discard 1 to return this from your trash to your hand.")
+  if (p.hand.length) for (const u of p.trash) { const x = G.O[u]; if (x && C(x).fx.statics.some(st => st.k === 'rocketBack')) G.q.push({ op: 'mayDo', label: `discard 1 to return ${C(x).name} from your trash to your hand?`, yes: 'Discard 1', ops: [{ op: 'discard', n: 1 }, { op: 'rocketBack', uid: u }], src: u, ctl: pi, here: -1, via: C(x).name }); }
   if (!cantScore(G, pi, bf)) {
     p.scored.push(bf);
     // final point rule: the winning point from a conquer needs every battlefield scored this turn (2v2: except those a
@@ -3281,9 +3299,16 @@ function dieBatch(G, list, roleOf) {
   G._batch = list.map(o => ({ uid: o.uid, ctl: o.ctl, zone: o.zone, bf: o.bf, m: might(G, o, roleOf ? roleOf(o) : undefined) }));
   try { for (const o of list) { if (roleOf && o.dmg < might(G, o, roleOf(o))) burnLog(G, o); die(G, o); } } finally { G._batch = null; }
 }
+/* round 14: Immortal Phoenix ("When you kill a unit with a spell, you may pay {1}{Fury} to play me from your trash.") */
+function phoenixWatch(G, o) {
+  const s = G.spRes && G.O[G.spRes]; if (!s || !isUnit(o)) return;
+  const k = s.ctl; if (k === undefined || k === null || !G.P[k]) return;
+  for (const u of G.P[k].trash) { const x = G.O[u]; if (x && C(x).fx.statics.some(st => st.k === 'phoenix') && x.phxSp !== G.spRes) { x.phxSp = G.spRes; G.q.push({ op: 'mayPay', cost: { e: 1, p: { Fury: 1 }, any: 0 }, ops: [{ op: 'playThis', uid: u }], src: u, ctl: k, here: -1, via: C(x).name }); } }
+}
 function die(G, o) {
   if (!inPlay(o)) return;
   if (saveFromDeath(G, o)) return;
+  phoenixWatch(G, o);
   const c = C(o), ctl = o.ctl, at = o.bf, zone = o.zone, emp = !!o.emp;
   const B = G._batch || [], me = B.find(x => x.uid === o.uid);
   const sameLoc = x => (zone === 'bf' ? x.zone === 'bf' && x.bf === at : x.zone === 'base' && x.ctl === ctl);
@@ -3701,9 +3726,9 @@ function runOp(G, op0) {
         if (!p.deck.length) break;
         const u = p.deck.shift(), b = G.O[u]; b.zone = 'banish'; (p.banish = p.banish || []).push(u);
         log(G, `${sn} banishes ${C(b).name} from the top of ${G.names[pi] === 'You' ? 'your' : G.names[pi] + "'s"} Main Deck.`, pi);
-        if (C(b).type === 'S') { log(G, `✋ Resolve by hand — ${sn}: you may play ${C(b).name} without paying its Energy cost.`, pi); G.manualFlag = (G.manualFlag || 0) + 1; break; }
+        if (C(b).type === 'S') { if (freePayable(G, pi, b, op.free)) castFree(G, pi, u, { free: op.free }); else log(G, `${G.names[pi]} can't pay the Power for ${C(b).name}, so it stays banished.`, pi); break; }
         pool = [u];
-      } else pool = (op.from === 'trash' ? p.trash : p.hand).filter(u => C(G.O[u]).type === (op.kind || 'U'));
+      } else pool = (op.from === 'trash' ? p.trash : p.hand).filter(u => (op.kind === 'any' ? ['U', 'G', 'S'].includes(C(G.O[u]).type) : C(G.O[u]).type === (op.kind || 'U')) && (!op.hidden || C(G.O[u]).kw.hidden));
       const ok = pool.filter(u => { const c = C(G.O[u]);
         if (op.maxE !== undefined && (c.e || 0) > op.maxE) return false;
         if (op.maxP !== undefined && (c.p || 0) > op.maxP) return false;
@@ -3957,8 +3982,8 @@ function runOp(G, op0) {
     // K'Sante, Pride of Nazumah: "Give a friendly unit 'I have [Assault] equal to my [Shield]' this turn."
     case 'shieldAssault': for (const o of T) { o.ksTn = G.tn; log(G, `${sn}: ${nm(o)} has Assault equal to its Shield this turn.`, pi); } break;
     case 'trashToHand': {
-      const pool = p.trash.filter(u => G.O[u] && (op.kinds ? op.kinds.includes(C(G.O[u]).type) : C(G.O[u]).type === op.kind) && (!op.tags || (C(G.O[u]).tags || []).some(t => op.tags.includes(t))));
-      const kn = op.tags ? op.tags.join(', ').replace(/, (\w+)$/, ' or $1') : op.kinds ? 'unit or gear' : op.kind === 'U' ? 'unit' : op.kind === 'G' ? 'gear' : 'spell';
+      const pool = p.trash.filter(u => G.O[u] && (op.kinds ? op.kinds.includes(C(G.O[u]).type) : C(G.O[u]).type === op.kind) && (!op.hidden || C(G.O[u]).kw.hidden) && (!op.tags || (C(G.O[u]).tags || []).some(t => op.tags.includes(t))));
+      const kn = op.hidden ? 'card with Hidden' : op.tags ? op.tags.join(', ').replace(/, (\w+)$/, ' or $1') : op.kinds ? 'unit or gear' : op.kind === 'U' ? 'unit' : op.kind === 'G' ? 'gear' : 'spell';
       if (!pool.length) { log(G, `${sn}: no ${kn} in ${G.names[pi]}'s trash.`, pi); break; }
       if (G.bots[pi] || pool.length === 1) { const u = pool.slice().sort((a, b) => (C(G.O[b]).e || 0) - (C(G.O[a]).e || 0))[0]; trashToHand(G, pi, u, sn); break; }
       const show = pool.slice(-12).reverse();
@@ -4124,7 +4149,7 @@ function runOp(G, op0) {
       else if (it) { const o = G.O[it.uid]; log(G, `${C(o).name} is countered.`, pi); resetObj(o); if (o.flowed) banishCard(G, o, 'Flow'); else { o.zone = 'trash'; G.P[o.own].trash.push(o.uid); } }
       break;
     }
-    case '_toTrash': { const o = G.O[op.src]; if (o && o.zone === 'resolving') { const jh = o.jhin, bm = o.banMe; o.jhin = false; o.banMe = false; resetObj(o); if (o.flowed || bm) banishCard(G, o, bm ? C(o).name : 'Flow'); else { o.zone = 'trash'; G.P[o.own].trash.push(o.uid);
+    case '_toTrash': { const o = G.O[op.src]; if (o && o.zone === 'resolving' && o.recMe) { o.recMe = false; resetObj(o); o.zone = 'deck'; G.P[o.own].deck.push(o.uid); log(G, `${C(o).name} is recycled.`, o.own); break; } if (o && o.zone === 'resolving') { const jh = o.jhin, bm = o.banMe; o.jhin = false; o.banMe = false; resetObj(o); if (o.flowed || bm) banishCard(G, o, bm ? C(o).name : 'Flow'); else { o.zone = 'trash'; G.P[o.own].trash.push(o.uid);
       if (jh) { const L = G.P[op.ctl].legend && G.O[G.P[op.ctl].legend]; G.q.unshift({ op: 'mayDo', label: `Jhin: banish ${C(o).name} with Jhin?`, yes: 'Banish it', ops: [{ op: 'jhinBan', uid: o.uid }], src: L ? L.uid : null, ctl: op.ctl, here: -1 }); } } } break; }
     case 'jhinBan': {
       // Jhin, Virtuoso: "Then, if there are four spells banished with me, put each in its trash, channel 4 runes, and draw 1."
@@ -4139,6 +4164,51 @@ function runOp(G, op0) {
       }
       break;
     }
+    case 'revealPlay': {
+      // round 14: Blind Fury, Drakehound Packmaster, Reinforce, Promising Future, Dazzling Aurora, Baited Hook
+      let seen = [];
+      if (op.from === 'oppTop') { for (let q = 0; q < G.P.length; q++) if (isEnemy(G, pi, q) && G.P[q].deck.length) seen.push(G.P[q].deck[0]); }
+      else if (op.until) { for (const u of p.deck) { seen.push(u); if (C(G.O[u]).type === 'U') break; } }
+      else seen = p.deck.slice(0, op.n || 1);
+      if (!seen.length) { log(G, `${sn}: there are no cards to reveal.`, pi); break; }
+      log(G, `${sn}: ${G.names[pi]} ${op.look ? 'looks at' : 'reveals'} ${seen.map(u => C(G.O[u]).name).join(', ')}.`, pi);
+      let maxM = null; if (op.maxKill) { const k = (G.lastTg || []).map(u => G.O[u]).find(Boolean); maxM = (k ? C(k).m || 0 : 0) + 1; }
+      const ok = seen.filter(u => { const c = C(G.O[u]);
+        if (!['U', 'G', 'S'].includes(c.type)) return false;
+        if (op.kind && c.type !== op.kind) return false;
+        if (maxM !== null && (c.m || 0) > maxM) return false;
+        return freePayable(G, pi, G.O[u], op.free); });
+      const P = { pi, kind: 'choice', label: `${sn}: banish ${op.kind === 'U' ? 'a unit' : 'a card'} and play it${op.free === 'all' ? ', ignoring its cost' : op.free === 'cut5' ? ' for {5} less' : ' without paying its Energy cost'}?`, options: ok.map(u => `Play ${C(G.O[u]).name}`).concat(op.must && ok.length ? [] : ['Play none']), what: 'revealPlay', uids: ok, seen, op };
+      if (G.bots[pi] || !ok.length || (op.must && ok.length === 1)) { const best = ok.slice().sort((a, b) => (C(G.O[b]).e || 0) - (C(G.O[a]).e || 0))[0]; resolveChoice(G, pi, P, best === undefined ? ok.length : ok.indexOf(best)); break; }
+      G.pend = P; break;
+    }
+    case 'promising': {
+      // Promising Future: each player banishes one of their top 5 and plays it ignoring its Energy cost (starting with the next player)
+      const seats = []; for (let k = 1; k <= G.P.length; k++) seats.push((pi + k) % G.P.length);
+      G.q.unshift(...seats.map(q => ({ op: 'revealPlay', n: 5, look: true, must: true, free: 'energy', src: op.src, ctl: q, here: -1, via: sn })));
+      break;
+    }
+    case 'trashCast': {
+      // Kai'Sa, Evolutionary: "play a spell from your trash with Energy cost less than your points without paying its Energy cost. Then recycle it."
+      const ok = p.trash.filter(u => { const c = C(G.O[u]); return c.type === 'S' && (c.e || 0) < (p.pts || 0) && freePayable(G, pi, G.O[u], 'energy'); });
+      if (!ok.length) { log(G, `${sn}: no spell in the trash costs less than ${p.pts || 0}.`, pi); break; }
+      const P = { pi, kind: 'choice', label: `${sn}: play a spell from your trash without paying its Energy cost (then recycle it)?`, options: ok.slice(-10).map(u => `Play ${C(G.O[u]).name}`).concat(['Play none']), what: 'trashCast', uids: ok.slice(-10), op };
+      if (G.bots[pi]) { const best = P.uids.slice().sort((a, b) => (C(G.O[b]).e || 0) - (C(G.O[a]).e || 0))[0]; resolveChoice(G, pi, P, P.uids.indexOf(best)); break; }
+      G.pend = P; break;
+    }
+    case 'playThis': { const o = G.O[op.uid]; if (o && o.zone === 'trash') castFree(G, pi, op.uid, { free: 'all' }); break; }
+    case 'hideFree': p.hideFreeTn = G.tn; log(G, `${sn}: ${G.names[pi]} can hide cards for free this turn.`, pi); break;
+    case 'rocketBack': { const o = G.O[op.uid]; if (o && o.zone === 'trash' && o.own === pi) trashToHand(G, pi, op.uid, sn); break; }
+    case 'bulletTime': {
+      // Bullet Time: "Pay any amount of {A} to deal that much damage to all enemy units at a battlefield."
+      if (!G.bfs.some((b, i) => enemyUnitsAt(G, i, pi).length)) { log(G, `${sn}: no enemy units at a battlefield.`, pi); break; }
+      let n = 0; while (n < 12 && planPay(G, pi, { e: 0, reqs: [{ doms: DOMAINS, n: n + 1 }] })) n++;
+      if (!n) { log(G, `${sn}: ${G.names[pi]} has no Power to pay.`, pi); break; }
+      const amts = []; for (let k = n; k >= 1; k--) amts.push(k);
+      const P = { pi, kind: 'choice', label: `${sn}: how much Power to pay?`, options: amts.map(k => `Pay ${k}`), what: 'bulletTime', amts, op };
+      if (G.bots[pi]) { resolveChoice(G, pi, P, 0); break; }
+      G.pend = P; break;
+    }
     case 'reksai': {
       // Rek'Sai: "reveal the top 2 cards of your Main Deck. You may banish one, then play it. [If it is a unit, you may play it here.] Recycle the rest."
       const top = p.deck.slice(0, 2); if (!top.length) break;
@@ -4146,7 +4216,7 @@ function runOp(G, op0) {
       const here = op.atk && src && inPlay(src) && src.zone === 'bf' ? src.bf : -1;
       const opts = [], picks = [];
       for (const u of top) { const b = G.O[u], c = C(b);
-        if (c.type === 'S') { opts.push(`Banish ${c.name} and play it (by hand)`); picks.push({ u, dest: 'spell' }); continue; }
+        if (c.type === 'S') { if (planPay(G, pi, playCost(G, pi, b, false, false, false, false))) { opts.push(`Banish ${c.name} and cast it`); picks.push({ u, dest: 'spell' }); } continue; }
         if (c.type !== 'U' && c.type !== 'G') continue;
         const dests = c.type === 'U' && here >= 0 ? [here, 'base'] : ['base'];
         for (const d of dests) for (const ac of c.type === 'U' && hasSt(G, pi, 'breacher') ? [false, true] : [false]) {
@@ -4162,6 +4232,40 @@ function runOp(G, op0) {
     }
   }
 }
+/* round 14: play any card (unit, gear or spell) from anywhere without paying its Energy cost (free 'all': no cost at all,
+   'cut5': {5} less). Spells go on the chain like a normal cast, and their targets are chosen as they resolve. */
+function freePayable(G, pi, o, free) {
+  const c = C(o);
+  if (free === 'all') return true;
+  if (free === 'cut5') { const k = playCost(G, pi, o, false, false, false, false); return !!planPay(G, pi, { e: Math.max(0, (k.e || 0) - 5), reqs: k.reqs }); }
+  return !!planPay(G, pi, { e: 0, reqs: costReqs(c) });
+}
+function castFree(G, pi, u, opt) {
+  opt = opt || {};
+  const o = G.O[u], c = C(o), q = G.P[o.own];
+  let free = opt.free;
+  if (free === 'cut5') {
+    const k = playCost(G, pi, o, false, false, false, false), plan = planPay(G, pi, { e: Math.max(0, (k.e || 0) - 5), reqs: k.reqs });
+    if (!plan) { log(G, `${G.names[pi]} can't pay for ${c.name}.`, pi); return false; }
+    const paid = doPay(G, pi, plan); if (paid) log(G, `${G.names[pi]} pays ${paid} for ${c.name} ({5} less).`, pi);
+    free = 'all';
+  }
+  if (c.type !== 'S') { G.P[pi].played++; freePut(G, pi, u, { free: free === 'all' ? 'all' : undefined, dest: opt.dest, watch: true }); return true; }
+  if (free !== 'all') { const plan = planPay(G, pi, { e: 0, reqs: costReqs(c) }); if (!plan) { log(G, `${G.names[pi]} can't pay the Power for ${c.name}.`, pi); return false; } doPay(G, pi, plan); }
+  const fromHand = o.zone === 'hand';
+  for (const k of ['hand', 'trash', 'banish', 'deck']) { const a = q[k] || [], j = a.indexOf(u); if (j >= 0) a.splice(j, 1); }
+  if (!fromHand) notHandPlayed(G, pi);
+  resetObj(o); o.zone = 'chain'; o.ctl = pi; o.fromHand = fromHand; o.flowed = false; o.jhin = false; o.tomeB = 0;
+  if (opt.after === 'recycle') o.recMe = true;
+  G.P[pi].played++;
+  G.plays = G.plays || []; G.plays.push({ id: (G.playN = (G.playN || 0) + 1), c: o.c, pi, tn: G.tn }); if (G.plays.length > 24) G.plays.shift();
+  G.chain.push({ uid: u, ctl: pi, here: -1 });
+  log(G, `${G.names[pi]} casts ${c.name} ${free === 'all' ? 'for free' : 'without paying its Energy cost'}.`, pi);
+  if (!G.resolving) { if (!G.chainStart && G.chainStart !== 0) G.chainStart = pi; G.prio = { pi: nextSeat(G, pi), top: pi, passes: 0 }; }
+  return true;
+}
+/* copy a card's ops, telling 'playThis' which card it means (Flame Chompers) */
+function withUid(ops, u) { return JSON.parse(JSON.stringify(ops), (k, v) => (v && typeof v === 'object' && v.op === 'playThis' ? Object.assign(v, { uid: u }) : v)); }
 /* put a unit or gear into play from hand, trash or the banished pile without paying Energy (op.free 'all': no cost at all) */
 /* Kennen, Heart of the Tempest: "When you play a card from anywhere other than your hand, empower me." */
 function notHandPlayed(G, pi) { for (const x of friendlySrcs(G, pi)) if (!x.emp && C(x).fx.statics.some(s => s.k === 'notHandEmp')) empower(G, x, pi); }
@@ -4170,7 +4274,7 @@ function freePut(G, pi, u, op) {
   const fromHand = o.zone === 'hand';
   if (!fromHand) notHandPlayed(G, pi);
   if (op.free !== 'all') { const plan = planPay(G, pi, { e: 0, reqs: costReqs(c) }); if (!plan) { log(G, `${G.names[pi]} can't pay the Power for ${c.name}.`, pi); return; } doPay(G, pi, plan); }
-  for (const k of ['hand', 'trash', 'banish', 'deck']) { const a = p[k] || [], j = a.indexOf(u); if (j >= 0) a.splice(j, 1); }
+  for (const k of ['hand', 'trash', 'banish', 'deck']) { const a = G.P[o.own][k] || [], j = a.indexOf(u); if (j >= 0) a.splice(j, 1); }
   resetObj(o); o.zone = 'base'; o.bf = -1; o.ctl = pi;
   if (op.dest !== undefined && op.dest !== 'base' && op.dest >= 0) { o.zone = 'bf'; o.bf = +op.dest; } // round 10: Thrill of the Hunt, Temporal Breach
   if (c.type === 'U') o.exh = !(selfEntersReady(G, pi, o)); else o.exh = !!c.fx.entersExh;
@@ -4332,6 +4436,21 @@ function resolveChoice(G, pi, P, i) {
     const u = P.uids[i]; if (u === undefined || !G.O[u] || G.O[u].zone !== 'trash') return;
     recycleFromTrash(G, u, C(G.O[op.src] || { c: 0 }).name || 'Effect');
     G.q.unshift(Object.assign({}, op, { done: (op.done || 0) + 1 }));
+  } else if (P.what === 'revealPlay') {
+    const u = P.uids[i];
+    const rest = P.seen.filter(v => v !== u);
+    for (const v of rest) { const q = G.P[G.O[v].own], j = q.deck.indexOf(v); if (j >= 0) { q.deck.splice(j, 1); q.deck.push(v); } }
+    if (rest.length) log(G, `${rest.map(v => C(G.O[v]).name).join(', ')} ${rest.length === 1 ? 'goes' : 'go'} to the bottom of the deck.`, pi);
+    if (u === undefined) { log(G, `${G.names[pi]} doesn't play anything.`, pi); return; }
+    const b = G.O[u]; banishCard(G, b, op.via || 'to play it');
+    castFree(G, pi, u, { free: op.free });
+  } else if (P.what === 'trashCast') {
+    const u = P.uids[i]; if (u === undefined) { log(G, `${G.names[pi]} doesn't play a spell.`, pi); return; }
+    castFree(G, pi, u, { free: 'energy', after: 'recycle' });
+  } else if (P.what === 'bulletTime') {
+    const k = P.amts[i], plan = planPay(G, pi, { e: 0, reqs: [{ doms: DOMAINS, n: k }] }); if (!plan) return;
+    const paid = doPay(G, pi, plan); log(G, `${G.names[pi]} pays ${k} Power${paid ? ' (' + paid + ')' : ''}.`, pi);
+    G.q.unshift({ op: 'bfPick', f: 'occEnemy', label: 'a battlefield to hit', ops: [{ op: 'dmg', n: k, t: { side: 'enemy', where: 'here', kinds: ['U'], all: true } }], src: op.src, ctl: op.ctl, here: -1, via: op.via });
   } else if (P.what === 'reksai') {
     const pk = P.picks[i], top = P.top.filter(u => p.deck.slice(0, P.top.length).includes(u));
     for (const u of top) p.deck.splice(p.deck.indexOf(u), 1);
@@ -4340,11 +4459,12 @@ function resolveChoice(G, pi, P, i) {
     if (rest.length) log(G, `${G.names[pi]} recycles ${rest.map(u => C(G.O[u]).name).join(' and ')}.`, pi);
     if (!pk) { log(G, `${G.names[pi]} plays neither.`, pi); return; }
     const b = G.O[pk.u]; b.zone = 'deck'; banishCard(G, b, "Rek'Sai");
-    if (pk.dest === 'spell') { log(G, `✋ Resolve by hand — Rek'Sai: you may play ${C(b).name} from the banished pile.`, pi); G.manualFlag = (G.manualFlag || 0) + 1; return; }
+    if (pk.dest === 'spell') { const plan = planPay(G, pi, playCost(G, pi, b, false, false, false, false)); if (!plan) { log(G, `${G.names[pi]} can't pay for ${C(b).name}, so it stays banished.`, pi); return; } const pd = doPay(G, pi, plan); if (pd) log(G, `${G.names[pi]} pays ${pd} for ${C(b).name}.`, pi); castFree(G, pi, b.uid, { free: 'all' }); return; }
     playRevealed(G, pi, b, pk.dest, pk.accel);
   } else if (P.what === 'freePlay') {
     const u = P.uids[i]; if (u === undefined) { log(G, `${G.names[pi]} doesn't play anything.`, pi); return; }
-    freePut(G, pi, u, op);
+    const d = op.dest === 'here' ? (op.here >= 0 ? op.here : undefined) : op.dest;
+    if (C(G.O[u]).type === 'S') castFree(G, pi, u, { free: op.free === 'all' ? 'all' : 'energy' }); else freePut(G, pi, u, Object.assign({}, op, { dest: d }));
   } else if (P.what === 'predict') {
     if (i === 1 && p.deck.length) { const u = p.deck.shift(); p.deck.push(u); log(G, `${G.names[pi]} predicts and recycles the top card.`, pi); }
     else log(G, `${G.names[pi]} predicts and keeps the top card.`, pi);
