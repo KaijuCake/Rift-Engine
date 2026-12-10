@@ -50,19 +50,32 @@ function resolveSeat(ref) {
   if (ref.src === 'mine') { const r = S.mine.find(x => x.id === ref.id); return r && deckFromRecord(r); }
   if (ref.src === 'comm') { const r = S.comm.find(x => x.id === ref.id); return r && deckFromRecord(r); }
   if (ref.src === 'temp') return S.tempDeck;
+  if (ref.src === 'random') return randomDeck();
   return null;
+}
+/* a random legend's auto-built deck, rolled fresh each game (the default for bots) */
+function randomDeck() {
+  const seen = new Set(), ls = legends().filter(L => !seen.has(L.name) && seen.add(L.name));
+  const L = ls[Math.floor(Math.random() * ls.length)], d = RB.buildStarter(L.i, 1 + Math.floor(Math.random() * 1e6));
+  d.name = L.name.split(',')[0] + ' (random)'; return d;
 }
 function seatOptions(sel) {
   const key = r => r ? r.src + ':' + r.id : '', cur = key(sel);
   const o = (v, t) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
-  let h = '';
+  let h = o('random:0', 'Random deck (new each game)');
   if (S.tempDeck) h += `<optgroup label="Just imported">${o('temp:0', S.tempDeck.name || 'Imported deck')}</optgroup>`;
   if (S.mine.length) h += `<optgroup label="My decks">${S.mine.map(r => o('mine:' + r.id, r.name + ' · ' + String(r.legend).split(',')[0])).join('')}</optgroup>`;
   if (S.comm.length) h += `<optgroup label="Community">${S.comm.slice(0, 100).map(r => o('comm:' + r.id, r.name + ' · ' + String(r.legend).split(',')[0])).join('')}</optgroup>`;
   h += `<optgroup label="Starter decks (auto-built)">${legends().map(L => o('starter:' + L.i, L.name)).join('')}</optgroup>`;
   return h;
 }
-function parseSeat(v) { const i = v.indexOf(':'), src = v.slice(0, i), id = v.slice(i + 1); return { src, id: src === 'starter' ? +id : src === 'temp' ? 0 : id }; }
+function parseSeat(v) { const i = v.indexOf(':'), src = v.slice(0, i), id = v.slice(i + 1); return { src, id: src === 'starter' ? +id : src === 'temp' || src === 'random' ? 0 : id }; }
+// in Bot vs bot the first seat is a bot too, so it gets its own pick (random by default) and your deck stays as it was
+function seatRef(i) {
+  if (S.mode === 'watch' && i === 0) return S.wseat0 || (S.wseat0 = { src: 'random', id: 0 });
+  if (S.mode === 'hot' && i > 0) { const H = S.hseat || (S.hseat = []), ls = legends(); return H[i] || (H[i] = { src: 'starter', id: ls[Math.min([5, 11, 17][i - 1], ls.length - 1)].i }); } // pass-and-play seats are people, so no random default
+  return S.seat[i];
+}
 const FMT = {
   duel: { n: 2, f: 'duel', label: '1v1', note: 'First to 8 points.' },
   ffa3: { n: 3, f: 'ffa', label: '3 players', note: 'Free-for-all, 3 battlefields, first to 8.' },
@@ -73,7 +86,7 @@ const fmt = () => FMT[S.format] || FMT.duel;
 function defaultSeats() {
   const ls = legends();
   if (!S.seat[0]) S.seat[0] = S.mine[0] ? { src: 'mine', id: S.mine[0].id } : { src: 'starter', id: ls[0].i };
-  [5, 11, 17].forEach((k, j) => { if (!S.seat[j + 1]) S.seat[j + 1] = { src: 'starter', id: ls[Math.min(k, ls.length - 1)].i }; });
+  [5, 11, 17].forEach((k, j) => { if (!S.seat[j + 1]) S.seat[j + 1] = { src: 'random', id: 0 }; }); // bots play a random deck unless you pick one
 }
 function seatLabel(i) {
   const F = fmt(), team = F.f === '2v2' ? (i % 2 ? ' · Team B' : ' · Team A') : '';
@@ -259,7 +272,7 @@ function viewPlay() {
   </div>`;
 }
 function localPanel(saved) {
-  const seats = Array.from({ length: fmt().n }, (x, i) => `<div class="seat"><label for="s${i}">${esc(seatLabel(i))}</label><select id="s${i}" data-seat="${i}">${seatOptions(S.seat[i])}</select></div>`).join('');
+  const seats = Array.from({ length: fmt().n }, (x, i) => `<div class="seat"><label for="s${i}">${esc(seatLabel(i))}</label><select id="s${i}" data-seat="${i}">${seatOptions(seatRef(i))}</select></div>`).join('');
   return `${formatPicker()}${seats}
     ${gameOpts()}${commonOpts()}
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="start" style="flex:1">Start game</button>${saved ? '<button class="btn" data-act="resume">Resume last game</button>' : ''}</div>
@@ -804,8 +817,7 @@ function hostStart(rematch) {
   n.deck0 = n.deck0 || n.deck; n.deck = n.deck0;
   const decks = [n.deck], names = [n.hostName], bots = [false], auto = [S.autoPass];
   n.guests = live; live.forEach(g => { g.deck0 = g.deck0 || g.deck; g.deck = g.deck0; g.seat = decks.length; decks.push(g.deck); names.push(g.name); bots.push(false); auto.push(g.autoPass); });
-  const ls = legends();
-  while (decks.length < F.n) { const k = decks.length; decks.push(RB.buildStarter(ls[(k * 7 + n.seq) % ls.length].i, Date.now() % 9973 + k)); names.push('Bot ' + k); bots.push(true); auto.push(true); }
+  while (decks.length < F.n) { const k = decks.length; decks.push(randomDeck()); names.push('Bot ' + k); bots.push(true); auto.push(true); }
   n.lineup = { decks, names, bots, auto };
   S.match = S.bo === 3 && F.n === 2 ? { bo: 3, wins: [0, 0], game: 1, ready: {}, id: Date.now().toString(36) } : null;
   hostLaunch({});
@@ -4310,10 +4322,10 @@ document.addEventListener('click', async e => {
     case 'toSetup': e.preventDefault(); $('#setup').scrollIntoView({ behavior: 'smooth' }); return;
     case 'start': {
       const F = fmt(), decks = [];
-      for (let i = 0; i < F.n; i++) { const d = resolveSeat(S.seat[i]); if (!d) { toast('Pick a deck for every seat.'); return; } if (d.legend < 0) { toast((d.name || 'A deck') + ' has no legend.'); return; } decks.push(d); }
+      for (let i = 0; i < F.n; i++) { const d = resolveSeat(seatRef(i)); if (!d) { toast('Pick a deck for every seat.'); return; } if (d.legend < 0) { toast((d.name || 'A deck') + ' has no legend.'); return; } decks.push(d); }
       const names = seatNames(F.n);
       const bots = names.map((x, i) => S.mode === 'watch' || (S.mode === 'bot' && i > 0));
-      S.lastDecks = { decks, names, bots, format: F.f, orig: decks.slice() };
+      S.lastDecks = { decks, names, bots, format: F.f, orig: decks.slice(), refs: Array.from({ length: F.n }, (x, i) => seatRef(i)) };
       S.match = S.bo === 3 && F.n === 2 ? { bo: 3, wins: [0, 0], game: 1 } : null;
       startGame(decks, names, bots, F.f); return;
     }
@@ -4329,7 +4341,9 @@ document.addEventListener('click', async e => {
       S.match.game++; startGame(L.decks, L.names, L.bots, L.format, { chooser: (G.win + 1) % 2 }); return;
     }
     case 'resume': { const s = store.get('game', null); if (!s) return; S.G = s.G; S.mode = s.mode || 'bot'; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.coverFor = -1; S.chat = []; nav('game'); loop(); return; }
-    case 'rematch': if (S.net && S.net.role === 'host') { hostStart(true); return; } if (S.lastDecks) { const L = S.lastDecks; if (S.match) { S.match = { bo: 3, wins: [0, 0], game: 1 }; if (L.orig) L.decks = L.orig.slice(); } startGame(L.decks, L.names, L.bots, L.format); } else nav('play'); return;
+    case 'rematch': if (S.net && S.net.role === 'host') { hostStart(true); return; } if (S.lastDecks) { const L = S.lastDecks; if (S.match) { S.match = { bo: 3, wins: [0, 0], game: 1 }; if (L.orig) L.decks = L.orig.slice(); }
+      if (L.refs) { L.refs.forEach((r, i) => { if (r && r.src === 'random') L.decks[i] = randomDeck(); }); L.orig = L.decks.slice(); } // a rematch rolls new random decks; games in a best of 3 keep theirs
+      startGame(L.decks, L.names, L.bots, L.format); } else nav('play'); return;
     case 'leave': {
       if (G && G.win === null && t.dataset.confirm !== '1') { leaveConfirm(); return; }
       clearTimeout(S.timer); closeSheet();
@@ -4479,7 +4493,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.dataset.seat !== undefined) S.seat[+t.dataset.seat] = parseSeat(t.value);
+  if (t.dataset.seat !== undefined) { const k = +t.dataset.seat, r = parseSeat(t.value); if (S.mode === 'watch' && k === 0) S.wseat0 = r; else if (S.mode === 'hot' && k > 0) (S.hseat || (S.hseat = []))[k] = r; else S.seat[k] = r; }
   if (t.id === 'autopass') { S.autoPass = t.checked; store.set('autopass', S.autoPass); if (S.G && S.net) { if (S.net.role === 'host') S.G.auto[0] = S.autoPass; else S.net.ep.send({ t: 'pref', autoPass: S.autoPass }, S.net.hostPeer); } }
   if (t.id === 'botfill' && S.net && S.net.role === 'host') { S.net.botFill = t.checked; S.net.ep.send({ t: 'lobby', ...lobbyInfo() }); render(); }
   if (t.id === 'pickbfs') { S.pickBfs = t.checked; store.set('pickbfs2', S.pickBfs); }
