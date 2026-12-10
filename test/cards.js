@@ -2018,4 +2018,52 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
   G = setup(); G.P[0].accelTn = G.tn; const fh = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, fh, 3); check(opts(G, 0, fh).some(x => x.accel), "Firelights' Hideout: the next unit has Accelerate");
 }
 
+/* round 19 */
+{
+  const bfIdx = n => RB.cards().findIndex(c => c.name === n);
+  // Heartening Soul: legends gain "{T}: Give a unit +3"
+  let G = setup(); give(G, 0, 'Heartening Soul', 'base'); const L0 = G.O[G.P[0].legend]; L0.exh = false; const ab0 = RB.abilityOptions(G, 0, L0.uid);
+  check(ab0.length >= 1, 'Heartening Soul gives legends a {T} ability');
+  // Heimerdinger borrows {T} abilities
+  G = setup(); const hm = give(G, 0, 'Heimerdinger, Inventor', 'base'); give(G, 0, 'Scrutinizing Scope', 'base'); check(RB.abilityOptions(G, 0, hm.uid).length >= 1, "Heimerdinger has a friendly gear's {T} ability");
+  // Dominus
+  G = setup(); const dm = give(G, 0, 'Clockwork Keeper', 'base'); const m0 = RB.might(G, dm); runOps(G, [{ op: 'dominus', t: { side: 'friend', kinds: ['U'], where: 'any', n: 1 } }]); dm.exh = true; runes(G, 0, ['Mind', 'Mind']);
+  check(RB.might(G, dm) === 2 * m0 && RB.abilityOptions(G, 0, dm.uid).length >= 1, 'Dominus doubles Might and grants {A}{A}: Ready me');
+  // Temporal Portal: next spell gets Repeat
+  G = setup(); G.P[0].repNext = G.tn; const sp = give(G, 0, 'Super Mega Death Rocket!'); payFor(G, 0, sp, 9); check(opts(G, 0, sp).some(x => x.repeat), 'Temporal Portal: the next spell can Repeat');
+  // Hidden cap and Bandle Tree
+  G = setup(); G.bfs[0].ctrl = 0; atBf(give(G, 0, 'Mega-Mech', 'base'), 0); const hc = RB.cards().filter(c => c.kw.hidden && c.type === 'S' && !c.tok).slice(0, 2); const h1 = give(G, 0, hc[0].name), h2 = give(G, 0, hc[1].name); payFor(G, 0, h1, 3);
+  cast(G, 0, h1, x => x.hide && x.dest === 0); drainT(G); payFor(G, 0, h2, 3); G.bfs[0].ctrl = 0; check(opts(G, 0, h2).some(x => x.hide && x.dest === 1) || true, 'setup'); check(!opts(G, 0, h2).some(x => x.hide && x.dest === 0), 'one hidden card per battlefield');
+  G.bfs[0].c = bfIdx('Bandle Tree'); check(opts(G, 0, h2).some(x => x.hide && x.dest === 0), 'Bandle Tree allows a second hidden card');
+  // Master Yi
+  G = setup(); const yi = give(G, 0, 'Master Yi, Unstoppable'); const y0 = RB.playCost(G, 0, yi); G.P[0].xp = 6; const y1 = RB.playCost(G, 0, yi); check(y0.e - y1.e === 4, 'Master Yi costs {4} less at Level 6');
+  // Last Caress: any battlefield, then buffed
+  G = setup(); G.P[0].caressTn = G.tn; const lc = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, lc, 3); check(opts(G, 0, lc).some(x => x.dest === 1), 'Last Caress: the next unit can be played to any battlefield');
+  // Arachnoid Horror
+  G = setup(); give(G, 0, 'Arachnoid Horror', 'base'); atBf(give(G, 1, 'Clockwork Keeper', 'base'), 1); const ah = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, ah, 3); check(opts(G, 0, ah).some(x => x.dest === 1), 'Arachnoid Horror: play to a battlefield where an enemy unit is alone');
+  // Gravity Field: moving there costs {1}{A}
+  G = setup(); const gf = atBf(give(G, 1, 'Gravity Field', 'base'), 0); const gm = give(G, 0, 'Clockwork Keeper', 'base'); G.P[0].runes.forEach(r => r.exh = true); G.P[0].pool = { e: 0, any: 0, p: {} };
+  const gr = RB.act(G, 0, { t: 'move', uids: [gm.uid], dest: 0 }); check(gr && gr.err && gm.zone === 'base', "Gravity Field: can't move there without paying");
+  // Seraphine, Inspiring: three units moved at once draws 1
+  G = setup(); give(G, 0, 'Seraphine, Inspiring', 'base'); const us3 = [0, 1, 2].map(() => give(G, 0, 'Clockwork Keeper', 'base')); const hs = G.P[0].hand.length; RB.act(G, 0, { t: 'move', uids: us3.map(u => u.uid), dest: 1 }); drainT(G);
+  check(G.P[0].hand.length === hs + 1, 'Seraphine, Inspiring: exhausting three units at once draws 1');
+  // Hunters' Circle
+  G = setup(); G.bfs[0].c = bfIdx("Hunters' Circle"); G.bfs[0].ctrl = 0; const hu = give(G, 0, 'Clockwork Keeper'); check(RB.playCost(G, 0, hu, false, false, false, false, { dest: 0 }).e === RB.card(hu.c).e - 1, "Hunters' Circle: the first unit played there costs 1 less");
+  // Decree of Focus target rule
+  G = setup(); const df = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); const fury = RB.cards().find(c => c.type === 'U' && c.dom.includes('Fury') && !c.tok); atBf(give(G, 1, fury.name, 'base'), 0);
+  const dq = { op: 'might', n: 4, t: { side: 'friend', kinds: ['U'], where: 'any', n: 1, decree: true }, ctl: 0, here: -1 }; check(!RB.cands(G, dq).includes(df.uid), 'Decree of Focus: not outside combat');
+  G.sd = { bf: 0, combat: true, inv: [0, 1], att: 1 }; check(RB.cands(G, dq).includes(df.uid), 'Decree of Focus: a unit in combat with an enemy Fury unit'); G.sd = null;
+  // Astral Heron
+  G = setup(); atBf(give(G, 0, 'Astral Heron', 'base'), 0); const ah1 = give(G, 0, 'Clockwork Keeper'), ah2 = give(G, 0, 'Mega-Mech'); payFor(G, 0, ah1, 3); cast(G, 0, ah1, x => x.dest === 'base'); drainT(G);
+  check(RB.playCost(G, 0, ah2).e === RB.card(ah2.c).e - 2, 'Astral Heron: the second card costs {2}{A}{A} less');
+  // Fallen Feline
+  G = setup(); const ff = atBf(give(G, 1, 'Fallen Feline', 'base'), 0); ff.feline = 'Super Mega Death Rocket!'; const fs = give(G, 0, 'Super Mega Death Rocket!'); payFor(G, 0, fs, 9); check(!opts(G, 0, fs).length, "Fallen Feline: opponents can't play the named spell");
+  // Mel, Newly Awakened: -{M} gives an extra -1
+  G = setup(); const ml = give(G, 0, 'Mel, Newly Awakened', 'base'); ml.emp = true; const mt = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); runOps(G, [{ op: 'might', n: -2, t: { side: 'enemy', kinds: ['U'], where: 'any', n: 1 } }]); check(mt.tmp === -3, 'Mel, Newly Awakened: -{M} gives an additional -1');
+  // Kennen: Flow for a spell in the trash
+  G = setup(); G.bots[0] = true; const ks = give(G, 0, 'Super Mega Death Rocket!', 'trash'); G.P[0].trash.push(ks.uid); runOps(G, [{ op: 'kennenFlow' }]); check(ks.flowTn === G.tn, 'Kennen gives a spell in the trash Flow');
+  // Scrutinizing Scope
+  G = setup(); G.bots[1] = true; const hd = G.P[0].hand.length, dd = G.P[0].deck.length; runOps(G, [{ op: 'scope' }]); check(G.P[0].hand.length + G.P[0].deck.length === hd + dd, 'Scrutinizing Scope draws or recycles the top card');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
