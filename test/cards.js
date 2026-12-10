@@ -819,4 +819,58 @@ function payFor(G, pi, o, extra) { const c = RB.card(o.c); runes(G, pi, Array((c
   check(G.log.filter(l => /Evelynn.*played a card from face down/.test(l.t || l)).length === 1, 'and only once each turn');
 }
 
+/* round 4 */
+{
+  const G = setup('Akali, Rogue Assassin'); const u = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); u.exh = true; atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0);
+  G.sd = { bf: 0, att: 0, focus: 0, passes: 0, combat: true, inv: [0, 1] };
+  const L = legendOf(G, 0); L.emp = true; const ab = RB.abilityOptions(G, 0, L.uid);
+  const i = ab.find(k => RB.card(L.c).fx.abilities[k] && RB.card(L.c).fx.abilities[k].ops.some(o => o.op === 'akali'));
+  if (i !== undefined) { RB.act(G, 0, { t: 'ability', uid: L.uid, i }); drain(G); }
+  check(u.zone === 'base' && !u.exh, 'Akali moves a unit in a showdown to base and readies it while Empowered (' + u.zone + ', ab ' + JSON.stringify(ab) + ')');
+}
+{
+  const G = setup('Jarvan IV, Exemplar of Demacia'); const dg = RB.cards().find(c => c.type === 'G' && c.kw.deploy && !c.fx.play && (c.e || 0) <= 4);
+  const u = give(G, 0, 'Clockwork Keeper', 'base'); const g = give(G, 0, dg.name); G.bfs[0].ctrl = 0; runes(G, 0, Array((dg.e || 0) + (dg.p || 0) + 2).fill(dg.dom[0] || 'Fury'));
+  const os = RB.playOptions(G, 0, g.uid); const o0 = os.find(o => o.dest === 0);
+  if (o0) { RB.act(G, 0, Object.assign({ t: 'play', uid: g.uid }, o0)); drain(G); }
+  check(o0 && u.zone === 'bf' && u.bf === 0 && legendOf(G, 0).exh, 'Jarvan IV moves a unit to where a Deploy gear was played (' + dg.name + ', ' + u.zone + ')');
+}
+{
+  const G = setup('Sett, The Boss'); const u = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); u.buff = 1; runes(G, 0, ['Body']);
+  G.q.push({ op: 'kill', tg: [u.uid], ctl: 1, src: null, here: -1 }); RB.settle(G); drain(G);
+  check(u.zone === 'base' && !u.buff && legendOf(G, 0).exh, 'Sett, The Boss saves a buffed unit for {Body} (' + u.zone + ')');
+}
+{
+  const G = setup('Teemo, Swift Scout'); const t = give(G, 0, RB.cards().find(c => c.type === 'U' && /^Teemo/.test(c.name)).name, 'base'); runes(G, 0, ['Fury']);
+  const L = legendOf(G, 0); const i = RB.abilityOptions(G, 0, L.uid)[0]; RB.act(G, 0, { t: 'ability', uid: L.uid, i }); drain(G);
+  check(t.zone === 'hand' || G.P[0].hand.some(x => /^Teemo/.test(RB.card(G.O[x].c).name)), 'Teemo, Swift Scout puts a Teemo unit into your hand');
+}
+{
+  const G = setup('Ekko, Boy Who Shattered Time'); const L = legendOf(G, 0); L.emp = true; const k = give(G, 0, 'Magma Wurm');
+  const e0 = RB.playCost(G, 0, k).e; const ab = RB.card(L.c).fx.abilities.findIndex(a => a.ops.some(o => o.op === 'ekko'));
+  RB.act(G, 0, { t: 'ability', uid: L.uid, i: ab }); drain(G);
+  const c1 = RB.playCost(G, 0, k); check(c1.e === e0 - 2, 'Ekko makes the next unit cost {2} less (' + e0 + ' -> ' + c1.e + ')');
+  payFor(G, 0, k); cast(G, 0, k); drain(G);
+  RB.act(G, 0, { t: 'end' }); drain(G);
+  check(k.zone !== 'base' && k.zone !== 'bf', 'and that unit dies at the end of the turn (' + k.zone + ')');
+}
+{
+  const G = setup(); const l = give(G, 0, 'Lee Sin, Ascetic', 'base'); const m0 = RB.might(G, l);
+  for (let r = 0; r < 2; r++) { l.exh = false; RB.act(G, 0, { t: 'ability', uid: l.uid, i: 0 }); drain(G); }
+  check(l.buff === 2 && RB.might(G, l) === m0 + 2, 'Lee Sin, Ascetic can have two buffs (' + l.buff + ')');
+}
+
+{
+  const G = setup('Fiora, Grand Duelist'); const w = give(G, 0, 'Magma Wurm'); payFor(G, 0, w);
+  cast(G, 0, w); const n = G.P[0].runes.length; drain(G);
+  check(G.P[0].runes.length === n + 1 && legendOf(G, 0).exh, 'Fiora, Grand Duelist channels a rune when one of your units becomes Mighty');
+  const G2 = setup('Fiora, Grand Duelist'); const u = give(G2, 0, 'Clockwork Keeper', 'base'); const n2 = G2.P[0].runes.length; RB.settle(G2);
+  check(G2.P[0].runes.length === n2 && !legendOf(G2, 0).exh, 'but not for a small unit');
+}
+{
+  const G = setup('Irelia, Blade Dancer'); const u = give(G, 0, 'Clockwork Keeper', 'base'); u.exh = true; runes(G, 0, ['Fury', 'Fury', 'Fury']);
+  G.q.push({ op: 'might', n: 1, t: { side: 'friend', where: 'any', kinds: ['U'], all: false, n: 1, upTo: false }, ctl: 0, src: G.P[0].hand[0], here: -1 }); RB.settle(G); drain(G);
+  check(!u.exh && legendOf(G, 0).exh, 'Irelia, Blade Dancer may pay {A} to ready a friendly unit you choose');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
