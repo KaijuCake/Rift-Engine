@@ -1848,4 +1848,54 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
   fight(G, mech, dv); check(G.log.some(l => /Clanging|gets -1 might/.test(l.t || l)), 'Clanging Sentry: an attacking Mech gives an enemy -1');
 }
 
+/* round 16 */
+{
+  const inPlay = o => o.zone === 'base' || o.zone === 'bf';
+  // Zhonya's Hourglass
+  let G = setup(); const zh = give(G, 0, "Zhonya's Hourglass", 'base'); const zu = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); G.q.push({ op: 'kill', t: { side: 'enemy', where: 'any', kinds: ['U'], n: 1 }, src: null, ctl: 1, here: -1 }); drainT(G, P => [zu.uid]);
+  check(zh.zone === 'trash' && zu.zone === 'base' && zu.exh, "Zhonya's Hourglass dies instead and recalls the unit");
+  // Unlicensed Armory: pay Fury to save the chosen unit
+  G = setup(); const ua = give(G, 0, 'Unlicensed Armory', 'base'); const au = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); give(G, 0, 'Mega-Mech'); runes(G, 0, ['Fury']);
+  RB.act(G, 0, { t: 'ability', uid: ua.uid, i: 0 }); drainT(G, P => [au.uid]); check(au.armTn === G.tn, 'Unlicensed Armory marks a friendly unit');
+  G.q.push({ op: 'kill', t: { side: 'enemy', where: 'any', kinds: ['U'], n: 1 }, src: null, ctl: 1, here: -1 }); drainT(G, P => [au.uid]);
+  check(au.zone === 'base' && au.exh, 'and it is saved for {Fury} (' + au.zone + ')');
+  // Soraka, Wanderer: saves a weaker friendly unit here
+  G = setup(); atBf(give(G, 0, 'Soraka, Wanderer', 'base'), 0); const su = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); G.q.push({ op: 'kill', t: { side: 'enemy', where: 'any', kinds: ['U'], n: 1 }, src: null, ctl: 1, here: -1 }); drainT(G, P => [su.uid]);
+  check(su.zone === 'base', 'Soraka, Wanderer recalls a weaker friendly unit that would die');
+  // Firebrand Raider
+  G = setup(); const fb = give(G, 0, 'Firebrand Raider'); payFor(G, 0, fb); cast(G, 0, fb, x => x.dest === 'base'); drainT(G); const k2 = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, k2); cast(G, 0, k2, x => x.dest === 'base'); drainT(G);
+  check(!fb.exh && !k2.exh, 'Firebrand Raider enters ready, and so do other units');
+  // King's Edict: the opponent picks one of their own units; it dies
+  G = setup(); G.bots[1] = true; const ke = give(G, 1, 'Mega-Mech', 'base'); castT(G, "King's Edict", []); drainT(G);
+  check(ke.zone === 'trash', "King's Edict kills the unit the opponent chooses");
+  // Whirlwind: the bot opponent returns one of your units
+  G = setup(); G.bots[1] = true; const wu = give(G, 0, 'Mega-Mech', 'base'); castT(G, 'Whirlwind', []); drainT(G, P => P.options.length - 1);
+  check(wu.zone === 'hand', 'Whirlwind: each player may return a unit to hand');
+  // Tideturner: swaps places
+  G = setup(); const far = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 1); const tt = give(G, 0, 'Tideturner'); payFor(G, 0, tt); cast(G, 0, tt, x => x.dest === 'base' && !x.hide); drainT(G);
+  check(tt.zone === 'bf' && tt.bf === 1 && far.zone === 'base', 'Tideturner swaps places with a friendly unit');
+  // Demon Shade: move to an open battlefield
+  G = setup(); G.bfs[0].ctrl = null; G.bfs[1].ctrl = null; const ds = give(G, 0, 'Clockwork Keeper', 'base'); castT(G, 'Demon Shade', [ds.uid]);
+  check(ds.zone === 'bf', 'Demon Shade moves a friendly unit to an open battlefield');
+  // Hostile Takeover: steal until end of turn, then it's recalled
+  G = setup(); const st = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); st.exh = true; castT(G, 'Hostile Takeover', [st.uid]);
+  check(st.ctl === 0 && !st.exh, 'Hostile Takeover takes control of an enemy unit and readies it');
+  RB.act(G, 0, { t: 'end' }); drainT(G); check(st.ctl === 1 && st.zone === 'base', 'and gives it back, recalled, at the end of the turn');
+  // Jae Medarda: chosen with a spell, draw 1
+  G = setup(); const jm = give(G, 0, 'Jae Medarda', 'base'); const hj = G.P[0].hand.length; castT(G, 'Super Mega Death Rocket!', [jm.uid]);
+  check(G.P[0].hand.length >= hj + 1 || G.log.some(l => /chosen with a spell/.test(l.t || l)), 'Jae Medarda draws 1 when you choose him with a spell');
+  // Irelia, Fervent
+  G = setup(); const irf = give(G, 0, 'Irelia, Fervent', 'base'); irf.exh = true; G.lastTg = [irf.uid]; runOps(G, [{ op: 'ready', t: { prev: true } }]); check(irf.tmp === 1, 'Irelia, Fervent gets +1 when readied');
+  // Piltovan Guidebot
+  G = setup(); const pg = give(G, 0, 'Piltovan Guidebot', 'base'); const mm = give(G, 0, 'Mega-Mech'); payFor(G, 0, mm); cast(G, 0, mm, x => x.dest === 'base'); drainT(G);
+  check(RB.might(G, pg) === 7, "Piltovan Guidebot's base might becomes the played card's cost (" + RB.might(G, pg) + ')');
+  // Evelynn, In Control
+  check(RB.card(byName('Evelynn, In Control').i).fx.hold.some(x => x.cond === 'fdHere'), 'Evelynn, In Control scores on hold with a facedown card');
+  // Riven, Deserter
+  G = setup(); const rv = give(G, 0, 'Riven, Deserter', 'base'); const ex = give(G, 0, 'Clockwork Keeper', 'base'); const tgt = give(G, 0, 'Mega-Mech', 'base'); tgt.exh = true;
+  RB.act(G, 0, { t: 'ability', uid: rv.uid, i: 0 }); drainT(G, P => P.label && /Cost/.test(P.label) ? [ex.uid] : [tgt.uid]);
+  check(ex.exh && !tgt.exh && rv.tmp === 1, 'Riven, Deserter: exhaust a friendly unit to ready a unit, and she gets +1');
+  check(RB.abilityOptions(G, 0, rv.uid).length === 0, 'only once each turn');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
