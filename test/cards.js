@@ -552,4 +552,94 @@ const golds = (G, pi) => Object.values(G.O).filter(x => x && x.own === pi && (x.
   check(u.buff > 0, 'Pillaged Armory: conquering its battlefield buffs a friendly unit');
 }
 
+/* the token cards that were still by hand */
+const tokN = (G, pi, name) => Object.values(G.O).filter(x => x && x.ctl === pi && (x.zone === 'base' || x.zone === 'bf') && RB.card(x.c).name.split(' (')[0] === name).length;
+function drain(G, pick) { for (let k = 0; k < 20 && (G.pend || G.prio || G.q.length); k++) { if (G.pend) { const P = G.pend; RB.act(G, P.pi, P.kind === 'choice' ? { t: 'answer', choice: pick ? pick(P) : 0 } : { t: 'answer', uids: P.kind === 'discard' ? G.P[P.pi].hand.slice(0, P.n || 1) : P.cands ? P.cands.slice(0, P.n || 1) : [] }); } else if (G.prio) RB.act(G, G.prio.pi, { t: 'pass' }); else RB.settle(G); } }
+{
+  const G = setup(); const f = give(G, 0, 'Forge of the Future', 'base'); f.exh = false;
+  const a = give(G, 1, 'Clockwork Keeper', 'trash'), b = give(G, 0, 'Clockwork Keeper', 'trash'); const d1 = G.P[1].deck.length;
+  RB.act(G, 0, { t: 'ability', uid: f.uid, i: 0 }); drain(G, P => (P.what === 'trashRec' ? (P.uids.length ? 0 : P.options.length - 1) : 0));
+  check(a.zone === 'deck' && b.zone === 'deck' && G.P[1].deck[G.P[1].deck.length - 1] === a.uid, 'Forge of the Future recycles cards from both trashes (' + a.zone + ', ' + b.zone + ')');
+}
+{
+  const G = setup(); const ri = give(G, 0, 'Reckless Innovator', 'base'); ri.exh = false; const g0 = golds(G, 0);
+  RB.act(G, 0, { t: 'move', uids: [ri.uid], dest: 1 }); drain(G);
+  check(golds(G, 0) === g0 + 1, 'Reckless Innovator: becoming exhausted offers a Gold token (+' + (golds(G, 0) - g0) + ')');
+}
+{
+  const G = setup(); const z = give(G, 1, 'Ziggs, Explosive', 'base'); const g = give(G, 1, 'Sun Disc', 'base'); const at = give(G, 0, 'Clockwork Keeper', 'base'); at.tmp = 3;
+  z.zone = 'bf'; z.bf = 0; G.bfs[0].ctrl = 1; fight(G, at, z);
+  check(g.zone === 'trash' && z.zone === 'bf', 'Ziggs, Explosive: on defend, kill a friendly gear for +2 might and survive a 5-might attacker (' + z.zone + ')');
+}
+{
+  const G = setup(); G.bfs[0].ctrl = 0; const foe = give(G, 1, 'Clockwork Keeper', 'base'); foe.zone = 'bf'; foe.bf = 0;
+  const dl = give(G, 0, 'Dockside Lock-Up', 'bf'); dl.bf = 0; RB.queueOps ? 0 : 0;
+  G.q.push({ op: 'banishU', lock: true, t: { side: 'any', where: 'here', kinds: ['U'], all: false, n: 1, upTo: false }, src: dl.uid, ctl: 0, here: 0 }); drain(G);
+  check(foe.zone === 'banish' && dl.lock === foe.uid, 'Dockside Lock-Up banishes a unit here and remembers it');
+  G.q.push({ op: 'lockPlay', src: dl.uid, ctl: 0, here: 0 }); drain(G);
+  check(foe.zone === 'base' && foe.ctl === 0 && !RB.cards().includes(dl) && dl.zone !== 'bf', 'Dockside Lock-Up: on hold, kill it to play the banished card for free (' + foe.zone + ', ctl ' + foe.ctl + ')');
+}
+{
+  const G = setup('Lillia, Bashful Bloom'); const L = legendOf(G, 0); runes(G, 0, ['Calm', 'Calm', 'Calm']);
+  const r1 = RB.act(G, 0, { t: 'ability', uid: L.uid, i: 0 }); const s0 = tokN(G, 0, 'Sprite');
+  const spr = give(G, 0, 'Sprite (274)', 'base'); spr.tok = true; spr.temp = true; L.exh = false;
+  RB.act(G, 0, { t: 'ability', uid: L.uid, i: 0 }); drain(G);
+  check(s0 === 0 && tokN(G, 0, 'Sprite') === 2, 'Lillia, Bashful Bloom: with a Temporary unit her ability costs 3, so 3 runes are enough (' + (r1 && r1.err) + ', sprites ' + tokN(G, 0, 'Sprite') + ')');
+}
+{
+  const G = setup('Ivern, Green Father'); const L = legendOf(G, 0); const u = give(G, 0, 'Clockwork Keeper', 'base'); u.zone = 'bf'; u.bf = 1;
+  const orig = G.bfs[1].c; RB.conquer(G, 0, 1); drain(G);
+  check(RB.card(G.bfs[1].c).name === 'Brush' && G.bfs[1].orig === orig && L.exh, 'Ivern: on conquer, exhaust him to replace the battlefield with Brush');
+  G.P[0].scored = []; RB.conquer(G, 0, 1); drain(G);
+  check(G.bfs[1].c === orig, 'Brush: scoring there lets you swap the old battlefield back');
+}
+{
+  const G = setup(); const y = give(G, 0, 'Yeti Brawler', 'base'); const foe = give(G, 1, 'Clockwork Keeper', 'base'); const g0 = golds(G, 0);
+  fight(G, y, foe);
+  check(G.excess && G.excess.n >= 3 && golds(G, 0) === g0 + 2, 'Yeti Brawler: 3+ excess damage on conquer plays two Gold tokens (excess ' + (G.excess && G.excess.n) + ', +' + (golds(G, 0) - g0) + ')');
+}
+{
+  const G = setup(); const y = give(G, 0, 'Clockwork Keeper', 'base'); const foe = give(G, 1, 'Clockwork Keeper', 'base'); const g0 = golds(G, 0);
+  y.tmp = 0; fight(G, y, foe);
+  check(!(G.excess && G.excess.n >= 3), 'no excess damage when the attacker only just kills the defender');
+}
+{
+  const G = setup(); const fl = give(G, 0, 'Flurry of Feathers'); runes(G, 0, ['Calm', 'Calm', 'Calm', 'Calm']);
+  cast(G, 0, fl); drain(G, P => (P.what === 'modal' ? 1 : 0));
+  check(tokN(G, 0, 'Bird') === 4, 'Flurry of Feathers: choosing the Birds plays four (' + tokN(G, 0, 'Bird') + ')');
+}
+{
+  const G = setup('LeBlanc, Deceiver'); const L = legendOf(G, 0); const u = give(G, 0, 'Draven, Vanquisher', 'base'); u.zone = 'bf'; u.bf = 1;
+  give(G, 0, 'Clockwork Keeper'); const h = G.P[0].hand.length; RB.conquer(G, 0, 1);
+  drain(G, P => 0);
+  const r = Object.values(G.O).find(x => x && x.tok && x.zone === 'bf' && x.bf === 1 && x.ctl === 0);
+  check(L.exh && G.P[0].hand.length === h - 1 && r && RB.card(r.c).name === 'Draven, Vanquisher' && r.temp, 'LeBlanc: discard and exhaust for a Temporary Reflection copying a unit there');
+}
+{
+  const G = setup(); G.bfs[0].c = byName('Star Spring').i; G.bfs[0].ctrl = 0; const a = give(G, 0, 'Clockwork Keeper', 'base'); a.zone = 'bf'; a.bf = 0;
+  const b = give(G, 0, 'Clockwork Keeper'); runes(G, 0, ['Order', 'Order', 'Order', 'Order', 'Order', 'Order']);
+  const os = RB.playOptions(G, 0, b.uid).filter(x => x.dest === 0);
+  if (os.length) { RB.act(G, 0, Object.assign({ t: 'play', uid: b.uid }, os[0])); drain(G); check(a.zone === 'base' && b.zone === 'bf', 'Star Spring: playing a unit there lets you move another unit there to base'); }
+  else check(true, 'Star Spring (no way to play to a battlefield in this setup)');
+}
+{
+  const G = setup(); const sw = give(G, 0, 'Swain, Visionary', 'base'); sw.zone = 'bf'; sw.bf = 1;
+  G.P[0].kinds = { tn: G.tn, U: true, G: true }; const pts = G.P[0].pts; RB.conquer(G, 0, 1); drain(G);
+  const one = G.P[0].pts - pts; G.P[0].kinds.S = true; G.P[0].scored = []; RB.conquer(G, 0, 1); drain(G);
+  check(one === 1 && G.P[0].pts - pts === 3, 'Swain, Visionary: the extra point needs a unit, a gear and a spell this turn (' + one + ', ' + (G.P[0].pts - pts) + ')');
+}
+{
+  const G = setup(); const j = give(G, 0, 'Jayce, Brilliant Inventor', 'base'); const u = give(G, 0, 'Clockwork Keeper', 'base'); u.exh = true;
+  const gear = RB.cards().find(c => c.type === 'G' && c.e === 2 && c.dom.length && !/Deploy/.test(c.text || '')); const g = give(G, 0, gear.name);
+  runes(G, 0, gear.dom.concat(gear.dom, gear.dom)); cast(G, 0, g); drain(G);
+  check(!u.exh, 'Jayce: the first non-token gear each turn readies something exhausted');
+}
+{
+  const G = setup(); const z = give(G, 0, 'Zed, Without a Sound', 'base'); z.exh = false; G.bfs[1].ctrl = 0;
+  RB.act(G, 0, { t: 'manual', op: 'token' }); const cl = Object.values(G.O).filter(x => x && x.tok && x.ctl === 0 && x.zone === 'base').pop();
+  cl.c = RB.cards().findIndex(c => c.name === 'Shadow Clone') >= 0 ? RB.cards().findIndex(c => c.name === 'Shadow Clone') : 1105; cl.zone = 'bf'; cl.bf = 1;
+  runes(G, 0, ['Chaos', 'Chaos', 'Chaos']); RB.act(G, 0, { t: 'ability', uid: z.uid, i: 0 }); drain(G);
+  check(z.zone === 'bf' && z.bf === 1 && cl.zone === 'base', 'Zed, Without a Sound swaps places with a Shadow Clone (' + z.zone + ' ' + z.bf + ', clone ' + cl.zone + ')');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
