@@ -132,11 +132,21 @@ const CFX = {
   'Akali, Rogue Assassin': { when: /move a friendly unit in a showdown to base and if I'm \[Empowered\], ready it/i, f: fx => { const a = fx.abilities.find(x => x.manual.length); if (a) { a.ops = [{ op: 'akali', cond: 'myTurn', t: TG('friend', ['U'], { where: 'sd' }) }]; a.manual = []; } fx.manual = []; } },
   'Jarvan IV, Exemplar of Demacia': { when: /When you play a gear with \[Deploy\], you may exhaust me and pay \{A\} to move a friendly unit to that battlefield/i, f: fx => { fx.statics.push({ k: 'deployMove' }); fx.manual = []; } },
   'Sett, The Boss': { when: /If a buffed unit you control would die, you may pay \{Body\}/i, f: fx => { fx.statics.push({ k: 'settSave' }); unman(fx, /buffed unit/); } },
-  'Teemo, Swift Scout': { when: /Put a Teemo unit you own into your hand/i, f: fx => { const a = fx.abilities.find(x => x.manual.length); if (a) { a.ops = [{ op: 'teemoHand' }]; a.manual = []; } fx.manual = fx.manual.filter(x => !/Teemo unit/.test(x)); } },
+  'Teemo, Swift Scout': { when: /Put a Teemo unit you own into your hand/i, f: fx => { const a = fx.abilities.find(x => x.manual.length); if (a) { a.ops = [{ op: 'teemoHand' }]; a.manual = []; } fx.statics.push({ k: 'hideE' }); fx.manual = fx.manual.filter(x => !/Teemo unit|to hide a card/.test(x)); } },
   'Ekko, Boy Who Shattered Time': { when: /Reduce the cost of the next unit you play this turn by \{2\}\{A\}/i, f: fx => { const a = fx.abilities.find(x => x.manual.length); if (a) { a.ops = [{ op: 'ekko' }]; a.manual = []; } fx.manual = []; } },
   'Lee Sin, Ascetic': { when: /I can have any number of buffs/i, f: fx => { fx.statics.push({ k: 'anyBuffs' }); fx.manual = []; } },
   'Fiora, Grand Duelist': { when: /When one of your units becomes \[Mighty\], you may exhaust me to channel 1 rune exhausted/i, f: fx => { fx.statics.push({ k: 'becomeMighty', what: 'channel 1 rune exhausted', ops: [{ op: 'channel', n: 1, exh: true }] }); fx.manual = []; } },
   'Irelia, Blade Dancer': { when: /When you choose a friendly unit, you may exhaust me and pay \{A\} to ready it/i, f: fx => { fx.statics.push({ k: 'chooseReady' }); unman(fx, /choose a friendly unit/); } },
+  // round 5: the last starter legends and champions
+  'Jhin, Virtuoso': { when: /if you spent \{4\} or more, you may banish it/i, f: fx => { fx.statics.push({ k: 'jhin' }); fx.manual = []; } },
+  'Seraphine, Starry-Eyed Songstress': { when: /exhaust me and three friendly units to reduce the cost of that spell by \{2\}/i, f: fx => { fx.statics.push({ k: 'sera', units: 3, n: 2 }); fx.manual = []; } },
+  'Mordekaiser, Iron Revenant': { when: /Banish a unit or gear from your trash, \{T\}: \[Add\] \{A\}/i, f: fx => { fx.abilities.push({ cost: Object.assign(parseCost('{T}'), { banTrash: { n: 1, kinds: ['U', 'G'] } }), ops: [{ op: 'add', cost: { e: 0, p: {}, any: 1 }, lim: 'unitgear' }], manual: [], text: 'Banish a unit or gear from your trash, {T}: [Add] {A}. Spend this Power only to play units or gear.', speed: 'reaction' }); fx.manual = []; } },
+  "Rek'sai, Void Burrower": { when: /When you conquer, you may exhaust me to reveal the top 2 cards/i, f: fx => { fx.youConquer = [{ op: 'mayExhaust', what: 'reveal the top 2 cards and play one', ops: [{ op: 'reksai' }] }]; fx.manual = []; } },
+  "Rek'Sai, Swarm Queen": { when: /When I attack, you may reveal the top 2 cards of your Main Deck/i, f: fx => { fx.attack = [{ op: 'mayDo', label: 'Reveal the top 2 cards of your Main Deck to play one?', yes: 'Reveal', ops: [{ op: 'reksai', atk: true }] }]; fx.manual = []; } },
+  "Mordekaiser, Twice Slain": { when: /if I would die, you may kill a friendly unit to heal me, exhaust me, and recall me instead/i, f: fx => { fx.statics.push({ k: 'mordeSave' }); unman(fx, /would die/); } },
+  "Rek'Sai, Breacher": { when: /Friendly units played from anywhere other than a player's hand have \[Accelerate\]/i, f: fx => { fx.statics.push({ k: 'breacher' }); unman(fx, /other than a player's hand/); } },
+  'Irelia, Graceful': { when: /Your spells that choose me cost \{1\} or \{A\} less/i, f: fx => { fx.statics.push({ k: 'ireliaCut' }); unman(fx, /spells that choose me/); } },
+  'Ezreal, Prodigy': { when: /Optional additional costs you pay cost \{1\} or \{A\} less/i, f: fx => { fx.statics.push({ k: 'ezAddl' }); unman(fx, /Optional additional costs/); } },
   'Azir, Sovereign': { when: /move any number of your token units to this battlefield/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'moveToHere', t: TG('friend', ['U'], { tok: true, n: 9, upTo: true, notHere: true }) }]); unman(fx, /token units/); } },
 };
 const FU = (where, extra) => Object.assign({ side: 'friend', where: where || 'here', kinds: ['U'], all: false, n: 1, upTo: false }, extra || {});
@@ -1536,9 +1546,10 @@ function flowCost(G, o) {
   return null;
 }
 function costReqs(c) { return c.p ? [{ doms: c.dom.length ? c.dom : DOMAINS, n: c.p }] : []; }
-function playCost(G, pi, o, accel, hide, addl, repeat) {
+function playCost(G, pi, o, accel, hide, addl, repeat, x) {
   const c = C(o), p = G.P[pi], A = c.fx.addl;
-  if (hide) return { e: 0, reqs: [{ doms: DOMAINS, n: 1 }], kind: 'hide' };
+  // Teemo, Swift Scout: "You may pay {1} to hide a card with [Hidden] instead of {A}."
+  if (hide) return x && x.hideE ? { e: 1, reqs: [], kind: 'hide' } : { e: 0, reqs: [{ doms: DOMAINS, n: 1 }], kind: 'hide' };
   const flow = o.zone === 'trash' ? flowCost(G, o) : null;
   let e = flow ? flow.e : c.e;
   if (c.fx.legionCost && p.played > 0) e = Math.max(0, e - c.fx.legionCost);
@@ -1565,6 +1576,10 @@ function playCost(G, pi, o, accel, hide, addl, repeat) {
   }
   if (p.vaults === G.tn && c.type === 'U' && !o.tok) e += 1;
   if (p.ekko === G.tn && c.type === 'U' && !hide) { e = Math.max(0, e - 2); powCut += 1; }
+  // Seraphine, Starry-Eyed Songstress: exhaust her and three friendly units to reduce the spell's cost by {2}
+  if (x && x.sera && c.type === 'S') { const st = seraSt(G, pi); if (st) e = Math.max(0, e - st.n); }
+  // Ezreal, Prodigy: "Optional additional costs you pay cost {1} or {A} less."
+  const ez = ezN(G, pi), ezCut = k => { if (!ez) return; const de = Math.min(ez, k.e || 0); e -= de; if (de < ez && ((k.any || 0) + Object.values(k.p || {}).reduce((a, b) => a + b, 0))) powCut += ez - de; };
   let reqs = flow && flow.dom ? costReqs(c) : flow ? Object.keys(flow.p).map(d => ({ doms: [d], n: flow.p[d] })).concat(flow.any ? [{ doms: DOMAINS, n: flow.any }] : []) : costReqs(c);
   if (addl && A) {
     if (A.free) { e = 0; reqs = []; }
@@ -1573,16 +1588,26 @@ function playCost(G, pi, o, accel, hide, addl, repeat) {
       for (const d in A.reduce.p) { let k = A.reduce.p[d]; for (const r of reqs) while (k > 0 && r.n > 0 && r.doms.includes(d)) { r.n--; k--; } }
       reqs = reqs.filter(r => r.n > 0);
     }
-    if (A.cost) addCost(A.cost);
+    if (A.cost) { addCost(A.cost); if (A.opt) ezCut(A.cost); }
   }
-  if (repeat && c.kw.repeat) addCost(c.kw.repeat);
-  if (accel) { e += 1; reqs.push({ doms: c.dom.length ? [c.dom[0]] : DOMAINS, n: 1 }); }
+  if (repeat && c.kw.repeat) { addCost(c.kw.repeat); ezCut(c.kw.repeat); }
+  if (accel) { e += 1; reqs.push({ doms: c.dom.length ? [c.dom[0]] : DOMAINS, n: 1 }); ezCut({ e: 1, p: { x: 1 } }); }
   if (powAdd) reqs.push({ doms: DOMAINS, n: powAdd });
   while (powCut > 0 && reqs.some(r => r.n > 0)) { const r = reqs.find(q => q.n > 0 && q.doms.length === DOMAINS.length) || reqs.find(q => q.n > 0); r.n--; powCut--; }
   reqs = reqs.filter(r => r.n > 0);
-  return { e, reqs, kind: c.type };
+  return { e: Math.max(0, e), reqs, kind: c.type };
   function addCost(k) { e += k.e; for (const d in k.p) reqs.push({ doms: [d], n: k.p[d] }); if (k.any) reqs.push({ doms: DOMAINS, n: k.any }); }
 }
+function ezN(G, pi) { return friendlySrcs(G, pi).filter(x => C(x).fx.statics.some(s => s.k === 'ezAddl')).length; }
+function hasSt(G, pi, k) { return friendlySrcs(G, pi).some(x => C(x).fx.statics.some(s => s.k === k)); }
+/* Seraphine, Starry-Eyed Songstress: her static, if she's ready and three other friendly units are ready */
+function seraSt(G, pi) {
+  const L = G.P[pi].legend && G.O[G.P[pi].legend]; if (!L || L.exh) return null;
+  const st = C(L).fx.statics.find(s => s.k === 'sera'); if (!st) return null;
+  return all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi && !x.exh).length >= st.units ? st : null;
+}
+/* [Accelerate] alone ({1} and one power of the card's first domain), for a unit played from face down with Rek'Sai, Breacher */
+function accelCost(G, pi, c) { const ez = Math.min(1, ezN(G, pi)); return { e: 1 - ez, reqs: [{ doms: c.dom.length ? [c.dom[0]] : DOMAINS, n: 1 }], kind: 'U' }; }
 /* can pi pay the non-resource part of a card's additional cost (discard, XP, exhaust / kill / return a friendly card, spend a buff)? */
 function addlOk(G, pi, o) {
   const A = C(o).fx.addl, p = G.P[pi]; if (!A) return false;
@@ -1649,6 +1674,8 @@ function playOptions(G, pi, uid) {
   const myBfs = G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl === pi);
   if (fdReveal) {
     if (win === 'main' || true) out.push({ dest: c.type === 'U' ? o.bf : -1, reveal: true });
+    // Rek'Sai, Breacher: "Friendly units played from anywhere other than a player's hand have [Accelerate]."
+    if (c.type === 'U' && hasSt(G, pi, 'breacher') && planPay(G, pi, accelCost(G, pi, c))) out.push({ dest: o.bf, reveal: true, accel: true });
     return out;
   }
   const ambush = c.kw.ambush && (win !== 'main');
@@ -1657,8 +1684,8 @@ function playOptions(G, pi, uid) {
   // additional-cost variants: an optional cost adds a variant, a mandatory one replaces the plain play; Repeat adds a variant
   const vars = (A && !A.opt ? [true] : [false].concat(A && aOk ? [true] : [])).filter(x => !x || aOk);
   const reps = [false].concat(c.kw.repeat ? [true] : []);
-  const can = (accel, hide, addl, repeat) => !!planPay(G, pi, playCost(G, pi, o, accel, hide, addl, repeat));
-  const push = (base, accel) => { for (const ad of vars) for (const rp of reps) if (can(accel, false, ad, rp)) out.push(Object.assign({}, base, accel ? { accel: true } : {}, ad ? { addl: true } : {}, rp ? { repeat: true } : {})); };
+  const can = (accel, hide, addl, repeat, x) => !!planPay(G, pi, playCost(G, pi, o, accel, hide, addl, repeat, x));
+  const push = (base, accel, x) => { for (const ad of vars) for (const rp of reps) if (can(accel, false, ad, rp, x)) out.push(Object.assign({}, base, accel ? { accel: true } : {}, ad ? { addl: true } : {}, rp ? { repeat: true } : {}, x || {})); };
   if (c.type === 'U') {
     const dests = win === 'main' ? ['base', ...myBfs] : (ambush ? G.bfs.map((b, i) => i).filter(i => unitsAt(G, i, pi).length) : ['base', ...myBfs]);
     // "You may play me to an open battlefield" (Sai Scout, Sneaky Deckhand, Ocean Drake; Miss Fortune, Buccaneer for every friendly unit)
@@ -1681,8 +1708,12 @@ function playOptions(G, pi, uid) {
     else push({ dest: 'base' }, false);
   } else if (c.type === 'S') {
     push({ dest: -1 }, false);
+    if (seraSt(G, pi)) push({ dest: -1 }, false, { sera: true });
   }
-  if (c.kw.hidden && win === 'main' && !fromTrash) for (const d of myBfs) if (can(false, true)) out.push({ dest: d, hide: true });
+  if (c.kw.hidden && win === 'main' && !fromTrash) for (const d of myBfs) {
+    if (can(false, true)) out.push({ dest: d, hide: true });
+    if (hasSt(G, pi, 'hideE') && can(false, true, false, false, { hideE: true })) out.push({ dest: d, hide: true, hideE: true });
+  }
   if (fromTrash) for (const x of out) x.flow = true;
   return out;
 }
@@ -1693,8 +1724,10 @@ function gearCostT(o, cost) {
   return null;
 }
 function recTrashCands(G, pi, cost) { const r = cost.recTrash; return G.P[pi].trash.filter(u => G.O[u] && (!r.kind || C(G.O[u]).type === r.kind)); }
+function banTrashCands(G, pi, cost) { const r = cost.banTrash; return G.P[pi].trash.filter(u => G.O[u] && r.kinds.includes(C(G.O[u]).type)); }
 function gearCostOk(G, pi, o, cost) {
   if (cost.recTrash && recTrashCands(G, pi, cost).length < cost.recTrash.n) return false;
+  if (cost.banTrash && banTrashCands(G, pi, cost).length < cost.banTrash.n) return false;
   const t = gearCostT(o, cost);
   if (t && !cands(G, { t, src: o.uid, ctl: pi, here: -1 }).length) return false;
   return true;
@@ -1920,19 +1953,28 @@ function discardCard(G, pi, u) {
 function play(G, pi, a) {
   const o = G.O[a.uid];
   const opts = playOptions(G, pi, a.uid);
-  const opt = opts.find(x => String(x.dest) === String(a.dest) && !!x.accel === !!a.accel && !!x.hide === !!a.hide && !!x.reveal === !!a.reveal && !!x.addl === !!a.addl && !!x.repeat === !!a.repeat);
+  const opt = opts.find(x => String(x.dest) === String(a.dest) && !!x.accel === !!a.accel && !!x.hide === !!a.hide && !!x.reveal === !!a.reveal && !!x.addl === !!a.addl && !!x.repeat === !!a.repeat && !!x.sera === !!a.sera && !!x.hideE === !!a.hideE);
   const flowed = !!(opt && opt.flow);
   if (!opt) return { err: 'You can\'t play that right now.' };
   const p = G.P[pi], c = C(o), win = window_(G, pi);
   let paid = '', spent = 0;
   o.so = undefined;
   if (!opt.reveal) {
-    const cost = playCost(G, pi, o, opt.accel, opt.hide, opt.addl, opt.repeat); spent = cost.e || 0;
+    const cost = playCost(G, pi, o, opt.accel, opt.hide, opt.addl, opt.repeat, opt); spent = cost.e || 0;
     const plan = planPay(G, pi, cost);
     paid = doPay(G, pi, plan);
+    if (opt.sera) {
+      const L = G.O[p.legend], st = seraSt(G, pi); exhaustObj(G, L);
+      const us = all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi && !x.exh).sort((x, y) => (x.zone === 'base' ? 0 : 1) - (y.zone === 'base' ? 0 : 1) || might(G, x) - might(G, y)).slice(0, st.units);
+      for (const u of us) exhaustObj(G, u);
+      log(G, `${G.names[pi]} exhausts ${C(L).name.split(',')[0]} and ${us.map(nm).join(', ')} to make ${c.name} cost ${st.n} less.`, pi);
+    }
     if (o.zone === 'hand') p.hand.splice(p.hand.indexOf(o.uid), 1);
     else if (flowed) { p.trash.splice(p.trash.indexOf(o.uid), 1); }
     if (opt.addl) payAddl(G, pi, o);
+  } else if (opt.accel) {
+    const ac = doPay(G, pi, planPay(G, pi, accelCost(G, pi, c)));
+    log(G, `${G.names[pi]} pays to accelerate ${c.name} (Rek'Sai)${ac ? ' (' + ac + ')' : ''}.`, pi);
   }
   const legionOn = p.played > 0;
   p.played++;
@@ -2001,6 +2043,8 @@ function play(G, pi, a) {
     G.chain.push({ uid: o.uid, ctl: pi, here: wasFd ? o.bf : -1, addl: !!opt.addl, repeat: !!opt.repeat });
     if (!G.chainStart && G.chainStart !== 0) G.chainStart = pi;
     log(G, `${G.names[pi]} casts ${c.name}${opt.repeat ? ' with Repeat' : ''}${tail}.`, pi);
+    // Jhin, Virtuoso: "When you play a spell, if you spent {4} or more, you may banish it." (it's banished as it resolves)
+    o.jhin = spent >= 4 && !flowed && hasSt(G, pi, 'jhin'); o.irelCut = false;
     if (isEnemy(G, G.turn, pi)) gearWatch(G, pi, 'spellOppTurn', o);
     // Lux, Lady of Luminosity: "When you play a spell that costs {5} or more, draw 1."
     for (const x of friendlySrcs(G, pi)) for (const s of C(x).fx.statics) if (s.k === 'spellMin' && (c.e || 0) >= s.min) { log(G, `${nm(x)}: ${G.names[pi]} played a spell that costs ${s.min} or more.`, pi); queueOps(G, s.ops, x, pi); }
@@ -2197,6 +2241,11 @@ function useAbility(G, pi, uid, i) {
     const us = pickRecycle(G, pi, a.cost);
     for (const u of us) { const x = G.O[u]; p.trash.splice(p.trash.indexOf(u), 1); resetObj(x); x.zone = 'deck'; p.deck.push(u); }
     log(G, `${G.names[pi]} recycles ${us.map(u => C(G.O[u]).name).join(', ')} from the trash to pay for ${C(o).name.split(',')[0]}.`, pi);
+  }
+  if (a.cost.banTrash) {
+    // Mordekaiser, Iron Revenant: banish a unit or gear from your trash (the cheapest one, champions last)
+    const us = banTrashCands(G, pi, a.cost).sort((x, y) => (C(G.O[x]).sup === 'Champion') - (C(G.O[y]).sup === 'Champion') || (C(G.O[x]).e || 0) - (C(G.O[y]).e || 0)).slice(0, a.cost.banTrash.n);
+    for (const u of us) banishCard(G, G.O[u], `to pay for ${C(o).name.split(',')[0]}`);
   }
   const gt = gearCostT(o, a.cost);
   if (gt) G.q.push({ op: a.cost.killFriend ? 'kill' : 'exhaust', t: gt, src: o.uid, ctl: pi, here: -1, cost: true, markPaid: !!a.cost.exhFriend,
@@ -2722,6 +2771,13 @@ function saveFromDeath(G, o) {
   // Sett, The Boss: "If a buffed unit you control would die, you may pay {Body}, exhaust me, and spend its buff to heal it, exhaust it, and recall it instead."
   if (!why && o.buff) { const L = G.P[o.ctl].legend && G.O[G.P[o.ctl].legend];
     if (L && !L.exh && C(L).fx.statics.some(s => s.k === 'settSave')) { const plan = planPay(G, o.ctl, { e: 0, reqs: [{ doms: ['Body'], n: 1 }] }); if (plan) { const paid = doPay(G, o.ctl, plan); exhaustObj(G, L); o.buff = C(o).fx.statics.some(s => s.k === 'anyBuffs') ? o.buff - 1 : 0; spentBuff(G, o.ctl); why = `Sett (${G.names[o.ctl]} pays {Body}${paid ? ', ' + paid : ''}, exhausts Sett and spends its buff)`; } } }
+  // Mordekaiser, Twice Slain: "Once each turn, if I would die, you may kill a friendly unit to heal me, exhaust me, and recall me instead."
+  if (!why && o.mordeTn !== G.tn && C(o).fx.statics.some(s => s.k === 'mordeSave')) {
+    const B = (G._batch || []).map(x => x.uid), mv = unitValue(G, o);
+    const vs = all(G, x => x.uid !== o.uid && inPlay(x) && isUnit(x) && !x.fd && x.ctl === o.ctl)
+      .map(x => ({ x, v: B.includes(x.uid) ? -100 : x.tok ? -10 + unitValue(G, x) : unitValue(G, x) })).filter(y => y.v < mv).sort((a, b) => a.v - b.v);
+    if (vs.length) { const v = vs[0].x; o.mordeTn = G.tn; log(G, `${nm(o)} would die, so ${G.names[o.ctl]} kills ${nm(v)} instead.`, o.ctl); die(G, v); why = `Mordekaiser (${nm(v)} died in his place)`; }
+  }
   if (!why) return false;
   o.dmg = 0; o.exh = true; o.stun = false; relocate(G, o, 'base');
   log(G, `${nm(o)} would die, but ${why} saves it: healed, exhausted and recalled to base.`, o.ctl);
@@ -2873,6 +2929,11 @@ function processQ(G) {
       for (const u of op.tg) { const o = G.O[u]; if (!o || o.zone !== 'bf' || !isUnit(o) || isEnemy(G, o.ctl, op.ctl) || !bfStat(G, o.bf, 'dreamTree').length) continue;
         G.dreamT = G.dreamT || {}; if (G.dreamT[op.ctl] === G.tn) break; G.dreamT[op.ctl] = G.tn;
         log(G, `${CARDS[G.bfs[o.bf].c].name}: ${G.names[op.ctl]} chose a friendly unit here with a spell, so they draw 1.`, op.ctl); draw(G, op.ctl, 1); break; }
+    }
+    // Irelia, Graceful: "Your spells that choose me cost {1} or {A} less." (the {1} comes back to the pool when the spell chooses her)
+    if (op.tg && op.tg.length && op.t && !op.t.all && !op.t.self && op.src && G.O[op.src] && C(G.O[op.src]).type === 'S' && !G.O[op.src].irelCut) {
+      const ir = op.tg.map(u => G.O[u]).find(x => x && inPlay(x) && x.ctl === op.ctl && C(x).fx.statics.some(s => s.k === 'ireliaCut'));
+      if (ir) { G.O[op.src].irelCut = true; G.P[op.ctl].pool.e += 1; log(G, `${nm(ir)}: ${C(G.O[op.src]).name} chose her, so it costs {1} less ({1} back to the pool).`, op.ctl); }
     }
     runOp(G, op);
     cleanup(G);
@@ -3332,7 +3393,42 @@ function runOp(G, op0) {
       else if (it) { const o = G.O[it.uid]; log(G, `${C(o).name} is countered.`, pi); resetObj(o); if (o.flowed) banishCard(G, o, 'Flow'); else { o.zone = 'trash'; G.P[o.own].trash.push(o.uid); } }
       break;
     }
-    case '_toTrash': { const o = G.O[op.src]; if (o && o.zone === 'resolving') { resetObj(o); if (o.flowed) banishCard(G, o, 'Flow'); else { o.zone = 'trash'; G.P[o.own].trash.push(o.uid); } } break; }
+    case '_toTrash': { const o = G.O[op.src]; if (o && o.zone === 'resolving') { const jh = o.jhin; o.jhin = false; resetObj(o); if (o.flowed) banishCard(G, o, 'Flow'); else { o.zone = 'trash'; G.P[o.own].trash.push(o.uid);
+      if (jh) { const L = G.P[op.ctl].legend && G.O[G.P[op.ctl].legend]; G.q.unshift({ op: 'mayDo', label: `Jhin: banish ${C(o).name} with Jhin?`, yes: 'Banish it', ops: [{ op: 'jhinBan', uid: o.uid }], src: L ? L.uid : null, ctl: op.ctl, here: -1 }); } } } break; }
+    case 'jhinBan': {
+      // Jhin, Virtuoso: "Then, if there are four spells banished with me, put each in its trash, channel 4 runes, and draw 1."
+      const o = G.O[op.uid]; if (!o || o.zone !== 'trash') break;
+      banishCard(G, o, 'Jhin'); o.jhinB = true;
+      const q = G.P[o.own], with4 = (q.banish || []).filter(u => G.O[u].jhinB);
+      log(G, `Jhin has ${with4.length} spell${with4.length === 1 ? '' : 's'} banished with him.`, pi);
+      if (with4.length >= 4) {
+        for (const u of with4) { const b = G.O[u]; q.banish.splice(q.banish.indexOf(u), 1); b.jhinB = false; b.zone = 'trash'; q.trash.push(u); }
+        const k = channel(G, pi, 4); draw(G, pi, 1);
+        log(G, `Jhin's ${with4.length} spells go to the trash: ${G.names[pi]} channels ${k} rune${k === 1 ? '' : 's'} and draws 1.`, pi);
+      }
+      break;
+    }
+    case 'reksai': {
+      // Rek'Sai: "reveal the top 2 cards of your Main Deck. You may banish one, then play it. [If it is a unit, you may play it here.] Recycle the rest."
+      const top = p.deck.slice(0, 2); if (!top.length) break;
+      log(G, `${sn}: ${G.names[pi]} reveals ${top.map(u => C(G.O[u]).name).join(' and ')}.`, pi);
+      const here = op.atk && src && inPlay(src) && src.zone === 'bf' ? src.bf : -1;
+      const opts = [], picks = [];
+      for (const u of top) { const b = G.O[u], c = C(b);
+        if (c.type === 'S') { opts.push(`Banish ${c.name} and play it (by hand)`); picks.push({ u, dest: 'spell' }); continue; }
+        if (c.type !== 'U' && c.type !== 'G') continue;
+        const dests = c.type === 'U' && here >= 0 ? [here, 'base'] : ['base'];
+        for (const d of dests) for (const ac of c.type === 'U' && hasSt(G, pi, 'breacher') ? [false, true] : [false]) {
+          const cost = playCost(G, pi, b, ac, false, false, false);
+          if (!planPay(G, pi, cost)) continue;
+          opts.push(`Banish ${c.name} and play it ${d === 'base' ? 'to base' : 'here'}${ac ? ', accelerated' : ''}`); picks.push({ u, dest: d, accel: ac });
+        }
+      }
+      opts.push('Play neither'); picks.push(null);
+      G.pend = { pi, kind: 'choice', label: `${sn}: banish one of the revealed cards and play it?`, options: opts, what: 'reksai', picks, top, op };
+      if (G.bots[pi] || opts.length === 1) { const P = G.pend; G.pend = null; resolveChoice(G, pi, P, picks.findIndex(x => x && x.dest !== 'spell') >= 0 ? picks.findIndex(x => x && x.dest !== 'spell') : opts.length - 1); }
+      break;
+    }
   }
 }
 /* put a unit or gear into play from hand, trash or the banished pile without paying Energy (op.free 'all': no cost at all) */
@@ -3340,16 +3436,36 @@ function runOp(G, op0) {
 function notHandPlayed(G, pi) { for (const x of friendlySrcs(G, pi)) if (!x.emp && C(x).fx.statics.some(s => s.k === 'notHandEmp')) empower(G, x, pi); }
 function freePut(G, pi, u, op) {
   const p = G.P[pi], o = G.O[u], c = C(o);
-  if (o.zone !== 'hand') notHandPlayed(G, pi);
+  const fromHand = o.zone === 'hand';
+  if (!fromHand) notHandPlayed(G, pi);
   if (op.free !== 'all') { const plan = planPay(G, pi, { e: 0, reqs: costReqs(c) }); if (!plan) { log(G, `${G.names[pi]} can't pay the Power for ${c.name}.`, pi); return; } doPay(G, pi, plan); }
   for (const k of ['hand', 'trash', 'banish', 'deck']) { const a = p[k] || [], j = a.indexOf(u); if (j >= 0) a.splice(j, 1); }
   resetObj(o); o.zone = 'base'; o.bf = -1; o.ctl = pi;
   if (c.type === 'U') o.exh = !(selfEntersReady(G, pi, o)); else o.exh = !!c.fx.entersExh;
   G.plays = G.plays || []; G.plays.push({ id: (G.playN = (G.playN || 0) + 1), c: o.c, pi, tn: G.tn }); if (G.plays.length > 24) G.plays.shift();
   log(G, `${G.names[pi]} plays ${c.name} to base${op.free === 'all' ? ' for free' : ' without paying Energy'}.`, pi);
+  // Rek'Sai, Breacher: units played from anywhere but a hand have [Accelerate]
+  if (!fromHand && c.type === 'U' && o.exh && hasSt(G, pi, 'breacher')) { const ac = accelCost(G, pi, c); G.q.unshift({ op: 'mayPay', cost: { e: ac.e, p: c.dom.length ? { [c.dom[0]]: 1 } : {}, any: c.dom.length ? 0 : 1 }, ops: [{ op: 'readyIt', uid: o.uid }], src: o.uid, ctl: pi, here: -1, label: `Accelerate ${c.name} (Rek'Sai)?` }); }
   if (c.fx.play && !c.fx.legion) queueOps(G, c.fx.play, o, pi);
   manualNote(G, o, 'play');
   playedTag(G, pi, o);
+}
+/* Rek'Sai: play a revealed and banished unit or gear, paying its cost */
+function playRevealed(G, pi, o, dest, accel) {
+  const p = G.P[pi], c = C(o), plan = planPay(G, pi, playCost(G, pi, o, accel, false, false, false));
+  if (!plan) { log(G, `${G.names[pi]} can't pay for ${c.name}, so it stays banished.`, pi); return; }
+  const paid = doPay(G, pi, plan);
+  p.banish.splice(p.banish.indexOf(o.uid), 1); resetObj(o);
+  o.zone = dest === 'base' ? 'base' : 'bf'; o.bf = dest === 'base' ? -1 : +dest; o.ctl = pi;
+  o.exh = c.type === 'U' ? !(accel || selfEntersReady(G, pi, o)) : !!c.fx.entersExh;
+  p.played++; notHandPlayed(G, pi);
+  G.plays = G.plays || []; G.plays.push({ id: (G.playN = (G.playN || 0) + 1), c: o.c, pi, tn: G.tn }); if (G.plays.length > 24) G.plays.shift();
+  log(G, `${G.names[pi]} plays ${c.name}${accel ? ' (accelerated)' : ''} to ${o.zone === 'base' ? 'base' : CARDS[G.bfs[o.bf].c].name}${paid ? ` (${paid})` : ''}.`, pi);
+  playWatch(G, pi, o, false);
+  if (c.fx.play && !c.fx.legion) queueOps(G, c.fx.play, o, pi);
+  manualNote(G, o, 'play');
+  playedTag(G, pi, o);
+  if (c.type === 'U') unitPlayedWatch(G, pi, o); else bigPlayWatch(G, pi, o, 'gear');
 }
 function bounceObj(G, o) { log(G, `${nm(o)} returns to hand.`, o.ctl); const own = o.own; const tok = o.tok; leftBoard(G, o, o.ctl); trashObj(G, o); if (!tok) { const pp = G.P[own]; pp.trash.splice(pp.trash.indexOf(o.uid), 1); o.zone = 'hand'; pp.hand.push(o.uid); } }
 function costText(k) { return (k.e ? `{${k.e}}` : '') + Object.entries(k.p || {}).map(([d, n]) => `{${d}}`.repeat(n)).join('') + '{A}'.repeat(k.any || 0) || '{0}'; }
@@ -3471,6 +3587,16 @@ function resolveChoice(G, pi, P, i) {
     const u = P.uids[i]; if (u === undefined || !G.O[u] || G.O[u].zone !== 'trash') return;
     recycleFromTrash(G, u, C(G.O[op.src] || { c: 0 }).name || 'Effect');
     G.q.unshift(Object.assign({}, op, { done: (op.done || 0) + 1 }));
+  } else if (P.what === 'reksai') {
+    const pk = P.picks[i], top = P.top.filter(u => p.deck.slice(0, P.top.length).includes(u));
+    for (const u of top) p.deck.splice(p.deck.indexOf(u), 1);
+    const rest = top.filter(u => !pk || u !== pk.u);
+    for (const u of rest) p.deck.push(u);
+    if (rest.length) log(G, `${G.names[pi]} recycles ${rest.map(u => C(G.O[u]).name).join(' and ')}.`, pi);
+    if (!pk) { log(G, `${G.names[pi]} plays neither.`, pi); return; }
+    const b = G.O[pk.u]; b.zone = 'deck'; banishCard(G, b, "Rek'Sai");
+    if (pk.dest === 'spell') { log(G, `✋ Resolve by hand — Rek'Sai: you may play ${C(b).name} from the banished pile.`, pi); G.manualFlag = (G.manualFlag || 0) + 1; return; }
+    playRevealed(G, pi, b, pk.dest, pk.accel);
   } else if (P.what === 'freePlay') {
     const u = P.uids[i]; if (u === undefined) { log(G, `${G.names[pi]} doesn't play anything.`, pi); return; }
     freePut(G, pi, u, op);

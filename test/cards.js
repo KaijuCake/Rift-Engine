@@ -873,4 +873,88 @@ function payFor(G, pi, o, extra) { const c = RB.card(o.c); runes(G, pi, Array((c
   check(!u.exh && legendOf(G, 0).exh, 'Irelia, Blade Dancer may pay {A} to ready a friendly unit you choose');
 }
 
+/* round 5 */
+const spellE = (min, max, more) => RB.cards().find(c => c.type === 'S' && (c.e || 0) >= min && (c.e || 0) <= max && !c.p && !c.fx.addl && !c.kw.repeat && c.fx.play && c.fx.play.length && !c.fx.manual.length && (!more || more(c)));
+{
+  const sp = spellE(4, 6, c => c.fx.play.every(o => o.op === 'draw'));
+  const G = setup('Jhin, Virtuoso'); const L = legendOf(G, 0), banned = [];
+  for (let k = 0; k < 4; k++) { const s = give(G, 0, sp.name); payFor(G, 0, s); cast(G, 0, s); drain(G); banned.push(s); }
+  check(banned.every(s => s.zone === 'trash'), 'Jhin, Virtuoso banishes four {4}+ spells, then puts them in the trash (' + sp.name + ': ' + banned.map(s => s.zone).join(',') + ')');
+  const G2 = setup('Jhin, Virtuoso'); const s2 = give(G2, 0, sp.name); payFor(G2, 0, s2); cast(G2, 0, s2); drain(G2);
+  check(s2.zone === 'banish' && s2.jhinB, 'one spell stays banished with Jhin');
+  const cheap = spellE(1, 2); const G3 = setup('Jhin, Virtuoso'); const s3 = give(G3, 0, cheap.name); payFor(G3, 0, s3); cast(G3, 0, s3); drain(G3);
+  check(s3.zone === 'trash', 'a spell under {4} goes to the trash as usual');
+}
+{
+  const sp = spellE(3, 5, c => c.fx.play.every(o => o.op === 'draw'));
+  const G = setup('Seraphine, Starry-Eyed Songstress'); const us = [0, 1, 2].map(() => give(G, 0, 'Clockwork Keeper', 'base'));
+  const s = give(G, 0, sp.name); const e0 = RB.playCost(G, 0, s).e;
+  runes(G, 0, Array(Math.max(1, e0 - 2)).fill('Mind'));
+  const os = opts(G, 0, s); const o = os.find(x => x.sera);
+  check(o && RB.playCost(G, 0, s, false, false, false, false, o).e === Math.max(0, e0 - 2), 'Seraphine offers the spell for {2} less (' + sp.name + ')');
+  if (o) { RB.act(G, 0, Object.assign({ t: 'play', uid: s.uid }, o)); drain(G); }
+  check(legendOf(G, 0).exh && us.every(u => u.exh), 'and exhausts her and three friendly units');
+  const G2 = setup('Seraphine, Starry-Eyed Songstress'); give(G2, 0, 'Clockwork Keeper', 'base'); const s2 = give(G2, 0, sp.name); runes(G2, 0, Array(9).fill('Mind'));
+  check(!opts(G2, 0, s2).some(x => x.sera), 'not with fewer than three ready units');
+}
+{
+  const G = setup('Mordekaiser, Iron Revenant'); runes(G, 0, []); const L = legendOf(G, 0);
+  check(!RB.abilityOptions(G, 0, L.uid).length, 'Mordekaiser, Iron Revenant needs a unit or gear in the trash');
+  const t = give(G, 0, 'Clockwork Keeper', 'trash'); const i = RB.abilityOptions(G, 0, L.uid)[0];
+  if (i !== undefined) { RB.act(G, 0, { t: 'ability', uid: L.uid, i }); drain(G); }
+  check(t.zone === 'banish' && L.exh && G.P[0].pool.lim.some(l => l.any === 1 && l.for === 'unitgear'), 'banishes it and adds {A} for units or gear only');
+}
+{
+  const G = setup("Rek'sai, Void Burrower"); const k = give(G, 0, 'Clockwork Keeper'); const p = G.P[0];
+  p.hand.splice(p.hand.indexOf(k.uid), 1); k.zone = 'deck'; p.deck.unshift(k.uid); runes(G, 0, Array(6).fill('Fury'));
+  G.q.push({ op: 'mayExhaust', what: 'x', ops: [{ op: 'reksai' }], src: legendOf(G, 0).uid, ctl: 0, here: -1 }); RB.settle(G);
+  drain(G, P => P.what === 'reksai' ? P.picks.findIndex(x => x && x.u === k.uid) : 0);
+  check(k.zone === 'base' && legendOf(G, 0).exh, "Rek'Sai, Void Burrower reveals the top 2 and plays one (" + k.zone + ')');
+  check(p.deck.length > 0 && !p.deck.slice(0, 1).includes(k.uid), 'and recycles the other');
+}
+{
+  const G = setup(); const q = atBf(give(G, 0, "Rek'Sai, Swarm Queen", 'base'), 0); const k = give(G, 0, 'Clockwork Keeper'); const p = G.P[0];
+  p.hand.splice(p.hand.indexOf(k.uid), 1); k.zone = 'deck'; p.deck.unshift(k.uid); runes(G, 0, Array(6).fill('Fury'));
+  G.q.push({ op: 'reksai', atk: true, src: q.uid, ctl: 0, here: 0 }); RB.settle(G);
+  drain(G, P => P.what === 'reksai' ? P.picks.findIndex(x => x && x.u === k.uid && x.dest === 0) : 0);
+  check(k.zone === 'bf' && k.bf === 0, "Rek'Sai, Swarm Queen can play a revealed unit where she's attacking (" + k.zone + ')');
+}
+{
+  const G = setup('Teemo, Swift Scout'); const h = give(G, 0, RB.cards().find(c => c.kw.hidden && c.type === 'U').name); G.bfs[0].ctrl = 0; runes(G, 0, ['Mind']);
+  const L = legendOf(G, 0); L.exh = true; // only the energy rune is ready to pay: exhaust it for {1}
+  G.P[0].runes[0].exh = false;
+  const o = opts(G, 0, h).find(x => x.hide && x.hideE);
+  check(o && RB.playCost(G, 0, h, false, true, false, false, o).e === 1 && !RB.playCost(G, 0, h, false, true, false, false, o).reqs.length, 'Teemo, Swift Scout lets you hide for {1} instead of {A}');
+  if (o) RB.act(G, 0, Object.assign({ t: 'play', uid: h.uid }, o));
+  check(G.P[0].runes.length === 1 && G.P[0].runes[0].exh, 'and the rune is exhausted, not recycled');
+}
+{
+  const G = setup(); const m = give(G, 0, 'Mordekaiser, Twice Slain', 'base'); atBf(m, 0); const r = give(G, 0, 'Clockwork Keeper', 'base');
+  G.q.push({ op: 'kill', tg: [m.uid], ctl: 1, src: null, here: -1 }); RB.settle(G); drain(G);
+  check(m.zone === 'base' && m.exh && r.zone === 'trash', 'Mordekaiser, Twice Slain kills a friendly unit to survive (' + m.zone + ', ' + r.zone + ')');
+  G.q.push({ op: 'kill', tg: [m.uid], ctl: 1, src: null, here: -1 }); RB.settle(G); drain(G);
+  check(m.zone === 'trash', 'only once each turn');
+}
+{
+  const G = setup(); give(G, 0, "Rek'Sai, Breacher", 'base'); const k = give(G, 0, 'Clockwork Keeper'); const kc = RB.card(k.c);
+  G.bfs[0].ctrl = 0; k.zone = 'bf'; k.bf = 0; k.fd = true; k.hidTurn = 0; const p = G.P[0]; p.hand.splice(p.hand.indexOf(k.uid), 1); G.tn = 3;
+  runes(G, 0, ['Calm', 'Calm']);
+  const os = opts(G, 0, k);
+  check(os.some(x => x.reveal && x.accel), "Rek'Sai, Breacher gives a unit played from face down Accelerate");
+  const o = os.find(x => x.reveal && x.accel); if (o) { RB.act(G, 0, Object.assign({ t: 'play', uid: k.uid }, o)); drain(G); }
+  check(!k.exh, 'so it enters ready');
+}
+{
+  const sp = RB.cards().find(c => c.type === 'S' && (c.e || 0) >= 1 && !c.p && !c.fx.addl && c.fx.play && c.fx.play.length === 1 && c.fx.play[0].op === 'might' && c.fx.play[0].n > 0 && !c.fx.manual.length);
+  const G = setup(); const ir = give(G, 0, 'Irelia, Graceful', 'base'); const s = give(G, 0, sp.name); payFor(G, 0, s);
+  cast(G, 0, s); drain(G);
+  check(G.P[0].pool.e === 1, 'Irelia, Graceful: a spell that chooses her costs {1} less (' + sp.name + ', pool ' + G.P[0].pool.e + ')');
+}
+{
+  const G = setup(); give(G, 0, 'Ezreal, Prodigy', 'base');
+  const ac = RB.cards().find(c => c.type === 'U' && c.kw.accelerate && !c.fx.addl); const a = give(G, 0, ac.name);
+  const c0 = RB.playCost(G, 0, a, false), c1 = RB.playCost(G, 0, a, true);
+  check(c1.e === c0.e, 'Ezreal, Prodigy: Accelerate costs {1} less (' + ac.name + ': ' + c0.e + ' / ' + c1.e + ')');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

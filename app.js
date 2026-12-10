@@ -3806,9 +3806,9 @@ function openCard(uid) {
     for (const op of RB.playOptions(G, me, uid)) {
       const pit = c.fx && c.fx.addBf && op.dest === 'base' && !G.bfs.some(b => card(b.c).name === c.fx.addBf || RB.normName(card(b.c).name) === RB.normName(c.fx.addBf));
       const where = pit ? c.fx.addBf + ' (new battlefield)' : op.dest === 'base' ? 'base' : op.dest === -1 ? '' : card(G.bfs[op.dest].c).name;
-      const extra = (op.addl ? ` · additional cost: ${RB.addlText(c)}` : '') + (op.repeat ? ' · with Repeat' : '');
+      const extra = (op.addl ? ` · additional cost: ${RB.addlText(c)}` : '') + (op.repeat ? ' · with Repeat' : '') + (op.sera ? ' · exhaust Seraphine and 3 units for {2} less' : '') + (op.hideE ? ' · pay {1} instead (Teemo)' : '') + (op.reveal && op.accel ? ' · Accelerate (enters ready)' : '');
       const label = (op.reveal ? `Reveal and play${where ? ' at ' + where : ''} (free)` : op.hide ? `Hide face down at ${where}` : c.type === 'S' ? (op.flow ? 'Cast with Flow (then it’s banished)' : 'Cast') : `Play to ${where}${op.accel ? ' · Accelerate (enters ready)' : ''}`) + extra;
-      const cost = op.reveal ? '' : RB.planPay(G, me, RB.playCost(G, me, o, op.accel, op.hide, op.addl, op.repeat));
+      const cost = op.reveal ? '' : RB.planPay(G, me, RB.playCost(G, me, o, op.accel, op.hide, op.addl, op.repeat, op));
       S.sheetOpts.push({ t: 'play', uid, ...op });
       opts.push(`<button class="btn ${opts.length ? '' : 'pri'}" data-act="sopt" data-i="${S.sheetOpts.length - 1}">${esc(label)}${cost ? ` <span class="muted" style="font-weight:400">— ${cost.exhaust.length} exhaust${cost.recycle.length ? ', recycle ' + recycleNames(G, me, cost.recycle) : ''}</span>` : ''}</button>`);
     }
@@ -4094,7 +4094,7 @@ function dragPlan(d, dest) {
   if (dest === null) return null;
   if (d.moves.length) return d.moves.map(String).includes(String(dest)) ? { t: 'move', uids: [d.uid], dest } : null;
   const fit = d.plays.filter(p => String(p.dest) === String(dest) || p.dest === -1);
-  const plain = fit.find(p => !p.accel && !p.addl && !p.repeat && !p.hide) || (fit.length === 1 ? fit[0] : null);
+  const plain = fit.find(p => !p.accel && !p.addl && !p.repeat && !p.hide && !p.sera) || (fit.length === 1 ? fit[0] : null);
   if (plain && fit.some(p => p.hide)) return 'sheet'; // a [Hidden] card dropped on your battlefield: ask whether to play it or hide it
   return plain ? Object.assign({ t: 'play', uid: d.uid }, plain) : fit.length ? 'sheet' : null;
 }
