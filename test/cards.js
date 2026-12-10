@@ -1145,4 +1145,178 @@ const spellE = (min, max, more) => RB.cards().find(c => c.type === 'S' && (c.e |
   check((e1.dmg >= 2 || e1.zone === 'trash') && (e2.dmg >= 2 || e2.zone === 'trash'), 'Renekton deals 2 to all enemy units here with 4 or fewer runes');
 }
 
+/* round 8 */
+function drainT(G, pickT, pickC) { for (let k = 0; k < 30 && (G.pend || G.prio || G.q.length); k++) { if (G.pend) { const P = G.pend; RB.act(G, P.pi, P.kind === 'choice' ? { t: 'answer', choice: pickC ? pickC(P) : 0 } : P.kind === 'target' && pickT ? { t: 'answer', uids: pickT(P) } : { t: 'answer', uids: P.kind === 'discard' ? G.P[P.pi].hand.slice(0, P.n || 1) : P.cands ? P.cands.slice(0, P.n || 1) : [] }); } else if (G.prio) RB.act(G, G.prio.pi, { t: 'pass' }); else RB.settle(G); } }
+const qOps = (G, name, key, src, pi, here) => { G.q.push(...JSON.parse(JSON.stringify(RB.card(byName(name).i).fx[key])).map(x => Object.assign(x, { ctl: pi || 0, src: src ? src.uid : null, here: here === undefined ? -1 : here }))); RB.settle(G); };
+const castT = (G, name, uids, pickC, dest) => { const s = give(G, 0, name); payFor(G, 0, s, 2); cast(G, 0, s, dest === undefined ? undefined : x => x.dest === dest); drainT(G, P => P.cands.filter(u => uids.includes(u)).slice(0, P.n || 1).concat(P.cands.some(u => uids.includes(u)) ? [] : P.cands.slice(0, 1)), pickC); return s; };
+{
+  const G = setup(); give(G, 0, 'Gemcraft Seer', 'base'); const k = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, k); cast(G, 0, k, x => x.dest === 'base');
+  let saw = false; for (let i = 0; i < 10 && !saw; i++) { if (G.pend && G.pend.kind === 'predict') saw = true; else if (G.prio) RB.act(G, G.prio.pi, { t: 'pass' }); else if (G.pend) break; else RB.settle(G); }
+  check(saw, 'Gemcraft Seer gives another unit Vision (look at the top card)');
+  const Gf = setup(); give(Gf, 0, 'Forecaster', 'base'); const m = give(Gf, 0, 'Adaptatron', 'base');
+  check(RB.kwOf(Gf, m, 'vision') && !RB.kwOf(Gf, give(Gf, 0, 'Clockwork Keeper', 'base'), 'vision'), 'Forecaster gives Mechs Vision');
+  check(RB.kwOf(G, give(G, 0, 'Laurent Bladekeeper', 'base'), 'ganking'), 'Laurent Bladekeeper has Ganking');
+}
+{
+  const G = setup(); const a = give(G, 0, 'Adaptatron', 'base'), b = give(G, 0, 'Mega-Mech', 'base'), k = give(G, 0, 'Clockwork Keeper', 'base');
+  castT(G, 'Danger Zone', []); check(a.tmp === 1 && b.tmp === 1 && !k.tmp, 'Danger Zone gives Mechs +1');
+  castT(G, 'Confront', []); const u = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, u); cast(G, 0, u, x => x.dest === 'base'); drainT(G);
+  check(!u.exh, 'Confront: units played this turn enter ready');
+}
+{
+  const G = setup(); give(G, 0, 'Clockwork Keeper', 'base').exh = true; give(G, 0, 'Clockwork Keeper', 'base').exh = true; const e = give(G, 1, 'Mega-Mech', 'base');
+  castT(G, 'High Note', [e.uid]); check(e.tmp === -2, 'High Note: -1 per exhausted unit you control (' + e.tmp + ')');
+  const f = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0);
+  castT(G, 'Against the Odds', [f.uid]); check(f.tmp === 4, 'Against the Odds: +2 per enemy unit there (' + f.tmp + ')');
+}
+{
+  const G = setup(); const c = give(G, 0, 'Pakaa Cub', 'base'); give(G, 0, 'Scorchclaw', 'base');
+  castT(G, 'Friendship', [c.uid]); check(c.tmp === 2, 'Friendship: +1 per tag among Bird, Cat, Dog, Poro (' + c.tmp + ')');
+  const m = RB.might(G, c); castT(G, 'Brawl', [c.uid]); check(c.grant.assault === m, 'Brawl: Assault equal to its Might');
+  const k = give(G, 0, 'Clockwork Keeper', 'base'); castT(G, 'Last Stand', [k.uid]); check(RB.might(G, k) === 4 && k.temp, 'Last Stand doubles Might and gives Temporary');
+  const d = give(G, 0, 'Clockwork Keeper', 'base'); castT(G, 'Dragon Form', [d.uid]); check(RB.might(G, d) === 5, 'Dragon Form: base Might becomes 5 (' + RB.might(G, d) + ')');
+  const vi = give(G, 0, 'Vi, Hotheaded', 'base'); const v0 = RB.might(G, vi); G.q.push(...RB.card(vi.c).fx.abilities[0].ops.map(x => Object.assign({}, x, { ctl: 0, src: vi.uid, here: -1 }))); RB.settle(G);
+  check(RB.might(G, vi) === 2 * v0, 'Vi, Hotheaded doubles her Might');
+}
+{
+  const G = setup(); const g = give(G, 1, 'Petricite Monument', 'base'); castT(G, 'Burn Away', [g.uid]); check(g.zone === 'banish', 'Burn Away banishes a gear (' + g.zone + ')');
+  const big = give(G, 1, 'Mega-Mech', 'base'); castT(G, 'Burn Away', [big.uid]); check(big.zone === 'base', 'Burn Away can\'t choose a unit with more than 3 Might');
+  const s = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0), b = atBf(give(G, 1, 'Mega-Mech', 'base'), 1);
+  castT(G, 'Wind and Ghosts', [s.uid]); castT(G, 'Wind and Ghosts', [b.uid]);
+  check(s.zone === 'banish' && b.zone === 'hand', 'Wind and Ghosts banishes a small unit and returns a big one');
+}
+{
+  const G = setup(); give(G, 0, 'Pakaa Cub', 'base'); const lo = give(G, 1, 'Clockwork Keeper', 'base'), hi = give(G, 1, 'Mega-Mech', 'base');
+  const s = give(G, 0, 'Public Execution'); payFor(G, 0, s); cast(G, 0, s); let cs = null;
+  for (let i = 0; i < 12; i++) { if (G.pend && G.pend.kind === 'target' && !G.pend.cands.some(u => G.O[u].ctl === 0)) { cs = G.pend.cands.slice(); break; } if (G.pend) RB.act(G, G.pend.pi, { t: 'answer', uids: G.pend.cands ? G.pend.cands.slice(0, 1) : [] }); else if (G.prio) RB.act(G, G.prio.pi, { t: 'pass' }); else RB.settle(G); }
+  check((!cs && lo.zone === 'trash' && hi.zone === 'base') || (cs && cs.includes(lo.uid) && !cs.includes(hi.uid)), 'Public Execution only kills a unit with less Might');
+  const G2 = setup(); const e = atBf(give(G2, 1, 'Clockwork Keeper', 'base'), 0); const h0 = G2.P[0].hand.length; castT(G2, 'Disintegrate', [e.uid]);
+  check(e.zone === 'trash' && G2.P[0].hand.length === h0 + 1, 'Disintegrate draws 1 when it kills');
+}
+{
+  const G = setup(); const m = give(G, 0, 'Momentary Companion', 'base'); G.turn = 1; qOps(G, 'Momentary Companion', 'play', m); G.turn = 0; check(m.temp, 'Momentary Companion gets Temporary off-turn');
+  const m2 = give(G, 0, 'Momentary Companion', 'base'); qOps(G, 'Momentary Companion', 'play', m2); check(!m2.temp, 'but not on your turn');
+  const mp = give(G, 0, 'Mushroom Pouch', 'base'); const h0 = G.P[0].hand.length; qOps(G, 'Mushroom Pouch', 'begin', mp); const d0 = G.P[0].hand.length - h0;
+  const fd = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); fd.fd = true; qOps(G, 'Mushroom Pouch', 'begin', mp);
+  check(d0 === 0 && G.P[0].hand.length === h0 + 1, 'Mushroom Pouch draws with a facedown card at a battlefield');
+}
+{
+  const G = setup(); G.P[0].hand = []; const s = give(G, 0, 'Scrapheap'); G.q.push({ op: 'discard', n: 1, ctl: 0, src: null, here: -1 }); RB.settle(G); drainT(G);
+  check(s.zone === 'trash' && G.P[0].hand.length === 1, 'Scrapheap draws 1 when discarded');
+  const s2 = give(G, 0, 'Scrapheap', 'base'); const h0 = G.P[0].hand.length; G.q.push({ op: 'kill', tg: [s2.uid], ctl: 1, src: null, here: -1 }); RB.settle(G); drainT(G);
+  check(G.P[0].hand.length === h0 + 1, 'Scrapheap draws 1 when killed');
+}
+{
+  const G = setup(); const w = give(G, 0, 'Ephemeral Ward', 'base'); const k0 = give(G, 0, 'Clockwork Keeper', 'base'); const m0 = RB.might(G, k0);
+  const u = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, u); cast(G, 0, u, x => x.dest === 'base'); drainT(G);
+  check(m0 === 4 && w.zone === 'trash', 'Ephemeral Ward: +2 Might, and it dies when you play a unit');
+  const mp = give(G, 1, 'Sumpworks Map', 'base'); const h1 = G.P[1].hand.length; G.q.push({ op: 'score', n: 1, ctl: 0, src: null, here: -1 }); RB.settle(G);
+  check(G.P[1].hand.length === h1 + 1, 'Sumpworks Map draws when an opponent scores');
+}
+{
+  const G = setup(); const f = give(G, 0, 'Raging Firebrand', 'base'); const sp = give(G, 0, 'Invert Timelines'); const e0 = RB.playCost(G, 0, sp).e;
+  qOps(G, 'Raging Firebrand', 'play', f); check(RB.playCost(G, 0, sp).e === Math.max(0, e0 - 5), 'Raging Firebrand: the next spell costs 5 less');
+  payFor(G, 0, sp); cast(G, 0, sp); const sp2 = give(G, 0, 'Invert Timelines'); check(RB.playCost(G, 0, sp2).e === e0, 'only the next spell'); drainT(G);
+  check(G.P[0].hand.length === 4 && G.P[1].hand.length === 4, 'Invert Timelines: each player has 4 cards');
+}
+{
+  const G = setup(); const b = give(G, 0, 'Brynhir Thundersong', 'base'); qOps(G, 'Brynhir Thundersong', 'play', b); check(G.P[1].noCards === G.tn && G.P[0].noCards !== G.tn, 'Brynhir: opponents can\'t play cards this turn');
+  G.P[0].noSpells = G.tn; const s = give(G, 0, 'Invert Timelines'); const u = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, s, 3);
+  check(!opts(G, 0, s).length && opts(G, 0, u).length, 'a no-spells lock stops spells but not units');
+}
+{
+  const G = setup(); const sp = give(G, 1, 'Thermo Beam'); const sp2 = give(G, 1, 'Invert Timelines');
+  const fake = (o) => { G.P[1].hand.splice(G.P[1].hand.indexOf(o.uid), 1); o.zone = 'chain'; G.chain.push({ uid: o.uid, ctl: 1, here: -1 }); };
+  fake(sp2); G.q.push({ op: 'counter', minP: 2, ctl: 0, src: null, here: -1 }); RB.settle(G); const kept = G.chain.length === 1; G.chain = []; sp2.zone = 'trash';
+  fake(sp); G.q.push({ op: 'counter', minP: 2, lockCtl: true, ctl: 0, src: null, here: -1 }); RB.settle(G);
+  check(kept && !G.chain.length && sp.zone === 'trash', 'Hush only counters a spell with Power cost 2 or more');
+  check(G.P[1].noSpells === G.tn, 'Lilting Lullaby: its controller can\'t play spells this turn');
+}
+{
+  const G = setup(); const L1 = G.O[G.P[1].legend]; L1.exh = false; const r = give(G, 0, 'Royal Entourage', 'base'); qOps(G, 'Royal Entourage', 'play', r); drainT(G, null, P => 1);
+  check(L1.exh, 'Royal Entourage can exhaust an opponent\'s legend');
+  const k = give(G, 0, 'Clockwork Keeper', 'base'); k.buff = 1; G.q.push({ op: 'buffOr', tg: [k.uid], ctl: 0, src: null, here: -1 }); RB.settle(G);
+  check(k.tmp === 2, 'Iridescent Avian: an already-buffed unit gets +2 instead');
+}
+{
+  const G = setup(); G.bfs[0].ctrl = 0; const o = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); const pg = give(G, 0, 'Peak Guardian'); payFor(G, 0, pg); cast(G, 0, pg, x => x.dest === 0); drainT(G);
+  check(pg.buff && o.buff, 'Peak Guardian buffs itself and other friendly units at its battlefield');
+  const ad = atBf(give(G, 0, 'Adaptatron', 'base'), 0); const g = give(G, 1, 'Petricite Monument', 'base'); qOps(G, 'Adaptatron', 'conquer', ad, 0, 0); drainT(G);
+  check(g.zone === 'trash' && ad.buff, 'Adaptatron kills a gear to buff itself');
+}
+{
+  const G = setup(); G.P[0].runeDeck = []; const h0 = G.P[0].hand.length; castT(G, 'Mobilize', []); check(G.P[0].hand.length === h0 + 1, 'Mobilize draws 1 when it can\'t channel');
+  const G2 = setup(); const h2 = G2.P[0].hand.length, r2 = G2.P[0].runeDeck.length; castT(G2, 'Catalyst of Aeons', []); check(G2.P[0].hand.length === h2 && G2.P[0].runeDeck.length === r2 - 2, 'Catalyst of Aeons doesn\'t draw when it channels 2');
+  const a = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); castT(G, 'En Garde', [a.uid]); check(a.tmp === 2, 'En Garde: +2 when it is your only unit there');
+}
+{
+  const G = setup(); const g = give(G, 1, 'Petricite Monument', 'base'); give(G, 1, 'Petricite Monument', 'base'); castT(G, 'Turn to Dust', [g.uid]); check(g.temp, 'Turn to Dust gives a gear Temporary');
+  const bu = give(G, 1, 'Clockwork Keeper', 'base'); const s = give(G, 0, 'Fading Memories'); payFor(G, 0, s); cast(G, 0, s); let cs = null;
+  for (let i = 0; i < 10; i++) { if (G.pend && G.pend.kind === 'target') { cs = G.pend.cands.slice(); RB.act(G, 0, { t: 'answer', uids: [g.uid] }); break; } if (G.prio) RB.act(G, G.prio.pi, { t: 'pass' }); else RB.settle(G); }
+  check(cs && !cs.includes(bu.uid) && cs.includes(g.uid), 'Fading Memories: a unit in base can\'t be chosen, a gear can');
+  drainT(G); const t = give(G, 0, 'Clockwork Keeper', 'base'); t.temp = true; const n = give(G, 0, 'Clockwork Keeper', 'base'); const h0 = G.P[0].hand.length; castT(G, "Shadow's Call", [t.uid]);
+  check(n.temp && G.P[0].hand.length === h0 + 2, "Shadow's Call picks a unit without Temporary and draws 2");
+}
+{
+  const G = setup(); const sh = atBf(give(G, 0, 'Shen, Leader of the Kinkou Order', 'base'), 0); atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); const p0 = G.P[0].pts;
+  qOps(G, 'Shen, Leader of the Kinkou Order', 'hold', sh, 0, 0); check(G.P[0].pts === p0 + 1, 'Shen, Leader: scores 1 holding with exactly one other unit');
+  atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); qOps(G, 'Shen, Leader of the Kinkou Order', 'hold', sh, 0, 0); check(G.P[0].pts === p0 + 1, 'but not with two');
+  const bl = atBf(give(G, 0, 'Blitzcrank, Impassive', 'base'), 1); qOps(G, 'Blitzcrank, Impassive', 'hold', bl, 0, 1); check(bl.zone === 'hand', 'Blitzcrank, Impassive returns to hand on hold');
+}
+{
+  const G = setup(); const na = atBf(give(G, 0, 'Nasus, Guardian of Knowledge', 'base'), 0); const e1 = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0), e2 = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); const r0 = G.P[0].runes.length;
+  G.q.push({ op: 'kill', tg: [e1.uid], ctl: 0, src: null, here: -1 }); RB.settle(G); G.q.push({ op: 'kill', tg: [e2.uid], ctl: 0, src: null, here: -1 }); RB.settle(G);
+  check(G.P[0].runes.length === r0 + 1, 'Nasus, Guardian channels once each turn when an enemy unit here dies');
+}
+{
+  const G = setup(); const op = give(G, 0, "Ol' Poro"); payFor(G, 0, op); G.P[0].tc = 3; const a = opts(G, 0, op).length; G.P[0].tc = 4;
+  check(!a && opts(G, 0, op).length, "Ol' Poro can't be played on your first three turns");
+  const e = give(G, 1, 'Mega-Mech', 'base'); e.dmg = 2; const mo = give(G, 0, 'Morgana, Vindictive', 'base'); G.q.push({ op: 'dmgMarked', tg: [e.uid], ctl: 0, src: mo.uid, here: -1 }); RB.settle(G);
+  check(e.dmg === 4, 'Morgana, Vindictive deals damage equal to the damage marked');
+}
+{
+  const G = setup(); const w = give(G, 0, 'Wuju Apprentice', 'base'); const h0 = G.P[0].hand.length; qOps(G, 'Wuju Apprentice', 'play', w); G.P[0].xp = 6; qOps(G, 'Wuju Apprentice', 'play', w);
+  check(G.P[0].hand.length === h0 + 1, 'Wuju Apprentice draws at Level 6');
+  const k = give(G, 0, 'Clockwork Keeper', 'base'); castT(G, 'Combat Experience', [k.uid]); check(k.tmp === 3, 'Combat Experience gives +3 at Level 6');
+  const c = give(G, 0, 'Concentrate'); G.P[0].xp = 0; const e0 = RB.playCost(G, 0, c).e; G.P[0].xp = 6; const e6 = RB.playCost(G, 0, c).e; G.P[0].xp = 11;
+  check(e6 === e0 - 2 && RB.playCost(G, 0, c).e === e0 - 4, 'Concentrate costs 2 less at Level 6 and 4 less at Level 11');
+}
+{
+  const G = setup(); const e = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); const fd = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 1); fd.fd = true; G.bfs[1].ctrl = 0; atBf(give(G, 0, 'Clockwork Keeper', 'base'), 1);
+  castT(G, 'Monster Harpoon', [e.uid]); check(e.dmg === 4, 'Monster Harpoon deals 4 with a facedown card (' + e.dmg + ')');
+  const G2 = setup(); const t = atBf(give(G2, 1, 'Mega-Mech', 'base'), 0); const s = give(G2, 0, 'Siphoning Strike'); runes(G2, 0, Array(7).fill(RB.card(s.c).dom[0] || 'Fury')); cast(G2, 0, s); drainT(G2);
+  check(t.dmg === 7 || t.zone === 'trash', 'Siphoning Strike deals 7 with 7 runes');
+  const G3 = setup(); const v = atBf(give(G3, 1, 'Clockwork Keeper', 'base'), 0); const r3 = G3.P[0].runes.length; G3.q.push({ op: 'dmg', n: 4, markDie: true, tg: [v.uid], ctl: 0, src: null, here: -1 }); RB.settle(G3);
+  check(v.zone === 'trash' && G3.P[0].runes.length === r3 + 1, 'Siphoning Strike: channel 1 when it dies');
+  const G4 = setup(); const at = atBf(give(G4, 1, 'Mega-Mech', 'base'), 0); G4.sd = { bf: 0, att: 1 }; G4.q.push({ op: 'dmg', n: 2, atkN: 4, tg: [at.uid], ctl: 0, src: null, here: -1 }); RB.settle(G4); G4.sd = null;
+  check(at.dmg === 4, 'Sudden Storm deals 4 to an attacking unit');
+}
+{
+  const G = setup(); const g = give(G, 1, 'Petricite Monument', 'base'); castT(G, 'Lost to the Sands', [g.uid], P => P.options.findIndex(x => /gear/.test(x)));
+  check(g.zone === 'trash', 'Lost to the Sands can kill a gear');
+  const b = give(G, 1, 'Mega-Mech', 'base'); castT(G, 'Rocket Barrage', [b.uid], P => P.options.findIndex(x => /base/.test(x))); check(b.dmg === 4, 'Rocket Barrage deals 4 to a unit in a base');
+  const e = give(G, 1, 'Mega-Mech', 'base'); castT(G, 'Mesmerize', [e.uid], P => P.options.findIndex(x => /-2/.test(x))); check(e.tmp === -2, 'Mesmerize gives an enemy unit -2');
+}
+{
+  const G = setup(); const f = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); const en = atBf(give(G, 1, 'Mega-Mech', 'base'), 0);
+  castT(G, 'For Demacia!', [], P => 0); check(RB.kwOf(G, f, 'shield') >= 2, 'For Demacia!: friendly units at the chosen battlefield get Shield 2');
+  castT(G, 'Siphon Power', [], P => 0); check(f.tmp === 1 && en.tmp === -1, 'Siphon Power: +1 friendly, -1 enemy there');
+}
+{
+  const G = setup(); atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); const e = atBf(give(G, 1, 'Mega-Mech', 'base'), 1);
+  castT(G, 'Moonfall', [e.uid]); check(e.zone === 'bf' && e.bf === 0 && e.tmp === -2, 'Moonfall pulls an enemy unit to your battlefield and gives -2');
+  const G2 = setup(); const a = atBf(give(G2, 1, 'Mega-Mech', 'base'), 0), b = atBf(give(G2, 1, 'Clockwork Keeper', 'base'), 0); b.tmp = 3;
+  castT(G2, 'Crescent Strike', [a.uid]); check(a.dmg === 4 && b.dmg === 1, 'Crescent Strike: 4 to one enemy, 1 to each other enemy there (' + a.dmg + ',' + b.dmg + ')');
+  const G3 = setup(); const u = give(G3, 0, 'Clockwork Keeper', 'base'); atBf(give(G3, 1, 'Clockwork Keeper', 'base'), 1); castT(G3, 'Cataclysm', [u.uid]);
+  check(u.zone === 'bf' && u.bf === 1 && G3.P[1].noSpells === G3.tn, 'Cataclysm moves a friendly unit to an occupied enemy battlefield and stops their spells');
+}
+{
+  const G = setup(); G.P[0].hand = []; const mm = give(G, 0, 'Mask Mother'); const k = give(G, 0, 'Clockwork Keeper', 'base'); runes(G, 0, ['Fury']);
+  G.q.push({ op: 'discard', n: 1, ctl: 0, src: null, here: -1 }); RB.settle(G); drainT(G, P => [k.uid], P => 0);
+  check(mm.zone === 'trash' && k.tmp === 2, 'Mask Mother: pay 1 when discarded to give +2');
+  const el = give(G, 0, 'Elnuk Herd', 'base'); el.wasFd = true; const d0 = G.P[0].deck.length; qOps(G, 'Elnuk Herd', 'play', el); drainT(G, P => [k.uid]);
+  check(el.zone === 'deck' && G.P[0].deck[G.P[0].deck.length - 1] === el.uid && G.P[0].deck.length === d0 + 1, 'Elnuk Herd recycles itself when played from face down');
+}
+
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
