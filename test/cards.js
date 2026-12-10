@@ -1058,4 +1058,91 @@ const spellE = (min, max, more) => RB.cards().find(c => c.type === 'S' && (c.e |
   check(RB.card(t.c).fx.attack && RB.card(t.c).fx.attack.some(o => o.op === 'might' && o.n === -1) && !manual('Siren of the Shallows').length, 'Disarm without a number gives -1');
 }
 
+/* round 7 */
+{
+  const G = setup(); const r = atBf(give(G, 0, 'Trusty Ramhound', 'base'), 0); const m0 = RB.might(G, r); atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0);
+  check(RB.might(G, r) === m0 + 1, 'Trusty Ramhound: +1 with another unit here');
+  const o = give(G, 0, 'Ornn, Forge God', 'base'); const o0 = RB.might(G, o); give(G, 0, 'Petricite Monument', 'base');
+  check(RB.might(G, o) === o0 + 1, 'Ornn, Forge God: +1 per friendly gear');
+  check(RB.kwOf(G, r, 'deflect') && RB.kwOf(G, o, 'deflect'), 'Petricite Monument gives friendly units Deflect');
+}
+{
+  const G = setup(); const w = give(G, 0, 'Wily Newtfish', 'base'); G.P[0].xpAt = G.P[0].xp || 0; const m0 = RB.might(G, w), g0 = !!RB.kwOf(G, w, 'ganking');
+  G.P[0].xp = (G.P[0].xp || 0) + 1; check(!g0 && RB.might(G, w) === m0 + 1 && RB.kwOf(G, w, 'ganking'), 'Wily Newtfish: +1 and Ganking after gaining XP');
+  const y = give(G, 0, 'Master Yi, Tempered', 'base'); G.P[0].xp = 5; const d0 = !!RB.kwOf(G, y, 'deflect'); G.P[0].xp = 6;
+  check(!d0 && RB.kwOf(G, y, 'deflect') && RB.kwOf(G, y, 'ganking'), 'Master Yi, Tempered: Deflect and Ganking at Level 6');
+}
+{
+  const G = setup(); const a = atBf(give(G, 0, 'Ancient Warmonger', 'base'), 0); const a0 = RB.kwOf(G, a, 'assault'); atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0); atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0);
+  check(RB.kwOf(G, a, 'assault') === (a0 || 0) + 2, 'Ancient Warmonger: Assault equal to enemy units here (' + RB.kwOf(G, a, 'assault') + ')');
+  const al = atBf(give(G, 0, 'Allay, Eager Admirer', 'base'), 1); const k = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 1);
+  check(RB.kwOf(G, k, 'deflect'), 'Allay gives other units here Deflect');
+  const sp = atBf(give(G, 0, 'Spiderling', 'base'), 0); const s0 = RB.might(G, sp); atBf(give(G, 0, 'Spiderling', 'base'), 0);
+  check(RB.might(G, sp) === s0 + 1, 'Spiderling: +1 per other Spiderling here');
+}
+{
+  const G = setup(); const n = give(G, 0, 'Prepared Neophyte', 'base'); const m0 = RB.might(G, n); const rv = give(G, 0, 'Revna the Lorekeeper', 'base'); rv.exh = true;
+  const sp = spellE(4, 6, c => c.fx.play.every(o => o.op === 'draw')); const s = give(G, 0, sp.name); payFor(G, 0, s); cast(G, 0, s); drain(G);
+  check(RB.might(G, n) === m0 + 4, 'Prepared Neophyte: +4 after spending 4 on a spell');
+  check(!rv.exh, 'Revna readies after a spell that cost 4 or more');
+}
+{
+  const G = setup(); const dir = give(G, 0, 'Direwing'); give(G, 0, RB.cards().find(c => c.type === 'U' && (c.tags || []).includes('Dragon') && c.name !== 'Direwing').name, 'base');
+  payFor(G, 0, dir); cast(G, 0, dir, x => x.dest === 'base'); drain(G); check(!dir.exh, 'Direwing enters ready with another Dragon');
+  const G2 = setup(); const x = give(G2, 0, 'Xin Zhao, Vigilant'); give(G2, 0, 'Clockwork Keeper', 'base'); give(G2, 0, 'Clockwork Keeper', 'base'); payFor(G2, 0, x); cast(G2, 0, x, y => y.dest === 'base'); drain(G2);
+  check(!x.exh, 'Xin Zhao, Vigilant enters ready with two other units in base');
+  const G3 = setup(); const sh = give(G3, 0, 'Shadow'); payFor(G3, 0, sh); const os = opts(G3, 0, sh); const bfo = os.find(y => y.dest !== 'base' && !y.accel && !y.hide);
+  if (bfo) { RB.act(G3, 0, Object.assign({ t: 'play', uid: sh.uid }, bfo)); drain(G3); check(!sh.exh, 'Shadow enters ready at a battlefield'); } else check(true, 'Shadow has no battlefield option here');
+}
+{
+  const G = setup(); const br = give(G, 0, 'Battering Ram'); const e0 = RB.playCost(G, 0, br).e; G.P[0].played = 2;
+  check(RB.playCost(G, 0, br).e === Math.max(1, e0 - 2), 'Battering Ram costs 1 less per card played');
+  G.P[0].played = 20; check(RB.playCost(G, 0, br).e === 1, 'to a minimum of 1');
+  const pg = give(G, 0, 'Plaza Guardian'); const p0 = RB.playCost(G, 0, pg).e; give(G, 0, 'Petricite Monument', 'base');
+  check(RB.playCost(G, 0, pg).e === p0 - 1, 'Plaza Guardian costs 1 less per gear');
+  const vd = give(G, 0, 'Void Drone', 'trash'); const vh = give(G, 0, 'Void Drone');
+  check(RB.playCost(G, 0, vd).e === Math.max(0, RB.playCost(G, 0, vh).e - 2), 'Void Drone costs 2 less from outside the hand');
+}
+{
+  const G = setup(); const d = give(G, 0, 'Diana, No Longer Human', 'base'); const rl = give(G, 0, 'Reluctant Leader', 'base'); const sc = give(G, 0, 'Sanctum Conservator', 'base'); sc.exh = true;
+  const s = give(G, 0, spellE(1, 3).name); payFor(G, 0, s); cast(G, 0, s); drain(G); check(d.tmp === 2, 'Diana, No Longer Human: +2 when you play a spell');
+  const u = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, u); cast(G, 0, u, x => x.dest === 'base'); drain(G); check(rl.tmp === 2, 'Reluctant Leader: +2 when you play another unit (' + rl.tmp + ')');
+  const G9 = setup(); const r9 = give(G9, 0, 'Reluctant Leader'); payFor(G9, 0, r9); cast(G9, 0, r9, x => x.dest === 'base'); drain(G9); check(!r9.tmp, 'but not for itself');
+  const big = give(G, 0, RB.cards().find(c => c.type === 'U' && (c.e || 0) >= 7 && !c.fx.addl && !c.fx.manual.length).name); payFor(G, 0, big); cast(G, 0, big, x => x.dest === 'base'); drain(G);
+  check(!sc.exh, 'Sanctum Conservator readies for a 7+ cost card');
+}
+{
+  const G = setup(); const sa = give(G, 0, 'Simian Ancestor', 'base'); sa.exh = true; G.q.push({ op: 'buff', tg: [sa.uid], ctl: 0, src: null, here: -1 }); RB.settle(G); drain(G);
+  check(sa.buff && !sa.exh, 'Simian Ancestor readies when buffed');
+}
+{
+  const G = setup(); const l = atBf(give(G, 0, 'Lucian, Merciless', 'base'), 0); l.exh = true;
+  G.q.push({ op: 'ready', t: { self: true }, cond: 'firstConq', ctl: 0, src: l.uid, here: 0 }); RB.settle(G); drain(G);
+  const r1 = !l.exh; l.exh = true; G.q.push({ op: 'ready', t: { self: true }, cond: 'firstConq', ctl: 0, src: l.uid, here: 0 }); RB.settle(G); drain(G);
+  check(r1 && l.exh, 'Lucian, Merciless readies only the first conquer each turn');
+}
+{
+  const G = setup(); give(G, 0, 'Clockwork Keeper', 'base').tmp = 10; give(G, 0, 'Clockwork Keeper', 'base').tmp = 10; const h0 = G.P[0].hand.length;
+  const s = give(G, 0, 'Show of Strength'); payFor(G, 0, s); cast(G, 0, s); drain(G);
+  check(G.P[0].hand.length === h0 + 2, 'Show of Strength draws 1 per Mighty unit (' + (G.P[0].hand.length - h0) + ')');
+}
+{
+  const G = setup(); const g = give(G, 0, 'Petricite Monument', 'trash'); const a = give(G, 0, 'Aspiring Engineer'); payFor(G, 0, a); cast(G, 0, a, x => x.dest === 'base'); drain(G);
+  check(G.P[0].hand.includes(g.uid), 'Aspiring Engineer returns a gear from the trash');
+  const G2 = setup(); const h1 = G2.P[1].hand.length, h0 = G2.P[0].hand.length; const sn = give(G2, 0, 'Suave Negotiator'); payFor(G2, 0, sn); cast(G2, 0, sn, x => x.dest === 'base'); drain(G2);
+  check(G2.P[0].hand.length === h0 + 1 && G2.P[1].hand.length === h1 + 1, 'Suave Negotiator: you and an opponent each draw 1');
+  const G3 = setup(); const t1 = G3.P[1].trash.length; const bs = give(G3, 0, 'Bewitching Spirit'); payFor(G3, 0, bs); cast(G3, 0, bs, x => x.dest === 'base'); drain(G3);
+  check(G3.P[1].trash.length === t1 + 1, 'Bewitching Spirit makes an opponent discard 1');
+}
+{
+  const G = setup(); runes(G, 0, ['Fury', 'Fury', 'Fury']); runes(G, 1, ['Fury', 'Fury', 'Fury', 'Fury']); G.P.forEach(q => { q.begRunes = { tn: G.tn, n: q.runes.length }; });
+  const o = give(G, 0, 'Oasis Raider', 'base'); G.q.push(...RB.card(o.c).fx.begin.map(x => Object.assign({}, x, { ctl: 0, src: o.uid, here: -1 }))); RB.settle(G); drain(G);
+  check(o.tmp === 2 && RB.kwOf(G, o, 'ganking'), 'Oasis Raider: +2 and Ganking with fewer runes than an opponent');
+}
+{
+  const G = setup(); runes(G, 0, ['Fury', 'Fury', 'Fury']); const r = atBf(give(G, 0, 'Renekton, Rage Fueled', 'base'), 0); const e1 = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0), e2 = atBf(give(G, 1, 'Clockwork Keeper', 'base'), 0);
+  G.q.push(...RB.card(r.c).fx.attack.map(x => Object.assign({}, x, { ctl: 0, src: r.uid, here: 0 }))); RB.settle(G); drain(G);
+  check((e1.dmg >= 2 || e1.zone === 'trash') && (e2.dmg >= 2 || e2.zone === 'trash'), 'Renekton deals 2 to all enemy units here with 4 or fewer runes');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
