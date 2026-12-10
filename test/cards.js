@@ -610,6 +610,7 @@ function drain(G, pick) { for (let k = 0; k < 20 && (G.pend || G.prio || G.q.len
 }
 {
   const G = setup('LeBlanc, Deceiver'); const L = legendOf(G, 0); const u = give(G, 0, 'Draven, Vanquisher', 'base'); u.zone = 'bf'; u.bf = 1;
+  { const plain = RB.cards().find(c => c.type === 'B' && c.fx && !(c.fx.bfConquer || []).length && !(c.fx.statics || []).length && c.fx.auto); if (plain) G.bfs[1].c = plain.i; } // battlefields are random; keep one with no conquer effect
   give(G, 0, 'Clockwork Keeper'); const h = G.P[0].hand.length; RB.conquer(G, 0, 1);
   drain(G, P => 0);
   const r = Object.values(G.O).find(x => x && x.tok && x.zone === 'bf' && x.bf === 1 && x.ctl === 0);
@@ -1705,6 +1706,30 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
   const ah = RB.cards().find(c => c.name === 'Abandoned Hall');
   if (ah) { G = setup(); G.bfs[0].c = ah.i; const hu = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); castT(G, 'Party Favors', []); check(hu.tmp === 1, 'Abandoned Hall: playing a spell gives your unit there +1'); }
   check(RB.card(byName('Overzealous Fan').i).fx.defend && RB.card(byName('Dune Surfer').i).fx.statics.some(x => x.k === 'ignoreTank'), 'Overzealous Fan and Dune Surfer are automatic');
+}
+
+/* round 13 */
+{
+  // Gearhead: Equipment gives double its base might bonus
+  let G = setup(); const gh = give(G, 0, 'Gearhead', 'base'); const m0 = RB.might(G, gh); gh.eq = 2; check(RB.might(G, gh) === m0 + 4, 'Gearhead doubles its Equipment bonus');
+  // Marai Spire: Repeat costs {1} less while you control it
+  const rep = RB.cards().find(c => c.kw && c.kw.repeat && c.kw.repeat.e >= 1 && c.type === 'S'), ms = RB.cards().find(c => c.name === 'Marai Spire');
+  if (rep && ms) { G = setup(); const r = give(G, 0, rep.name); const c0 = RB.playCost(G, 0, r, false, false, false, true).e; G.bfs[0].c = ms.i; G.bfs[0].ctrl = 0; check(RB.playCost(G, 0, r, false, false, false, true).e === c0 - 1, 'Marai Spire: Repeat costs 1 less'); }
+  // Heisho: Deflect is ignored for things there
+  const hs = RB.cards().find(c => c.name === 'Heisho, Shell of the World'), dfc = RB.cards().find(c => c.type === 'U' && c.kw && c.kw.deflect);
+  if (hs && dfc) { G = setup(); const d = atBf(give(G, 1, dfc.name, 'base'), 0); check(RB.kwOf(G, d, 'deflect') > 0, 'a Deflect unit has Deflect'); G.bfs[0].c = hs.i; check(RB.kwOf(G, d, 'deflect') === 0, 'Heisho: Deflect is ignored there'); }
+  // Affectionate Poro: unhurt after combat, draw 1
+  G = setup(); const po = atBf(give(G, 0, 'Affectionate Poro', 'base'), 0); const h0 = G.P[0].hand.length; G.cmb = { bf: 0, att: 0, dSeat: 1, A: [po.uid], D: [], toD: {}, toA: {} }; RB.combatFinish(G);
+  check(G.P[0].hand.length === h0 + 1, 'Affectionate Poro draws 1 after an unhurt combat');
+  G = setup(); const po2 = atBf(give(G, 0, 'Affectionate Poro', 'base'), 0); hit(G, po2, 1); const h1 = G.P[0].hand.length; G.cmb = { bf: 0, att: 0, dSeat: 1, A: [po2.uid], D: [], toD: {}, toA: {} }; RB.combatFinish(G);
+  check(G.P[0].hand.length === h1, 'but not if it was dealt damage this turn');
+  // Prize of Progress: +1 when you use a gear ability
+  G = setup(); const pp = give(G, 0, 'Prize of Progress', 'base'); const ab = give(G, 0, 'Arena Bar', 'base'); const ex = give(G, 0, 'Clockwork Keeper', 'base'); ex.exh = true;
+  useAb(G, 0, ab); drainT(G, P => [ex.uid]); check(pp.tmp === 1, 'Prize of Progress gets +1 when a gear ability is used');
+  G = setup(); const pq = give(G, 0, 'Prize of Progress', 'base'); const sc = give(G, 0, 'Sky Cruiser', 'base'); give(G, 0, RB.cards().find(c => c.type === 'G' && c.kw.equipCost).name); atBf(give(G, 1, 'Mega-Mech', 'base'), 0); runes(G, 0, ['Fury', 'Fury']);
+  useAb(G, 0, sc); drainT(G); check(pq.tmp === 0, 'but not for a unit ability');
+  // Fretful Feline: +2 when it becomes ready
+  G = setup(); const ff = give(G, 0, 'Fretful Feline', 'base'); ff.exh = true; G.lastTg = [ff.uid]; runOps(G, [{ op: 'ready', t: { prev: true } }]); check(ff.tmp === 2 && !ff.exh, 'Fretful Feline gets +2 when it becomes ready');
 }
 
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

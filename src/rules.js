@@ -83,7 +83,7 @@ function makeGearTokens(G, pi, name, n, ready, here, sn) {
 }
 /* battlefields a gear token with [Deploy] can be played to: ones you control or nobody controls */
 function deployBfs(G, pi) { return G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl === pi || (G.bfs[i].ctrl === null && !allyBlocked(G, pi, i))); }
-function resetObj(o) { Object.assign(o, { emp: false, eq: 0, eqB: undefined, by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined, so: undefined, tkw: undefined, flour: undefined, noMoveTn: undefined, dblTn: undefined, grimTn: undefined, shroudTn: undefined, mvTn: undefined, mvN: 0, decTn: undefined, swTn: undefined, banTn: undefined, guilTn: undefined }); }
+function resetObj(o) { Object.assign(o, { emp: false, eq: 0, eqB: undefined, by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined, so: undefined, tkw: undefined, flour: undefined, noMoveTn: undefined, dblTn: undefined, grimTn: undefined, shroudTn: undefined, mvTn: undefined, mvN: 0, decTn: undefined, swTn: undefined, banTn: undefined, guilTn: undefined, hurtTn: undefined }); }
 
 function newGame(decks, opts) {
   const n = decks.length;
@@ -216,6 +216,7 @@ function kwOf(G, o, k) {
   if (STACK_KW.includes(k)) return kwSum(G, o, k);
   const c = C(o);
   // round 9: Watchful Curator ("Your gear have [Deflect].")
+  if (k === 'deflect' && G && G.bfs && o.zone === 'bf' && bfStat(G, o.bf, 'noDeflectHere').length) return 0; // round 13: Heisho, Shell of the World
   if (k === 'deflect' && c.type === 'G' && G && G.O && inPlay(o) && !o.fd && friendlySrcs(G, o.ctl).some(x => C(x).fx.statics.some(s => s.k === 'gearDeflect'))) return Math.max(1, c.kw.deflect || 0);
   if (o.grant && o.grant[k]) return o.grant[k];
   if (o.tkw && o.tkw[k]) return o.tkw[k];
@@ -279,6 +280,7 @@ function might(G, o, role) {
   let m = (o.mb !== undefined ? o.mb : c.m) + (o.buff ? (c.fx.statics.some(s => s.k === 'anyBuffs') ? o.buff : 1) + (G && G.P && G.P[o.ctl] && G.P[o.ctl].buffPlusTn === G.tn ? 1 : 0) : 0) + o.eq;
   // Brutalizer: the unit it was attached to this turn has +2 Might on top of the Equipment's +1
   if (o.eq) m += 2 * brutal(G, o);
+  if (o.eq && c.fx.statics.some(s => s.k === 'eqDouble')) m += o.eq; // round 13: Gearhead
   for (const s of c.fx.statics) if (s.k === 'level' && p.xp >= s.lv) m += s.n;
   if (o.emp && c.fx.empM) m += c.fx.empM;
   const srcs = all(G, x => inPlay(x) && x.ctl === o.ctl && !x.fd).concat(p.legend ? [G.O[p.legend]] : []);
@@ -559,7 +561,7 @@ function playCost(G, pi, o, accel, hide, addl, repeat, x) {
     }
     if (A.cost) { addCost(A.cost); if (A.opt) ezCut(A.cost); }
   }
-  if (repeat && c.kw.repeat) { addCost(c.kw.repeat); ezCut(c.kw.repeat); }
+  if (repeat && c.kw.repeat) { addCost(c.kw.repeat); ezCut(c.kw.repeat); G.bfs.forEach((b, i) => { if (b.ctrl === pi) for (const st of bfStat(G, i, 'repeatCut')) e = Math.max(0, e - st.n); }); } // Marai Spire
   if (accel) { e += 1; reqs.push({ doms: c.dom.length ? [c.dom[0]] : DOMAINS, n: 1 }); ezCut({ e: 1, p: { x: 1 } }); }
   if (powAdd) reqs.push({ doms: DOMAINS, n: powAdd });
   while (powCut > 0 && reqs.some(r => r.n > 0)) { const r = reqs.find(q => q.n > 0 && q.doms.length === DOMAINS.length) || reqs.find(q => q.n > 0); r.n--; powCut--; }
@@ -1275,6 +1277,7 @@ function useAbility(G, pi, uid, i) {
   log(G, `${G.names[pi]} uses ${C(o).name.split(',')[0]}: ${a.text.replace(/\{[^}]+\}[, ]*/g, '').replace(/^[:\s]+/, '')}${paid ? ' (' + paid + ')' : ''}`, pi);
   const here = o.zone === 'bf' ? o.bf : -1;
   bigPlayWatch(G, pi, o, 'abil', a.cost.e || 0);
+  if (C(o).type === 'G') for (const x of all(G, y => inPlay(y) && isUnit(y) && !y.fd && y.ctl === pi && C(y).fx.statics.some(st => st.k === 'gearAbilM'))) { x.tmp += 1; log(G, `${nm(x)} gets +1 might this turn (a gear ability was used).`, pi); } // Prize of Progress
   if (a.cost.killThis) die(G, o);
   if (a.manual.length) { log(G, `✋ Resolve by hand — ${a.manual.join(' ')}`, pi); G.manualFlag = (G.manualFlag || 0) + 1; }
   // Abilities go on the chain like spells, so other players get a chance to react.
@@ -1669,6 +1672,8 @@ function combatFinish(G) {
     log(G, `Both sides survive; the attackers fall back to base.`);
   } else log(G, `Both sides are wiped out.`);
   for (const o of witnesses) if (inPlay(o)) empower(G, o, o.ctl);
+  // round 13: Affectionate Poro
+  for (const o of A.concat(D)) if (inPlay(o) && o.hurtTn !== G.tn && C(o).fx.statics.some(st => st.k === 'poroDraw')) { log(G, `${nm(o)} came out of combat unhurt, so ${G.names[o.ctl]} draws 1.`, o.ctl); draw(G, o.ctl, 1); }
 }
 /* has pi's team already scored battlefield i this turn (or may not score it: 2v2, held by a teammate at the scoring step)? */
 function cantScore(G, pi, i) {
@@ -1808,8 +1813,11 @@ function condOk(G, op) {
 /* Counter Strike: "The next time that unit would be dealt damage this turn, prevent it." Returns the damage actually dealt. */
 /* damage, after prevention: Unyielding Spirit (no spell or ability damage this turn), Esteemed Hierophant (none from enemy
    spells and abilities while its controller has 7+ runes), Counter Strike (the next hit, all of it), Ki Barrier (the next N) */
+// round 13: Fretful Feline ("When I become ready, give me +2 might this turn.")
+function readyHook(G, o) { if (isUnit(o) && inPlay(o)) for (const st of C(o).fx.statics) if (st.k === 'readyM') { o.tmp += st.n; log(G, `${nm(o)} becomes ready and gets +${st.n} might this turn.`, o.ctl); } }
 function hurt(G, o, n, src) {
   const r = hurt0(G, o, n, src);
+  if (r > 0) o.hurtTn = G.tn;
   if (r > 0 && o.guilTn === G.tn && inPlay(o)) { o.guilTn = undefined; log(G, `${nm(o)} took damage: Noxian Guillotine kills it.`, o.ctl); o.dmg = Math.max(o.dmg, 999); }
   return r;
 }
@@ -2254,7 +2262,7 @@ function runOp(G, op0) {
       if (G.bots[pi]) { const P = G.pend; G.pend = null; resolveChoice(G, pi, P, 0); }
       break;
     }
-    case 'ready': for (const o of T) { if (wardenStop(G, o)) { log(G, `Mageseeker Warden: ${nm(o)} can't be readied.`, pi); continue; } o.exh = false; log(G, `${nm(o)} readies.`, pi); } break;
+    case 'ready': for (const o of T) { if (wardenStop(G, o)) { log(G, `Mageseeker Warden: ${nm(o)} can't be readied.`, pi); continue; } if (o.exh) readyHook(G, o); o.exh = false; log(G, `${nm(o)} readies.`, pi); } break;
     case 'exhaust': for (const o of T) { exhaustObj(G, o); log(G, `${nm(o)} is exhausted.`, pi); } break;
     case 'heal': for (const o of T) { o.dmg = 0; o.by = undefined; } break;
     case 'moveEq': {
@@ -2506,7 +2514,7 @@ function runOp(G, op0) {
     }
     case 'empower': for (const o of T) empower(G, o, pi); break;
     case 'nextReady': p.nextReady = G.tn; log(G, `${sn}: the next unit ${G.names[pi]} plays this turn enters ready.`, pi); break;
-    case 'readyIt': { const o = G.O[op.uid]; if (o && inPlay(o) && o.exh) { o.exh = false; log(G, `${sn} readies ${nm(o)}.`, pi); } break; }
+    case 'readyIt': { const o = G.O[op.uid]; if (o && inPlay(o) && o.exh) { readyHook(G, o); o.exh = false; log(G, `${sn} readies ${nm(o)}.`, pi); } break; }
     case 'disempower': for (const o of T) if (o.emp) { o.emp = false; log(G, `${nm(o)} is disempowered.`, pi); } break;
     case 'banishU': for (const o of T) { log(G, `${sn} banishes ${nm(o)}.`, pi); leftBoard(G, o, o.ctl); trashObj(G, o); if (!o.tok) { banishCard(G, o); if (op.lock && src) src.lock = o.uid; } } break;
     // Tomb-Raider Barbara: "if you control 7 or more runes, choose an enemy gear. If it's [Empowered], disempower it. Otherwise, kill it."
@@ -2991,7 +2999,7 @@ function startTurn(G, pi) {
   p.begHand = { tn: G.tn, n: p.hand.length }; // Jinx, Loose Cannon checks the hand as the Beginning Phase starts, before the draw
   log(G, `— Turn ${G.tn}: ${G.names[pi]} —`, pi);
   for (const r of p.runes) r.exh = false;
-  for (const o of all(G, x => (inPlay(x) || x.zone === 'legend') && x.ctl === pi)) o.exh = false;
+  for (const o of all(G, x => (inPlay(x) || x.zone === 'legend') && x.ctl === pi)) { if (o.exh) readyHook(G, o); o.exh = false; }
   for (const o of all(G, x => inPlay(x) && x.ctl === pi && (C(x).kw.temporary || x.temp))) { log(G, `${nm(o)} expires (temporary).`, pi); die(G, o); }
   const L = p.legend && G.O[p.legend];
   G.P.forEach(q => { q.begRunes = { tn: G.tn, n: q.runes.length }; }); // Forsaken Baccai, Oasis Raider: rune counts at the start of the Beginning Phase

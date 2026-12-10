@@ -405,6 +405,10 @@ const CFX = {
   'Mageseeker Warden': { when: /opponents can only play units to their base/i, f: fx => { fx.statics.push({ k: 'wardenBase' }, { k: 'wardenNoReady' }); fx.manual = []; } },
   'Sandstone Chimera': { when: /players only channel 1 rune at the start of their Channel Phase/i, f: fx => { fx.statics.push({ k: 'channelOne' }); fx.manual = []; } },
   'Otterpus': { when: /during their first or second turn, they draw 1 instead/i, f: fx => { fx.statics.push({ k: 'otterpus' }); fx.manual = []; } },
+  'Gearhead': { when: /double its base Might bonus/i, f: fx => { fx.statics.push({ k: 'eqDouble' }); fx.manual = []; } },
+  'Affectionate Poro': { when: /if I haven't been dealt damage this turn, draw 1/i, f: fx => { fx.statics.push({ k: 'poroDraw' }); fx.manual = []; } },
+  'Prize of Progress': { when: /activated ability of a gear, give me \+1/i, f: fx => { fx.statics.push({ k: 'gearAbilM', n: 1 }); fx.manual = []; } },
+  'Fretful Feline': { when: /When I become ready, give me \+2/i, f: fx => { fx.statics.push({ k: 'readyM', n: 2 }); fx.manual = []; } },
   'Dune Surfer': { when: /You ignore \[Tank\] while assigning combat damage here/i, f: fx => { fx.statics.push({ k: 'ignoreTank' }); fx.manual = []; } },
   "Kai'Sa, Rebel": { when: /While I'm in a showdown, your spells have \[Reaction\]/i, f: fx => { fx.statics.push({ k: 'sdReaction' }); unman(fx, /in a showdown/); } },
   'Perched Grimwyrm': { when: /Play me only to a battlefield you conquered this turn/i, f: fx => { fx.statics.push({ k: 'onlyConq' }); fx.manual = []; } },
@@ -453,6 +457,8 @@ const BFX = {
   'Valley of Idols': { statics: [{ k: 'playBuff' }] },
   'Black Rose Sanctum': { statics: [{ k: 'dieRecruit' }] },
   "Ripper's Bay": { statics: [{ k: 'ripperBay' }] },
+  'Marai Spire': { statics: [{ k: 'repeatCut', n: 1 }] },
+  'Heisho, Shell of the World': { statics: [{ k: 'noDeflectHere' }] },
   'Abandoned Hall': { statics: [{ k: 'hallSpell' }] }, // When a player plays a spell, they may give a unit they control here +1 might this turn // "When a unit here is returned to a player's hand, that player may pay {1} to channel 1 rune exhausted."
 };
 function applyBfx(c) {
