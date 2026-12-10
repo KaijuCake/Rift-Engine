@@ -3922,7 +3922,7 @@ function openCard(uid) {
     for (const op of RB.playOptions(G, me, uid)) {
       const pit = c.fx && c.fx.addBf && op.dest === 'base' && !G.bfs.some(b => card(b.c).name === c.fx.addBf || RB.normName(card(b.c).name) === RB.normName(c.fx.addBf));
       const where = pit ? c.fx.addBf + ' (new battlefield)' : op.dest === 'base' ? 'base' : op.dest === -1 ? '' : card(G.bfs[op.dest].c).name;
-      const extra = (op.addl ? ` · additional cost: ${RB.addlText(c)}` : '') + (op.repeat ? ' · with Repeat' : '') + (op.sera ? ' · exhaust Seraphine and 3 units for {2} less' : '') + (op.hideE ? ' · pay {1} instead (Teemo)' : '') + (op.reveal && op.accel ? ' · Accelerate (enters ready)' : '');
+      const extra = (op.addl ? ` · additional cost: ${RB.addlText(c)}` : '') + (op.repeat ? ' · with Repeat' : '') + (op.sera ? ' · exhaust Seraphine and 3 units for {2} less' : '') + (op.hideE ? ' · pay {1} instead (Teemo)' : '') + (op.reveal && op.accel ? ' · Accelerate (enters ready)' : '') + (op.roost ? ' · pay {A}{A} more (Dragon Roost)' : '') + (op.ban ? ' · from banishment' : '') + (op.flow && c.type === 'U' ? ' · from the trash' : '');
       const label = (op.reveal ? `Reveal and play${where ? ' at ' + where : ''} (free)` : op.hide ? `Hide face down at ${where}` : c.type === 'S' ? (op.flow ? 'Cast with Flow (then it’s banished)' : 'Cast') : `Play to ${where}${op.accel ? ' · Accelerate (enters ready)' : ''}`) + extra;
       const cost = op.reveal ? '' : RB.planPay(G, me, RB.playCost(G, me, o, op.accel, op.hide, op.addl, op.repeat, op));
       S.sheetOpts.push({ t: 'play', uid, ...op });
@@ -4077,14 +4077,14 @@ function openTrash(pi) {
   const order = [me].concat(others(G, me));
   const tabs = order.map(q => `<button class="chip" data-act="trash" data-p="${q}" aria-pressed="${q === pi}" style="--sc:${seatColor(G, q, me)}">${esc(q === me && !(S.net && S.net.role === 'spec') ? 'Yours' : G.names[q])} <b>${G.P[q].trash.length}</b></button>`).join('');
   const list = G.P[pi].trash.slice().reverse();
-  const tcard = (u, k) => { const o = G.O[u], c = card(o.c); const fl = pi === me && RB.playOptions(G, me, u).some(x => x.flow); return `<button class="tcard" data-act="tcard" data-u="${u}" data-p="${pi}" title="${esc(c.name)}">${S.art && c.img ? img(c, 300) : `<span class="tct" style="${domStyle(c)}"><b>${esc(c.name)}</b><small>${rt(c.text).slice(0, 400)}</small></span>`}${k === 0 ? '<span class="tnew">Newest</span>' : ''}${fl ? '<span class="tnew tflow">Flow</span>' : ''}</button>`; };
+  const tcard = (u, k) => { const o = G.O[u], c = card(o.c); const fl = pi === me && RB.playOptions(G, me, u).some(x => x.flow || x.ban); return `<button class="tcard" data-act="tcard" data-u="${u}" data-p="${pi}" title="${esc(c.name)}">${S.art && c.img ? img(c, 300) : `<span class="tct" style="${domStyle(c)}"><b>${esc(c.name)}</b><small>${rt(c.text).slice(0, 400)}</small></span>`}${k === 0 ? '<span class="tnew">Newest</span>' : ''}${fl ? '<span class="tnew tflow">Flow</span>' : ''}</button>`; };
   const cards = list.map(tcard).join('');
   const ban = (G.P[pi].banish || []).filter(u => G.O[u]).slice().reverse();
   openSheet(`<h2 class="cn">${esc(poss(G.names[pi]))} trash <small class="muted" style="font-size:16px">${list.length} card${list.length === 1 ? '' : 's'}, newest first</small></h2>
     <div class="chips" role="group" aria-label="Whose trash" style="margin:8px 0 10px">${tabs}</div>
     <div class="tgrid">${cards || '<p class="muted">Empty</p>'}</div>${ban.length ? `
     <h3 class="cn" style="margin:14px 0 6px">Banished <small class="muted">${ban.length}</small></h3><div class="tgrid">${ban.map(u => tcard(u, -1)).join('')}</div>` : ''}
-    <p class="muted" style="font-size:13px;margin:10px 0 0">Tap a card to read it${pi === me ? '. Spells with Flow can be cast from here, and Hand tools can banish a card' : ''}.</p>
+    <p class="muted" style="font-size:13px;margin:10px 0 0">Tap a card to read it${pi === me ? '. Spells with Flow, and cards you may play from banishment, can be played from here, and Hand tools can banish a card' : ''}.</p>
     <div class="row" style="margin-top:14px"><button class="btn" data-act="plays">Recent plays</button><button class="btn" data-act="close">Close</button></div>`);
   S.sheetKind = 'trash';
 }

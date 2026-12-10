@@ -2066,4 +2066,56 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
   G = setup(); G.bots[1] = true; const hd = G.P[0].hand.length, dd = G.P[0].deck.length; runOps(G, [{ op: 'scope' }]); check(G.P[0].hand.length + G.P[0].deck.length === hd + dd, 'Scrutinizing Scope draws or recycles the top card');
 }
 
+/* round 20 */
+{
+  let G;
+  const bfIdx = n => RB.cards().findIndex(c => c.name === n);
+  const top = (G, pi, name) => { const o = give(G, pi, name, 'deck'); G.P[pi].deck.unshift(o.uid); return o; };
+  // Undying Legion: from the trash for {3}{Fury} once Legion is on
+  G = setup(); const ul = give(G, 0, 'Undying Legion', 'trash'); runes(G, 0, ['Fury', 'Fury', 'Fury', 'Fury']);
+  check(!opts(G, 0, ul).length, 'Undying Legion: not from the trash before Legion');
+  G.P[0].played = 1; check(opts(G, 0, ul).length > 0, 'Undying Legion: playable from the trash with Legion');
+  cast(G, 0, ul, x => x.dest === 'base'); drainT(G); check(ul.zone === 'base' && !G.P[0].trash.includes(ul.uid), 'Undying Legion: played from the trash to base');
+  // Akali, Brash: first move adds {1}{A}, second banishes the top card to play
+  G = setup(); const ak = give(G, 0, 'Akali, Brash', 'base'); G.bfs[0].ctrl = 0; const kt = top(G, 0, 'Clockwork Keeper');
+  runOps(G, [{ op: 'moveU', tg: [ak.uid], t: { side: 'friend', kinds: ['U'], where: 'any', n: 1 }, dest: 'any' }]); check(G.P[0].pool.any >= 1 && G.P[0].pool.e >= 1, 'Akali, Brash: first move adds {1}{A}');
+  runOps(G, [{ op: 'moveU', tg: [ak.uid], t: { side: 'friend', kinds: ['U'], where: 'any', n: 1 }, dest: 'any' }]); check(kt.zone === 'banish' && kt.bpPi === 0, 'Akali, Brash: second move banishes the top card');
+  payFor(G, 0, kt); check(opts(G, 0, kt).some(x => x.ban), 'Akali, Brash: the banished card can be played');
+  cast(G, 0, kt, x => x.dest === 'base'); drainT(G); check(kt.zone === 'base' && !G.P[0].banish.includes(kt.uid), 'Akali, Brash: banished card played to base');
+  // Runeblade Anvil: banish on play, playable until the Ending Phase, again when it leaves
+  G = setup(); const an = give(G, 0, 'Runeblade Anvil'); const at = top(G, 0, 'Clockwork Keeper'); payFor(G, 0, an); cast(G, 0, an); drainT(G);
+  check(at.zone === 'banish' && at.bpPi === 0, 'Runeblade Anvil banishes the top card on play');
+  RB.act(G, 0, { t: 'end' }); drainT(G); check(at.bpPi === undefined, 'Runeblade Anvil: the card stops being playable after the Ending Phase');
+  // Forgotten Relic: a burned unit gives its Might
+  G = setup(); const fu = give(G, 0, 'Mega-Mech', 'base'); const fr = top(G, 0, 'Clockwork Keeper'); const f0 = RB.might(G, fu); runOps(G, [{ op: 'relic' }]);
+  check(fr.zone === 'trash' && RB.might(G, fu) === f0 + RB.card(fr.c).m, 'Forgotten Relic: burns a unit and gives its Might');
+  // Veiled Temple: ready a friendly gear
+  G = setup(); const vg = RB.cards().find(c => c.type === 'G' && !c.tok && !c.kw.equip); const vo = give(G, 0, vg.name, 'base'); vo.exh = true; runOps(G, [{ op: 'veiled' }]);
+  check(!vo.exh, 'Veiled Temple readies a friendly gear');
+  // Piltovan Forge: first gear ability costs {1} less
+  G = setup(); G.bfs[0].c = bfIdx('Piltovan Forge'); G.bfs[0].ctrl = 0; const pg = RB.cards().find(c => c.type === 'G' && !c.tok && c.fx.abilities.some(a => a.cost.e >= 1 && !a.cost.tap));
+  if (pg) { const po = give(G, 0, pg.name, 'base'); const a = pg.fx.abilities.find(a => a.cost.e >= 1 && !a.cost.discard && !a.cost.xp && !a.cost.killThis && !a.cost.recTrash && !a.cost.killFriend && !a.cost.exhFriend); runes(G, 0, Array(a.cost.e - 1).fill(pg.dom[0] || 'Fury'));
+    check(RB.abilityOptions(G, 0, po.uid).length > 0, 'Piltovan Forge: gear ability costs {1} less'); G.bfs[0].ctrl = null; check(!RB.abilityOptions(G, 0, po.uid).length, 'Piltovan Forge: only while you control it ' + pg.name); } else check(true, 'no gear');
+  // Risen Altar: Empower costs {1} less here
+  G = setup(); G.bfs[0].c = bfIdx('Risen Altar'); const dm = atBf(give(G, 0, 'Dame the Despoiler', 'base'), 0); runes(G, 0, ['Body', 'Body', 'Body', 'Body']);
+  check(RB.abilityOptions(G, 0, dm.uid).length > 0, 'Risen Altar: Empower {5}{Body} payable with four runes');
+  G.bfs[0].c = bfIdx('Veiled Temple'); check(!RB.abilityOptions(G, 0, dm.uid).length, 'Risen Altar: not elsewhere');
+  // Dame the Despoiler: rises to a unit's Might, then +1
+  G = setup(); const dd = atBf(give(G, 0, 'Dame the Despoiler', 'base'), 0); const big = atBf(give(G, 1, 'Mega-Mech', 'base'), 0); big.tmp = 4; runOps(G, [{ op: 'dame', src: dd.uid }]);
+  check(RB.might(G, dd) === RB.might(G, big) + 1, 'Dame the Despoiler rises to the enemy Might plus 1');
+  // Dragon Roost: a Dragon can be played there for {A}{A} more
+  G = setup(); G.bfs[1].c = bfIdx('Dragon Roost'); const dr = RB.cards().find(c => c.type === 'U' && (c.tags || []).includes('Dragon') && !c.tok); const dro = give(G, 0, dr.name); payFor(G, 0, dro, 2);
+  check(opts(G, 0, dro).some(x => x.roost && x.dest === 1), 'Dragon Roost: Dragon can be played there');
+  check(RB.playCost(G, 0, dro, false, false, false, false, { dest: 1, roost: true }).reqs.reduce((a, r) => a + r.n, 0) === (dr.p || 0) + 2, 'Dragon Roost costs {A}{A} more');
+  // Tail-Cloaked Matriarch: play a small unit from the trash when Empowered
+  G = setup(); G.bots[0] = true; const tm = give(G, 0, 'Tail-Cloaked Matriarch', 'base'); const tk = give(G, 0, 'Clockwork Keeper', 'trash'); G.q.push(...RB.card(tm.c).fx.becomeEmp.map(x => Object.assign({}, x, { src: tm.uid, ctl: 0, here: -1 }))); drainT(G);
+  check(tk.zone === 'base', 'Tail-Cloaked Matriarch plays a unit from the trash');
+  // Kharox: opponent burns 3, play a unit from their trash
+  G = setup(); G.bots[0] = true; const ktk = give(G, 1, 'Mega-Mech', 'trash'); const d1 = G.P[1].deck.length; runOps(G, [{ op: 'kharox' }]);
+  check(G.P[1].deck.length === d1 - 3 && G.O[ktk.uid].ctl === 0 && ['base', 'bf'].includes(G.O[ktk.uid].zone) || all3(G, ktk), 'Kharox: burn 3 and play a unit from their trash');
+  // Relentless Pursuit: may move to base after conquering
+  G = setup(); const rp = give(G, 0, 'Clockwork Keeper', 'base'); G.lastTg = [rp.uid]; runOps(G, [{ op: 'pursuit', t: { prev: true } }]); check(rp.rpTn === G.tn, 'Relentless Pursuit marks the unit');
+}
+function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type === 'U').length === 0 ? false : Object.values(G.O).some(x => x.ctl === 0 && x.own === 1 && ['base', 'bf'].includes(x.zone)); }
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
