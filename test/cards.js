@@ -1960,4 +1960,62 @@ const hit = (G, o, n) => { G.lastTg = [o.uid]; runOps(G, [{ op: 'dmg', n, t: { p
   check(cb.zone === 'bf' && cf.zone === 'bf' && cf.bf === cb.bf, 'Call to Battle: the opponent moves a unit to the same battlefield');
 }
 
+/* round 18 */
+{
+  const all = G => Object.values(G.O), eqName = () => RB.cards().find(c => c.type === 'G' && !c.tok && !c.kw.deploy && !c.p && (c.e || 0) >= 1 && !/Gold/.test(c.name)).name;
+  // Udyr, Wildman: spend his buff, each mode once a turn
+  let G = setup(); const ud = atBf(give(G, 0, 'Udyr, Wildman', 'base'), 0); ud.buff = 1; ud.exh = true; G.bots[0] = true;
+  runOps(G, [{ op: 'udyr', src: ud.uid, ctl: 0, here: 0 }]); check(ud.udyrSet.length === 1, 'Udyr, Wildman: a mode is chosen and remembered');
+  const firstMode = ud.udyrSet[0]; runOps(G, [{ op: 'udyr', src: ud.uid, ctl: 0, here: 0 }]); check(ud.udyrSet.length === 2 && ud.udyrSet[1] !== firstMode, "Udyr, Wildman: the next use can't repeat it");
+  ud.buff = 0; check(RB.abilityOptions(G, 0, ud.uid).length === 0, 'Udyr, Wildman needs a buff to spend');
+  // Crescent Guardian: the {Chaos} option only after a spell
+  G = setup(); const cg = give(G, 0, 'Crescent Guardian'); payFor(G, 0, cg, 2); check(!opts(G, 0, cg).some(x => x.addl), 'Crescent Guardian: no extra-cost option before a spell');
+  G.P[0].spTn = G.tn; check(opts(G, 0, cg).some(x => x.addl), 'Crescent Guardian: {Chaos} to enter ready once a spell was played'); cast(G, 0, cg, x => x.addl && x.dest === 'base'); drainT(G); check(!cg.exh, 'Crescent Guardian enters ready');
+  // Gust Monk
+  G = setup(); G.bots[0] = true; const gm = give(G, 0, 'Gust Monk', 'base'); const tr = give(G, 1, 'Mega-Mech', 'trash'); G.P[1].trash.push(tr.uid); runOps(G, [{ op: 'gustMonk', src: gm.uid }]);
+  check(tr.zone === 'banish' && all(G).some(x => (x.grant || {}).assault === 2), 'Gust Monk banishes a trash card and gives Assault 2');
+  // Spirit of the Forge
+  G = setup(); const sf = give(G, 0, 'Spirit of the Forge'); const gg = give(G, 0, eqName(), 'base'); payFor(G, 0, sf, 2); cast(G, 0, sf, x => x.addl && x.dest === 'base'); drainT(G, P => [gg.uid]);
+  check(gg.zone === 'hand' && !sf.exh && sf.tmp === (RB.card(gg.c).e || 0), 'Spirit of the Forge: returns a gear, enters ready with +might equal to its cost');
+  // Jayce, Hammer in Hand
+  G = setup(); G.bots[0] = true; const jy = give(G, 0, 'Jayce, Hammer in Hand', 'base'); jy.exh = true; runOps(G, [{ op: 'ready', t: { self: true }, src: jy.uid }]); check(RB.kwOf(G, jy, 'assault') === 2 && !RB.kwOf(G, jy, 'ganking'), 'Jayce: becoming ready gives one choice');
+  // Ravenbloom Prefect
+  G = setup(); G.bots[1] = true; const pf = give(G, 1, 'Ravenbloom Prefect', 'base'); const bigG = RB.cards().find(c => c.type === 'G' && (c.e || 0) >= 3 && !c.tok && !c.kw.deploy && !c.p); const pg = give(G, 0, bigG.name); payFor(G, 0, pg, 2); cast(G, 0, pg); drainT(G);
+  check(pf.zone === 'banish' && pg.zone === 'banish', 'Ravenbloom Prefect banishes itself and the gear');
+  // Altar of Blood
+  G = setup(); G.bfs[0].c = RB.cards().findIndex(c => c.name === 'Altar of Blood'); const ab = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); runes(G, 0, ['Fury', 'Fury', 'Fury']); G.sd = { bf: 0, combat: true, inv: [0, 1], att: 1 };
+  ab.dmg = 99; RB.settle(G); check(ab.zone === 'base' && ab.exh && !ab.dmg, 'Altar of Blood: pay {A}{A}{A} to recall instead of dying'); G.sd = null;
+  // Maduli
+  G = setup(); const md = give(G, 0, 'Maduli the Gatekeeper', 'base'); md.exh = true; atBf(give(G, 1, 'Clockwork Keeper', 'base'), 1); runOps(G, [{ op: 'maduli', src: md.uid }]); check(md.zone === 'bf' && md.bf === 1, 'Maduli moves to a weaker enemy battlefield');
+  runOps(G, [{ op: 'ready', t: { self: true }, src: md.uid }]); check(md.exh, "Maduli can't be readied");
+  // The List
+  G = setup(); G.bots[0] = true; const tl = give(G, 0, 'The List', 'base'); const tagged = RB.cards().find(c => c.type === 'U' && (c.tags || []).length && !c.tok); const tu = atBf(give(G, 1, tagged.name, 'base'), 0); G.bots[0] = false; G.bots[0] = true;
+  runOps(G, [{ op: 'listTag', src: tl.uid }]); tl.listTag = tagged.tags[0]; runOps(G, [{ op: 'listHit', src: tl.uid }]); check(tu.tmp === -2, 'The List: -2 to a unit with the named tag');
+  // Ivern
+  G = setup(); const iv = give(G, 0, 'Ivern, Friend to All', 'base'); iv.xtag = 'Bird'; const tagU = t => RB.cards().find(c => c.type === 'U' && (c.tags || []).includes(t) && !c.tok);
+  for (const t of ['Cat', 'Dog', 'Poro']) { const c = tagU(t); if (c) give(G, 0, c.name, 'base'); } const sc0 = G.P[0].pts; runOps(G, [{ op: 'ivernScore', src: iv.uid }]); check(G.P[0].pts === sc0 + 1, 'Ivern scores with a Bird, Cat, Dog and Poro');
+  // Disposal Order
+  G = setup(); G.bots[0] = true; const d1 = give(G, 1, 'Mega-Mech', 'trash'); G.P[1].trash.push(d1.uid); runOps(G, [{ op: 'disposal', left: 3 }]); check(d1.zone === 'deck' && G.P[1].deck.includes(d1.uid), "Disposal Order recycles an opponent's trash card");
+  // Orianna, Mechanical Marvel
+  G = setup(); atBf(give(G, 0, 'Orianna, Mechanical Marvel', 'base'), 0); const og = give(G, 0, bigG.name); const c1 = RB.playCost(G, 0, og); G.P[0].oriTn = G.tn; const c2 = RB.playCost(G, 0, og);
+  check(c1.e === c2.e - 1, 'Orianna, Mechanical Marvel: a gear costs less once a turn');
+  // Vex, Cheerless
+  G = setup(); atBf(give(G, 0, 'Vex, Cheerless', 'base'), 0); const vs = give(G, 1, 'Super Mega Death Rocket!'); const v0 = RB.playCost(G, 1, vs); G.sd = { bf: 0, combat: true, inv: [0, 1], att: 0 }; const v1 = RB.playCost(G, 1, vs);
+  check(v1.e === v0.e + 1, 'Vex, Cheerless: enemy spells cost more while she is in combat'); G.sd = null;
+  // Smoke and Mirrors
+  G = setup(); const sa = give(G, 0, 'Clockwork Keeper', 'base'); const sb = atBf(give(G, 0, 'Clockwork Keeper', 'base'), 0); sb.temp = true; runOps(G, [{ op: 'smoke', t: { side: 'friend', kinds: ['U'], where: 'any', n: 2 } }]);
+  check(sa.zone === 'bf' && sb.zone === 'base', 'Smoke and Mirrors swaps two units when one is Temporary');
+  // Stealthy Pursuer
+  G = setup(); const sp1 = give(G, 0, 'Stealthy Pursuer', 'base'); const mv1 = give(G, 0, 'Clockwork Keeper', 'base'); RB.act(G, 0, { t: 'move', uids: [mv1.uid], dest: 0 });
+  check(mv1.zone === 'bf' && sp1.zone === 'bf' && sp1.bf === 0, 'Stealthy Pursuer moves with a friendly unit');
+  // Hextech Anomaly / Ancient Henge
+  G = setup(); G.bots[0] = true; runes(G, 0, ['Mind', 'Mind']); runOps(G, [{ op: 'convert', to: 'e' }]); check(G.P[0].pool.e === 2, 'Hextech Anomaly: power becomes Energy');
+  // Sanction
+  G = setup(); const sx = give(G, 0, 'Clockwork Keeper', 'base'); runOps(G, [{ op: 'empTmp', t: { side: 'friend', kinds: ['U'], where: 'any', n: 1 } }]); check(sx.emp, 'Sanction empowers'); RB.act(G, 0, { t: 'end' }); drainT(G); check(!sx.emp, 'and the unit is disempowered at end of turn');
+  // Jhin
+  G = setup(); const jh = give(G, 0, 'Jhin, Meticulous Killer'); G.P[0].bigSpTn = G.tn; const jc = RB.playCost(G, 0, jh); check(jc.e === 0 && jc.reqs.length === 1 && jc.reqs[0].doms[0] === 'Mind', 'Jhin can be played for {Mind} after a big spell');
+  // Firelights' Hideout
+  G = setup(); G.P[0].accelTn = G.tn; const fh = give(G, 0, 'Clockwork Keeper'); payFor(G, 0, fh, 3); check(opts(G, 0, fh).some(x => x.accel), "Firelights' Hideout: the next unit has Accelerate");
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
