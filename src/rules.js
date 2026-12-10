@@ -83,7 +83,7 @@ function makeGearTokens(G, pi, name, n, ready, here, sn) {
 }
 /* battlefields a gear token with [Deploy] can be played to: ones you control or nobody controls */
 function deployBfs(G, pi) { return G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl === pi || (G.bfs[i].ctrl === null && !allyBlocked(G, pi, i))); }
-function resetObj(o) { Object.assign(o, { emp: false, eq: 0, eqB: undefined, by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined, so: undefined, tkw: undefined, flour: undefined, noMoveTn: undefined, dblTn: undefined, grimTn: undefined, shroudTn: undefined, mvTn: undefined, mvN: 0, decTn: undefined, swTn: undefined, banTn: undefined, guilTn: undefined, hurtTn: undefined }); }
+function resetObj(o) { if (o.origC !== undefined) { o.c = o.origC; o.origC = undefined; o.specG = undefined; } Object.assign(o, { emp: false, eq: 0, eqB: undefined, by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined, so: undefined, tkw: undefined, flour: undefined, noMoveTn: undefined, dblTn: undefined, grimTn: undefined, shroudTn: undefined, mvTn: undefined, mvN: 0, decTn: undefined, swTn: undefined, banTn: undefined, guilTn: undefined, hurtTn: undefined }); }
 
 function newGame(decks, opts) {
   const n = decks.length;
@@ -776,6 +776,15 @@ function gearCostT(o, cost) {
 }
 function recTrashCands(G, pi, cost) { const r = cost.recTrash; return G.P[pi].trash.filter(u => G.O[u] && (!r.kind || C(G.O[u]).type === r.kind)); }
 function banTrashCands(G, pi, cost) { const r = cost.banTrash; return G.P[pi].trash.filter(u => G.O[u] && r.kinds.includes(C(G.O[u]).type)); }
+function equipCostOk(G, pi, o, ec) {
+  if (ec.xp && (G.P[pi].xp || 0) < ec.xp) return false;
+  if (!gearCostOk(G, pi, o, ec)) return false;
+  if (ec.killFriend && all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi).length < 2) return false; // one to kill, one to carry it
+  if (C(o).kw.eqMightCut) return eqCands(G, pi, o, ec).length > 0;
+  return !!planPay(G, pi, abilCost({ cost: ec }, G, pi, o));
+}
+function eqCut(G, pi, o, ec, u) { const k = abilCost({ cost: ec }, G, pi, o); return Object.assign({}, k, { e: Math.max(0, (k.e || 0) - Math.max(0, might(G, G.O[u]))) }); }
+function eqCands(G, pi, o, ec) { return all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi).map(x => x.uid).filter(u => planPay(G, pi, eqCut(G, pi, o, ec, u))); }
 function gearCostOk(G, pi, o, cost) {
   if (cost.recTrash && recTrashCands(G, pi, cost).length < cost.recTrash.n) return false;
   if (cost.banTrash && banTrashCands(G, pi, cost).length < cost.banTrash.n) return false;
@@ -831,8 +840,9 @@ function abilityOptions(G, pi, uid) {
     res.push(i);
   });
   if (C(o).kw.equipCost && inPlay(o) && win === 'main' && baseUnits(G, pi).concat(all(G, x => x.zone === 'bf' && x.ctl === pi && isUnit(x))).length) {
-    const ec = C(o).kw.equipCost;
-    if (planPay(G, pi, abilCost({ cost: ec }, G, pi, o))) res.push('equip');
+    // round 23: equip costs with extras (exhaust or kill a friendly unit, recycle, XP), a second way to pay (Blade of the Exile),
+    // and Hextech Gauntlets ("This ability's Energy cost is reduced by the Might of the unit you choose")
+    for (const [id, ec] of [['equip', C(o).kw.equipCost], ['equip2', C(o).kw.equipAlt]]) if (ec && equipCostOk(G, pi, o, ec)) res.push(id);
   }
   return res;
 }
@@ -878,7 +888,7 @@ function hasResponse(G, pi) {
   const srcs = p.hand.concat(p.champ && G.O[p.champ].zone === 'champ' ? [p.champ] : []).concat(all(G, o => o.fd && o.ctl === pi && o.zone === 'bf').map(o => o.uid));
   if (srcs.some(u => playOptions(G, pi, u).length)) return true;
   const ab = all(G, o => (o.zone === 'legend' || inPlay(o)) && o.ctl === pi);
-  return ab.some(o => abilityOptions(G, pi, o.uid).some(i => i !== 'equip' && !abilsOf(G, o)[i].ops.every(x => x.op === 'add')));
+  return ab.some(o => abilityOptions(G, pi, o.uid).some(i => !String(i).startsWith('equip') && !abilsOf(G, o)[i].ops.every(x => x.op === 'add')));
 }
 
 /* ------------------------------------------------------------ actions */
@@ -999,6 +1009,7 @@ function answer(G, pi, a) {
   if (P.kind === 'moveEq') return resolveMoveEq(G, pi, P, a.auto ? botMoveEq(G, pi, P) : a);
   if (P.kind === 'equip') {
     const u = (a.uids || [])[0]; if (!P.cands.includes(u)) return { err: 'Choose a unit.' };
+    if (P.ecPay) { const g = G.O[P.gear], ec = P.ecPay === 'equip2' ? C(g).kw.equipAlt : C(g).kw.equipCost, plan = planPay(G, pi, eqCut(G, pi, g, ec, u)); if (!plan) return { err: 'You can\'t pay for that unit.' }; const paid = doPay(G, pi, plan); G.P[pi].pfTn = G.tn; if (paid) log(G, `${G.names[pi]} pays ${paid} to equip ${C(g).name}.`, pi); }
     attach(G, P.gear, u); G.pend = null; return;
   }
   return { err: 'Unknown choice.' };
@@ -1357,8 +1368,18 @@ function empower(G, o, pi) {
 function useAbility(G, pi, uid, i) {
   const o = G.O[uid];
   if (!abilityOptions(G, pi, uid).includes(i)) return { err: 'That ability isn\'t available.' };
-  if (i === 'equip') {
-    const plan = planPay(G, pi, abilCost({ cost: C(o).kw.equipCost }, G, pi, o)); doPay(G, pi, plan); if (C(o).type === 'G') G.P[pi].pfTn = G.tn;
+  if (i === 'equip' || i === 'equip2') {
+    const ec = i === 'equip2' ? C(o).kw.equipAlt : C(o).kw.equipCost, p = G.P[pi];
+    if (C(o).kw.eqMightCut) { // Hextech Gauntlets: choose the unit first, then pay
+      const cands = eqCands(G, pi, o, ec);
+      if (G.bots[pi] || cands.length === 1) { const u = cands.slice().sort((a, b) => might(G, G.O[b]) - might(G, G.O[a]))[0]; doPay(G, pi, planPay(G, pi, eqCut(G, pi, o, ec, u))); p.pfTn = G.tn; attach(G, o.uid, u); return; }
+      G.pend = { pi, kind: 'equip', gear: o.uid, cands, ecPay: i, label: `Attach ${C(o).name} to a unit (its Energy cost drops by that unit's Might)` }; return;
+    }
+    const plan = planPay(G, pi, abilCost({ cost: ec }, G, pi, o)); const paid = doPay(G, pi, plan); if (C(o).type === 'G') p.pfTn = G.tn;
+    if (ec.xp) { p.xp -= ec.xp; log(G, `${G.names[pi]} spends ${ec.xp} XP to equip ${C(o).name}.`, pi); }
+    if (ec.recTrash) { const us = pickRecycle(G, pi, ec); for (const u of us) { const x = G.O[u]; p.trash.splice(p.trash.indexOf(u), 1); resetObj(x); x.zone = 'deck'; p.deck.push(u); } log(G, `${G.names[pi]} recycles ${us.map(u => C(G.O[u]).name).join(', ')} from the trash to equip ${C(o).name}.`, pi); }
+    const gt = gearCostT(o, ec);
+    if (gt) { G.q.push({ op: ec.killFriend ? 'kill' : 'exhaust', t: gt, src: o.uid, ctl: pi, here: -1, cost: true, label: `Cost to equip ${C(o).name}: ${ec.killFriend ? 'kill' : 'exhaust'} a friendly unit` }, { op: 'beginEq', gear: o.uid, src: o.uid, ctl: pi, here: -1 }); return; }
     beginEquip(G, pi, o); return;
   }
   (o.abTn = o.abTn || {})[i] = G.tn;
@@ -1410,8 +1431,10 @@ function beginEquip(G, pi, gear) {
 function brutal(G, o) { return all(G, x => x.att === o.uid && x.attTn === G.tn && C(x).name === 'Brutalizer').length; }
 function attach(G, gid, uid) {
   const g = G.O[gid], u = G.O[uid], from = g.att && G.O[g.att];
-  if (from) from.eq -= (g.eqB || 0);
+  if (from) { from.eq -= (g.eqB || 0); unSpec(G, from, gid); }
   g.att = uid; g.zone = u.zone; g.bf = u.bf;
+  // round 23: Shady Spectacles ("As this is attached to a unit, choose another friendly unit. The equipped unit becomes a copy of that unit")
+  if (G.phase !== 'over' && C(g).fx.statics.some(s => s.k === 'spectacles') && all(G, x => inPlay(x) && isUnit(x) && !x.fd && x.ctl === u.ctl && x.uid !== uid).length) G.q.unshift({ op: 'specCopy', t: { side: 'friend', kinds: ['U'], where: 'any', n: 1, notSelf: true }, src: uid, unit: uid, gear: gid, ctl: u.ctl, here: -1, label: `${C(g).name}: choose another friendly unit for ${nm(u)} to copy` });
   if (g.eqB === undefined) g.eqB = C(g).m || 0;
   u.eq += g.eqB; g.attTn = G.tn;
   // Jax, Unrelenting: "When you attach an Equipment to me, you may pay {1} to draw 1."
@@ -1422,10 +1445,11 @@ function attach(G, gid, uid) {
   log(G, from ? `${C(g).name} moves from ${nm(from)} to ${nm(u)}.` : `${C(g).name} is attached to ${nm(u)}.`, g.ctl);
 }
 // detached Equipment goes back to its controller's base, as when its unit leaves play
+function unSpec(G, u, gid) { if (u && u.specG === gid && u.origC !== undefined) { const was = C(u).name; u.c = u.origC; u.origC = undefined; u.specG = undefined; log(G, `${C(u).name} is no longer a copy of ${was}.`, u.ctl); } }
 function detach(G, gid) {
   const g = G.O[gid], from = g.att && G.O[g.att];
   if (!from) return;
-  from.eq -= (g.eqB || 0);
+  from.eq -= (g.eqB || 0); unSpec(G, from, gid);
   g.att = null; g.zone = 'base'; g.bf = -1;
   log(G, `${C(g).name} is detached from ${nm(from)}.`, g.ctl);
 }
@@ -1888,7 +1912,7 @@ function checkWin(G, pi, strict) {
 function trashObj(G, o) {
   const p = G.P[o.own];
   for (const g of all(G, x => x.att === o.uid)) { g.att = null; g.zone = 'base'; g.bf = -1; }
-  if (o.att && G.O[o.att]) G.O[o.att].eq -= (o.eqB || 0);
+  if (o.att && G.O[o.att]) { G.O[o.att].eq -= (o.eqB || 0); unSpec(G, G.O[o.att], o.uid); }
   resetObj(o);
   if (o.tok) { o.zone = 'gone'; delete G.O[o.uid]; return; }
   o.zone = 'trash'; p.trash.push(o.uid);
@@ -2839,6 +2863,8 @@ function runOp(G, op0) {
       if (op.dest === 'anyBf' && G.bfs.length) { if (G.bfs.length === 1 || G.bots[own]) dest = G.bfs.map((b, i) => i).sort((x, y) => (G.bfs[y].ctrl === own) - (G.bfs[x].ctrl === own))[0]; else { G.pend = { pi: own, kind: 'choice', label: `${sn}: play ${C(o).name} to which battlefield?`, options: G.bfs.map(b => CARDS[b.c].name), what: 'blinkDest', op, uid: o.uid }; continue; } }
       freePut(G, own, o.uid, { free: 'all', dest, watch: true });
     } break;
+    case 'beginEq': { const g = G.O[op.gear]; if (g && inPlay(g)) beginEquip(G, pi, g); break; } // round 23: equip after its extra cost is paid
+    case 'specCopy': { const u = G.O[op.unit], g = G.O[op.gear], t = T[0]; if (!u || !g || !t || g.att !== u.uid) break; if (u.origC === undefined) u.origC = u.c; u.c = t.c; u.specG = g.uid; log(G, `${C(g).name}: ${CARDS[u.origC].name} becomes a copy of ${C(t).name}.`, pi); break; } // Shady Spectacles
     case 'chrono': { const k = src ? (src.xk || 0) : 0; if (k > 0) G.q.unshift({ op: 'chronoB', t: { side: 'friend', kinds: ['U'], where: 'any', n: k }, src: op.src, ctl: pi, here: -1, label: `${sn}: banish ${k} unit${k > 1 ? 's' : ''} you control (they come back for free)` }); break; } // round 22: Chronobreak
     case 'chronoB': for (const o of T) { const loc = o.zone === 'bf' ? o.bf : 'base', own = o.own; log(G, `${sn} banishes ${nm(o)}.`, pi); leftBoard(G, o, o.ctl); trashObj(G, o); if (o.tok) continue; banishCard(G, o); G.P[own].played++; freePut(G, own, o.uid, { free: 'all', dest: loc, watch: true }); } break;
     case 'banishMe': if (src) src.banMe = true; break; // Arcane Shift, Time Warp: "Banish this."
@@ -4076,7 +4102,7 @@ function botAction(G, pi) {
   // 3. abilities that make tokens / draw / buff
   for (const o of all(G, x => (x.zone === 'legend' || inPlay(x)) && x.ctl === pi)) {
     for (const i of abilityOptions(G, pi, o.uid)) {
-      if (i === 'equip') continue;
+      if (String(i).startsWith('equip')) continue;
       const a = abilsOf(G, o)[i];
       if (a.ops.length && !a.manual.length && a.ops.some(x => ['token', 'draw', 'buff', 'channel'].includes(x.op)) && !a.ops.some(x => x.op === 'add')) {
         if (a.ops.some(x => x.op === 'buff') && !all(G, u => inPlay(u) && isUnit(u) && u.ctl === pi && !u.buff).length) continue;

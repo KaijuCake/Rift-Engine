@@ -405,6 +405,13 @@ const CFX = {
   'Mageseeker Warden': { when: /opponents can only play units to their base/i, f: fx => { fx.statics.push({ k: 'wardenBase' }, { k: 'wardenNoReady' }); fx.manual = []; } },
   'Sandstone Chimera': { when: /players only channel 1 rune at the start of their Channel Phase/i, f: fx => { fx.statics.push({ k: 'channelOne' }); fx.manual = []; } },
   'Otterpus': { when: /during their first or second turn, they draw 1 instead/i, f: fx => { fx.statics.push({ k: 'otterpus' }); fx.manual = []; } },
+  // round 23: Equip alternative costs and Shady Spectacles
+  'Blade of the Exile': { when: /\[Equip\] — \{A\} or exhaust a friendly unit/i, f: (fx, c) => { c.kw.equipCost = { e: 0, p: {}, any: 1, tap: false, discard: 0, killThis: false, xp: 0 }; c.kw.equipAlt = { e: 0, p: {}, any: 0, tap: false, discard: 0, killThis: false, xp: 0, exhFriend: {} }; fx.manual = []; } },
+  'Last Rites': { when: /\[Equip\] — \{Chaos\}, Recycle 2 cards from your trash/i, f: (fx, c) => { c.kw.equipCost = { e: 0, p: { Chaos: 1 }, any: 0, tap: false, discard: 0, killThis: false, xp: 0, recTrash: { n: 2 } }; fx.manual = []; } },
+  'Blade of the Ruined King': { when: /\[Equip\] — \{Order\}, Kill a friendly unit/i, f: (fx, c) => { c.kw.equipCost = { e: 0, p: { Order: 1 }, any: 0, tap: false, discard: 0, killThis: false, xp: 0, killFriend: 'U' }; fx.manual = []; } },
+  'Hextech Gauntlets': { when: /This ability's Energy cost is reduced by the Might of the unit you choose/i, f: (fx, c) => { c.kw.eqMightCut = true; fx.manual = []; } },
+  "Shepherd's Heirloom": { when: /\[Equip\] — Spend 1 XP/i, f: (fx, c) => { c.kw.equipCost = { e: 0, p: {}, any: 0, tap: false, discard: 0, killThis: false, xp: 1 }; fx.manual = []; } },
+  'Shady Spectacles': { when: /The equipped unit becomes a copy of that unit for as long as this is attached to it/i, f: fx => { fx.statics.push({ k: 'spectacles' }); fx.manual = []; } },
   // round 22: variable extra costs and Kayle
   'Commander Ledros': { when: /you may kill any number of friendly units as an additional cost\. Reduce my cost by \{Order\} for each/i, f: fx => { fx.vc = { kind: 'killN', max: 4 }; fx.manual = []; } },
   'Kraken Hunter': { when: /you may spend any number of buffs as an additional cost\. Reduce my cost by \{Body\} for each buff/i, f: fx => { fx.vc = { kind: 'buffN', max: 2 }; fx.manual = []; } },

@@ -1197,7 +1197,7 @@ function cardState(o) {
     if ((o.zone === 'hand' || o.zone === 'champ' || o.fd) && RB.playOptions(G, me, o.uid).length) return 'can';
     if (o.zone === 'base' && S.selMode && RB.moveOptions(G, me, o.uid).length) return 'can';
     // Empower is ready to pay for
-    if ((o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend') && !o.emp && card(o.c).fx.abilities.some(a => a.emp) && RB.abilityOptions(G, me, o.uid).some(i => i !== 'equip' && card(o.c).fx.abilities[i].emp)) return 'can';
+    if ((o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend') && !o.emp && card(o.c).fx.abilities.some(a => a.emp) && RB.abilityOptions(G, me, o.uid).some(i => !String(i).startsWith('equip') && card(o.c).fx.abilities[i].emp)) return 'can';
   }
   return '';
 }
@@ -1486,7 +1486,7 @@ function empowerPrompt() {
   if (isGuest() && S.net.pend) return; // wait for the host to confirm the play
   if (!(o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend') || o.emp || G.pend || RB.actor(G) !== me) { if (!G.chain.length && !G.pend) S.empAsk = null; return; }
   S.empAsk = null;
-  const c = card(o.c), ids = RB.abilityOptions(G, me, uid).filter(i => i !== 'equip' && c.fx.abilities[i].emp);
+  const c = card(o.c), ids = RB.abilityOptions(G, me, uid).filter(i => !String(i).startsWith('equip') && c.fx.abilities[i].emp);
   if (!ids.length) return;
   S.sheetOpts = ids.map(i => ({ t: 'ability', uid, i }));
   openSheet(`<h2 class="cn">Empower ${esc(c.name.split(',')[0])}?</h2><p class="muted">${esc(c.name)} has Empower. Pay now to turn on its Empowered text, or skip and pay later from the card.</p>
@@ -3933,7 +3933,7 @@ function openCard(uid) {
     if (mv.length) opts.push(`<button class="btn" data-act="selstart" data-u="${uid}">Move with other units…</button>`);
     for (const i of RB.abilityOptions(G, me, uid)) {
       S.sheetOpts.push({ t: 'ability', uid, i });
-      const ab = i === 'equip' ? null : c.fx.abilities[i], txt = ab ? ab.text : 'Equip to a unit';
+      const ab = String(i).startsWith('equip') ? null : c.fx.abilities[i], txt = ab ? ab.text : i === 'equip2' && c.kw.equipAlt && c.kw.equipAlt.exhFriend ? 'Equip to a unit (exhaust a friendly unit)' : 'Equip to a unit' + (c.kw.equipCost && c.kw.equipCost.killFriend ? ' (kill a friendly unit)' : c.kw.equipCost && c.kw.equipCost.recTrash ? ' (recycle 2 from your trash)' : c.kw.equipCost && c.kw.equipCost.xp ? ' (spend ' + c.kw.equipCost.xp + ' XP)' : c.kw.eqMightCut ? ' (Energy cost drops by its Might)' : '');
       opts.push(ab && ab.emp ? `<button class="btn pri" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Empower: <span style="font-weight:400">${rt(txt)}</span></button>` : `<button class="btn" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Use: <span style="font-weight:400">${rt(txt)}</span></button>`);
     }
   }

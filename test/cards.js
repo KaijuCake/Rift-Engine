@@ -2192,4 +2192,39 @@ function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type ===
   runes(G, 0, ['Order', 'Order', 'Order']); check(!RB.abilityOptions(G, 0, ky.uid).length, 'Kayle: no fourth Empower');
 }
 
+/* round 23 */
+{
+  let G;
+  const eqOpts = (G, g) => RB.abilityOptions(G, 0, g.uid).filter(i => String(i).startsWith('equip'));
+  // Blade of the Exile: {A} or exhaust a friendly unit
+  G = setup(); const be = give(G, 0, 'Blade of the Exile', 'base'); const bu = give(G, 0, 'Clockwork Keeper', 'base'); runes(G, 0, []);
+  check(eqOpts(G, be).join() === 'equip2', 'Blade of the Exile: no runes, so only the exhaust way');
+  RB.act(G, 0, { t: 'ability', uid: be.uid, i: 'equip2' }); drainT(G); check(bu.exh && be.att === bu.uid, 'Blade of the Exile: exhaust a friendly unit to equip');
+  // Last Rites: {Chaos} and recycle 2
+  G = setup(); const lr = give(G, 0, 'Last Rites', 'base'); const lu = give(G, 0, 'Clockwork Keeper', 'base'); runes(G, 0, ['Chaos']); G.P[0].trash = [];
+  check(!eqOpts(G, lr).length, 'Last Rites: needs 2 cards in the trash'); give(G, 0, 'Clockwork Keeper', 'trash'); give(G, 0, 'Clockwork Keeper', 'trash');
+  RB.act(G, 0, { t: 'ability', uid: lr.uid, i: 'equip' }); drainT(G); check(lr.att === lu.uid && !G.P[0].trash.length, 'Last Rites: recycles 2 and equips');
+  // Blade of the Ruined King: {Order} and kill a friendly unit
+  G = setup(); const br = give(G, 0, 'Blade of the Ruined King', 'base'); const r1 = give(G, 0, 'Clockwork Keeper', 'base'); runes(G, 0, ['Order']);
+  check(!eqOpts(G, br).length, 'Blade of the Ruined King: needs a second unit'); const r2 = give(G, 0, 'Mega-Mech', 'base');
+  RB.act(G, 0, { t: 'ability', uid: br.uid, i: 'equip' }); drainT(G, P => P.kind === 'target' ? [r1.uid] : [r2.uid]); check(r1.zone === 'trash' && br.att === r2.uid, 'Blade of the Ruined King: kill one, equip the other');
+  // Hextech Gauntlets: Energy cost down by the chosen unit's Might
+  G = setup(); const hg = give(G, 0, 'Hextech Gauntlets', 'base'); const hs = give(G, 0, 'Clockwork Keeper', 'base'), hb = give(G, 0, 'Mega-Mech', 'base'); hb.tmp = 10; hs.tmp = -9; runes(G, 0, ['Fury']);
+  check(eqOpts(G, hg).join() === 'equip', 'Hextech Gauntlets: 1 rune is enough for a big unit');
+  RB.act(G, 0, { t: 'ability', uid: hg.uid, i: 'equip' }); check(!G.pend && hg.att === hb.uid && !G.P[0].runes.some(r => !r.exh), 'Hextech Gauntlets: only the big unit is affordable, so it goes there');
+  G = setup(); const hg2 = give(G, 0, 'Hextech Gauntlets', 'base'); const h1 = give(G, 0, 'Mega-Mech', 'base'), h2 = give(G, 0, 'Mega-Mech', 'base'); h1.tmp = 10; h2.tmp = 10; runes(G, 0, ['Fury']);
+  RB.act(G, 0, { t: 'ability', uid: hg2.uid, i: 'equip' }); check(G.pend && G.pend.cands.length === 2, 'Hextech Gauntlets: choose among affordable units');
+  RB.act(G, 0, { t: 'answer', uids: [h2.uid] }); check(hg2.att === h2.uid && !G.P[0].runes.some(r => !r.exh), 'Hextech Gauntlets attaches for the reduced cost');
+  // Shepherd's Heirloom: spend 1 XP
+  G = setup(); const sh = give(G, 0, "Shepherd's Heirloom", 'base'); const su = give(G, 0, 'Clockwork Keeper', 'base'); runes(G, 0, []); G.P[0].xp = 0;
+  check(!eqOpts(G, sh).length, "Shepherd's Heirloom: needs XP"); G.P[0].xp = 2; RB.act(G, 0, { t: 'ability', uid: sh.uid, i: 'equip' }); drainT(G);
+  check(sh.att === su.uid && G.P[0].xp === 1, "Shepherd's Heirloom: spends 1 XP to equip");
+  // Shady Spectacles: the equipped unit copies another friendly unit while attached
+  G = setup(); const sp = give(G, 0, 'Shady Spectacles', 'base'); const sa = give(G, 0, 'Clockwork Keeper', 'base'), sb = give(G, 0, 'Mega-Mech', 'base'); runes(G, 0, ['Order', 'Order']);
+  RB.act(G, 0, { t: 'ability', uid: sp.uid, i: 'equip' }); RB.act(G, 0, { t: 'answer', uids: [sa.uid] }); drainT(G, P => [sb.uid]);
+  check(sp.att === sa.uid && RB.card(sa.c).name === 'Mega-Mech', 'Shady Spectacles: the equipped unit becomes a copy');
+  runOps(G, [{ op: 'kill', tg: [sp.uid], t: { side: 'any', kinds: ['G'], where: 'any', n: 1 } }]); drainT(G);
+  check(RB.card(sa.c).name === 'Clockwork Keeper', 'Shady Spectacles: the copy ends when it leaves');
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
