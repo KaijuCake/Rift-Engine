@@ -1564,7 +1564,7 @@ function validateDeck(d) {
 }
 /* Sideboarding between games of a match: swap cards between the main deck and the sideboard.
    The main deck keeps its size and the chosen champion, so the copy limits that held before still hold. */
-const SIDE_MAX = 8;
+const SIDE_MAX = 10;
 function sideSwap(d, main, side) {
   const tally = arr => { const m = {}; for (const i of arr) m[i] = (m[i] || 0) + 1; return m; };
   const same = (a, b) => { const x = tally(a), y = tally(b), ks = new Set([...Object.keys(x), ...Object.keys(y)]); for (const k of ks) if ((x[k] || 0) !== (y[k] || 0)) return false; return true; };

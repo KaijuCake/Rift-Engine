@@ -52,21 +52,21 @@ function endGame(w, winner) { const R = w.__rift, G = R.S.G; G.phase = "main"; G
     const evAdd = (ci, n) => { const t = D.document.createElement('button'); t.dataset.act = 'bd-plus'; t.dataset.ci = ci; t.dataset.z = 'side'; D.document.body.appendChild(t); for (let k = 0; k < n; k++) t.dispatchEvent(new D.MouseEvent('click', { bubbles: true })); t.remove(); };
     evAdd(units[0].i, 2); ok(sd.side.filter(i => i === units[0].i).length === 2, 'cards go into the sideboard');
     sd.main.push(units[0].i); evAdd(units[0].i, 1); ok(sd.side.filter(i => i === units[0].i).length === 2, 'copies count across deck and sideboard: no fourth copy');
-    for (let k = 1; k < 8; k++) evAdd(units[k].i, 1);
-    ok(sd.side.length === 8, 'the sideboard fills to 8 (' + sd.side.length + ')');
-    evAdd(units[9].i, 1); ok(sd.side.length === 8, 'and holds no more than 8');
+    for (let k = 1; k < 10; k++) evAdd(units[k].i, 1);
+    ok(sd.side.length === 10, 'the sideboard fills to 10 (' + sd.side.length + ')');
+    evAdd(units[11].i, 1); ok(sd.side.length === 10, 'and holds no more than 10');
     const rune = RB.cards().find(c => c.type === 'R'); evAdd(rune.i, 1); ok(!sd.side.includes(rune.i), 'runes can’t go in the sideboard');
     R.render(); await wait(20);
-    ok(/Sideboard\s*8\/8/.test($('#bdeck [data-bz="side"] .bdh').textContent), 'the sideboard header counts 8/8');
+    ok(/Sideboard\s*10\/10/.test($('#bdeck [data-bz="side"] .bdh').textContent), 'the sideboard header counts 10/10');
     click(D, `#bdeck [data-bz="side"] [data-act="bd-shift"][data-ci="${units[1].i}"]`);
-    ok(sd.side.length === 7 && sd.main.includes(units[1].i), '⇄ on a sideboard card moves it to the main deck');
+    ok(sd.side.length === 9 && sd.main.includes(units[1].i), '⇄ on a sideboard card moves it to the main deck');
     click(D, `#bdeck [data-bz="main"] [data-act="bd-shift"][data-ci="${units[1].i}"]`);
-    ok(sd.side.length === 8 && !sd.main.includes(units[1].i), '⇄ on a deck card moves it to the sideboard');
+    ok(sd.side.length === 10 && !sd.main.includes(units[1].i), '⇄ on a deck card moves it to the sideboard');
     click(D, `#bdeck [data-bz="side"] [data-act="bd-minus"][data-ci="${units[2].i}"]`);
-    ok(sd.side.length === 7, '− takes a card out of the sideboard');
+    ok(sd.side.length === 9, '− takes a card out of the sideboard');
     const saved = JSON.parse(D.localStorage.getItem('rift.bdraft') || 'null');
-    ok(saved && saved.side && saved.side.length === 7, 'the sideboard is saved with the draft');
-    click(D, '[data-act="bd-use"]'); ok(R.S.preview && R.S.preview.side.length === 7, '“Use this deck” keeps the sideboard');
+    ok(saved && saved.side && saved.side.length === 9, 'the sideboard is saved with the draft');
+    click(D, '[data-act="bd-use"]'); ok(R.S.preview && R.S.preview.side.length === 9, '“Use this deck” keeps the sideboard');
   }
 
   /* ---------------- local best of 3 against a bot, with sideboarding */

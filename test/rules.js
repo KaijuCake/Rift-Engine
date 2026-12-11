@@ -884,8 +884,11 @@ function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.ac
   check(back.side.length === 4 && back.side.filter(i => i === pool[0].i).length === 2, 'a deck code keeps the sideboard');
   const back2 = RB.importDeck(RB.exportDeckText(d));
   check(back2.side.length === 4 && back2.main.length === d.main.length, 'a card list keeps the sideboard');
-  const big = Object.assign({}, d, { side: pool.slice(0, 9).map(c => c.i) });
-  check(RB.validateDeck(big).warns.some(w => /Sideboard has 9 cards \(8 at most\)/.test(w)), 'more than 8 sideboard cards gets a warning');
+  const ten = Object.assign({}, d, { side: pool.slice(0, 10).map(c => c.i) });
+  check(!RB.validateDeck(ten).warns.some(w => /ideboard/.test(w)), 'a 10-card sideboard is legal');
+  check(RB.importDeck(RB.exportDeckCode(ten)).side.length === 10, 'a deck code keeps a 10-card sideboard');
+  const big = Object.assign({}, d, { side: pool.slice(0, 11).map(c => c.i) });
+  check(RB.validateDeck(big).warns.some(w => /Sideboard has 11 cards \(10 at most\)/.test(w)), 'more than 10 sideboard cards gets a warning');
   const three = d.main.find(i => d.main.filter(x => x === i).length === 3 && !/any number/i.test(RB.cards()[i].text));
   const over = Object.assign({}, d, { side: [three] });
   check(RB.validateDeck(over).warns.some(w => /counting the sideboard/.test(w)), 'a fourth copy in the sideboard gets a warning');
