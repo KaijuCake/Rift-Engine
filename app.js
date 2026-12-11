@@ -3328,7 +3328,8 @@ function m3dSpec(o) {
   const name = c.name.split(',')[0].normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!CHAMPION_MODELS.has(name)) return null;
   const spec = { ...CHAMPION_ANIMATIONS[name], scale: SMALL_CHAMPION_MODELS.has(name) ? 2 / 3 : LARGE_CHAMPION_MODEL_SCALES[name] };
-  return { url: 'models/' + name + '.glb', spec };
+  const reforged = name === 'riven' && (o.rivenReforged || RB.rivenReforged(S.G, o));
+  return { url: 'models/' + name + '.glb', spec, reforged };
 }
 function m3dLoad() { if (!M3DX.p) M3DX.p = import('./m3d.js').then(m => (M3DX.mod = m)).catch(e => { console.warn('3D renderer unavailable', e); M3DX.fail = true; return null; }); return M3DX.p; }
 function m3dNoGL() { M3DX.fail = true; M3DX.nogl = true; }

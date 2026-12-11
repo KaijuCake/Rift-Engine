@@ -44,7 +44,12 @@ function load(url) {
   else template = new Promise(res => {
     new T.GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(url, g => {
       if (url.startsWith('models/units/')) liveIdle(g);
+      const blade = url === 'models/riven.glb' ? g.scene.getObjectByName('ReforgedBlade') : null;
+      const weapon = blade?.parent;
+      // Size Riven from her base mesh, so extending the sword never shrinks the figure.
+      weapon?.remove(blade);
       g.fit = fitModel(g, !url.startsWith('models/score/'));
+      weapon?.add(blade);
       res(g);
     }, undefined, e => { console.warn('3D model failed to load', url, e); st.err = 'load ' + url + ' ' + (e && e.message || e); res(null); });
   });
@@ -170,6 +175,8 @@ function build(inst, g) {
   marker.classList.toggle('friendly', inst.friendly);
   st.scene.add(root);
   const mixer = new T.AnimationMixer(obj), a = inst.spec;
+  const blade = inst.url === 'models/riven.glb' ? obj.getObjectByName('ReforgedBlade') : null;
+  if (blade) blade.visible = !!inst.reforged;
   const clips = {
     idle: pick(g.animations, a.idle, /idle/),
     aggro: a.spawn && g.animations.find(c => c.name === 'Aggro'),
@@ -177,15 +184,17 @@ function build(inst, g) {
     spawn: a.spawn && g.animations.find(c => c.name === 'Spawn'),
     atk: pick(g.animations, a.atk, /spell|attack/),
     die: pick(g.animations, a.die, /death|die/),
+    ultIdle: blade && g.animations.find(c => c.name === 'UltimateIdle'),
+    ultAtk: blade && g.animations.find(c => c.name === 'UltimateAttack'),
   };
-  Object.assign(inst, { obj, root, facing, marker, mixer, clips, fit: g.fit, born: performance.now() });
+  Object.assign(inst, { obj, root, facing, marker, mixer, clips, blade, fit: g.fit, born: performance.now() });
   idlePose(inst);
   if (inst.queued) { const q = inst.queued; inst.queued = null; q(); }
 }
 
 function idleClip(inst) {
   const { clips, arena, enemies } = inst;
-  return (arena != null && ((enemies.length && clips.contested) || clips.aggro)) || clips.idle;
+  return (inst.reforged && clips.ultIdle) || (arena != null && ((enemies.length && clips.contested) || clips.aggro)) || clips.idle;
 }
 
 function idlePose(inst, previous) {
@@ -263,7 +272,8 @@ export function sync(list, animate = true) {
     if (inst && (inst.url !== x.url || inst.leaving || inst.dying)) { drop(inst); inst = null; }
     if (inst) {
       if (inst.marker && x.friendly !== inst.friendly) inst.marker.classList.toggle('friendly', x.friendly);
-      Object.assign(inst, { enemies: x.enemies, friendly: x.friendly, arena: x.arena, visibleAfter: x.visibleAfter });
+      if (inst.blade) inst.blade.visible = !!x.reforged;
+      Object.assign(inst, { enemies: x.enemies, friendly: x.friendly, arena: x.arena, visibleAfter: x.visibleAfter, reforged: x.reforged });
       continue;
     }
     if (st.insts.size >= MAX()) continue;
@@ -328,13 +338,14 @@ export function attack(uid, target, hit) {
     if (inst.motion?.act) inst.motion.act.stop();
     const previous = inst.spawn || inst.idle;
     inst.spawn = null; inst.spawnPending = false;
-    const duration = inst.clips.atk ? Math.min(1100, Math.max(620, inst.clips.atk.duration * 1000)) : 640;
+    const clip = (inst.reforged && inst.clips.ultAtk) || inst.clips.atk;
+    const duration = clip ? Math.min(1100, Math.max(620, clip.duration * 1000)) : 640;
     const motion = inst.motion = { elapsed: 0, duration, strikeAt: duration * .44, target, hit };
-    if (inst.clips.atk) {
-      const act = motion.act = inst.mixer.clipAction(inst.clips.atk);
+    if (clip) {
+      const act = motion.act = inst.mixer.clipAction(clip);
       act.reset().setLoop(T.LoopOnce, 1);
       act.clampWhenFinished = true;
-      act.setEffectiveTimeScale(inst.clips.atk.duration * 1000 / (duration * .88));
+      act.setEffectiveTimeScale(clip.duration * 1000 / (duration * .88));
       if (previous) act.crossFadeFrom(previous, 0.12, false);
       act.play();
     }
@@ -348,6 +359,7 @@ export function attack(uid, target, hit) {
 export function die(uid, rect) {
   const inst = st.insts.get(String(uid)); if (!inst || inst.dying) return false;
   inst.dying = true; inst.deathPos = inst.pos; if (rect) inst.last = rect;
+  if (inst.blade) inst.blade.visible = false;
   const previous = inst.motion?.act || inst.spawn || inst.idle;
   inst.motion = null; inst.spawn = null; inst.spawnPending = false;
   const go = () => {
