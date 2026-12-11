@@ -83,7 +83,7 @@ function makeGearTokens(G, pi, name, n, ready, here, sn) {
 }
 /* battlefields a gear token with [Deploy] can be played to: ones you control or nobody controls */
 function deployBfs(G, pi) { return G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl === pi || (G.bfs[i].ctrl === null && !allyBlocked(G, pi, i))); }
-function resetObj(o) { if (o.origC !== undefined) { o.c = o.origC; o.origC = undefined; o.specG = undefined; } Object.assign(o, { oriU: false, zdB: undefined, nkTok: undefined, emp: false, eq: 0, eqB: undefined, by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, moved: false, ctl: o.own, mb: undefined, so: undefined, tkw: undefined, flour: undefined, noMoveTn: undefined, dblTn: undefined, grimTn: undefined, shroudTn: undefined, mvTn: undefined, mvN: 0, decTn: undefined, swTn: undefined, banTn: undefined, guilTn: undefined, hurtTn: undefined }); }
+function resetObj(o) { if (o.origC !== undefined) { o.c = o.origC; o.origC = undefined; o.specG = undefined; } Object.assign(o, { oriU: false, zdB: undefined, nkTok: undefined, emp: false, eq: 0, eqB: undefined, by: undefined, bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, fd: false, att: null, rivenReforged: undefined, moved: false, ctl: o.own, mb: undefined, so: undefined, tkw: undefined, flour: undefined, noMoveTn: undefined, dblTn: undefined, grimTn: undefined, shroudTn: undefined, mvTn: undefined, mvN: 0, decTn: undefined, swTn: undefined, banTn: undefined, guilTn: undefined, hurtTn: undefined }); }
 
 function newGame(decks, opts) {
   const n = decks.length;
@@ -1518,6 +1518,11 @@ function beginEquip(G, pi, gear) {
    their source, so "me" is the unit and "here" is its location */
 function eqGears(G, o) { const out = []; if (!G || !G.O || !o) return out; for (const g in G.O) { const x = G.O[g]; if (x.att === o.uid && !x.fd) out.push(x); } return out; }
 function eqHas(G, o, name) { return eqGears(G, o).some(x => C(x).name === name); }
+// The ultimate visual lasts for this unit's time in play, independent of where the Equipment goes next.
+function rivenReforged(G, o) {
+  return !!(inPlay(o) && isUnit(o) && C(o).name.startsWith('Riven,') &&
+    (o.rivenReforged || eqHas(G, o, 'Blade of the Exile')));
+}
 function qEq(G, o, k, ctl, here) {
   if (!isUnit(o)) return;
   for (const x of eqGears(G, o)) { const e = C(x).fx.eq; if (!e || !e[k]) continue;
@@ -1546,6 +1551,7 @@ function attach(G, gid, uid) {
   const g = G.O[gid], u = G.O[uid], from = g.att && G.O[g.att];
   if (from) { from.eq -= (g.eqB || 0); unSpec(G, from, gid); }
   g.att = uid; g.zone = u.zone; g.bf = u.bf;
+  if (C(g).name === 'Blade of the Exile' && rivenReforged(G, u)) u.rivenReforged = true;
   // (round 28: Orianna's gear-unit can't be attached; Equip isn't offered on it)
   // round 23: Shady Spectacles ("As this is attached to a unit, choose another friendly unit. The equipped unit becomes a copy of that unit")
   if (G.phase !== 'over' && C(g).fx.statics.some(s => s.k === 'spectacles') && all(G, x => inPlay(x) && isUnit(x) && !x.fd && x.ctl === u.ctl && x.uid !== uid).length) G.q.unshift({ op: 'specCopy', t: { side: 'friend', kinds: ['U'], where: 'any', n: 1, notSelf: true }, src: uid, unit: uid, gear: gid, ctl: u.ctl, here: -1, label: `${C(g).name}: choose another friendly unit for ${nm(u)} to copy` });
@@ -1728,7 +1734,10 @@ function startShowdown(G, bf, att) {
   G.sd = { bf, att, focus: att, passes: 0, combat, inv };
   log(G, `${combat ? 'Combat' : 'Showdown'} at ${CARDS[G.bfs[bf].c].name}.`);
   if (combat) {
-    const fighters = unitsAt(G, bf, att).concat(D).map(({ uid, c, ctl }) => ({ uid, c, ctl }));
+    const fighters = unitsAt(G, bf, att).concat(D).map(o => {
+      const { uid, c, ctl } = o;
+      return rivenReforged(G, o) ? { uid, c, ctl, rivenReforged: true } : { uid, c, ctl };
+    });
     vfx(G, { k: 'clash', bf, att, fighters });
   }
   for (const o of unitsAt(G, bf)) { if (C(o).fx.sdBegin) queueOps(G, C(o).fx.sdBegin, o, o.ctl); manualNote(G, o, 'sdBegin'); }
