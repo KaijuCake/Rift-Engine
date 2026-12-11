@@ -906,4 +906,26 @@ function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.ac
   check(owned >= 1, 'the sideboarded card is in the new game');
 }
 
+/* a legend's own [Empower] ability makes it Empowered (Jayce, Defender of Tomorrow; Ekko; Akali), and Jayce's Empowered ability readies 2 gear */
+for (const name of ['Jayce, Defender of Tomorrow', 'Ekko, Boy Who Shattered Time', 'Akali, Rogue Assassin']) {
+  const L0 = byName(name);
+  const G = RB.newGame([RB.buildStarter(L0.i, 1), RB.buildStarter(legends[1].i, 2)], { seed: 11, bots: [false, false], first: 0 });
+  G.auto = [false, false]; RB.act(G, 0, { t: 'answer', uids: [] }); RB.act(G, 1, { t: 'answer', uids: [] });
+  runes(G, 0, Array(6).fill(L0.dom[0]));
+  const L = G.O[G.P[0].legend], ab = L0.fx.abilities, ei = ab.findIndex(a => a.emp);
+  check(ei >= 0 && RB.abilityOptions(G, 0, L.uid).includes(ei), name + ': its Empower ability can be used');
+  RB.act(G, 0, { t: 'ability', uid: L.uid, i: ei });
+  for (let k = 0; k < 4 && G.chain.length; k++) RB.act(G, G.prio ? G.prio.pi : 1, { t: 'pass' });
+  check(L.emp === true, name + ': using its Empower ability makes it Empowered');
+  check(!RB.abilityOptions(G, 0, L.uid).includes(ei), name + ': Empower can\'t be used again while Empowered');
+  if (name.startsWith('Jayce')) {
+    const two = ab.findIndex(a => a.empOnly);
+    check(RB.abilityOptions(G, 0, L.uid).includes(two), 'Jayce: the Empowered ability is available once Empowered');
+    const g1 = give(G, 0, 'Iron Ballista', 'base'), g2 = give(G, 0, 'Sun Disc', 'base'); g1.exh = true; g2.exh = true;
+    RB.act(G, 0, { t: 'ability', uid: L.uid, i: two });
+    for (let k = 0; k < 6 && (G.chain.length || G.pend); k++) { if (G.pend) RB.act(G, G.pend.pi, { t: 'answer', uids: [g1.uid, g2.uid] }); else RB.act(G, G.prio ? G.prio.pi : 1, { t: 'pass' }); }
+    check(!g1.exh && !g2.exh && L.exh, 'Jayce: Empowered, {1}, {T} readies 2 gear');
+  }
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }

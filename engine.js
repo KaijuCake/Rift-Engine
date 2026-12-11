@@ -3930,7 +3930,7 @@ function processQ(G) {
       continue;
     }
     if (op.t && !op.tg) {
-      if (op.t.self) op.tg = op.src && G.O[op.src] && inPlay(G.O[op.src]) ? [op.src] : [];
+      if (op.t.self) op.tg = op.src && G.O[op.src] && (inPlay(G.O[op.src]) || G.O[op.src].zone === 'legend') ? [op.src] : []; // a legend's own "Empower me" (Jayce, Ekko, Akali) targets the legend
       else if (op.t.key) { const u = pkGet(G, op, op.t.key); op.tg = u ? [u] : []; }
       else if (op.t.prev) op.tg = G.lastTg || [];
       else {
@@ -4011,7 +4011,7 @@ function runOp(G, op0) {
   let op = op0;
   const pi = op.ctl, p = G.P[pi], src = op.src && G.O[op.src];
   const sn = src ? nm(src) : op.via || 'Effect';
-  const T = (op.tg || []).map(u => G.O[u]).filter(o => o && inPlay(o));
+  const T = (op.tg || []).map(u => G.O[u]).filter(o => o && (inPlay(o) || o.zone === 'legend' && op.t && op.t.self));
   if (src && op.src === G.spRes && (src.zone === 'resolving' || op.op === '_toTrash') && op.op !== 'xpKills') { // a spell's own animation: the cast on its first effect, a hit on each later one with targets
     const tg = T.map(o => o.uid);
     if (!G.spFired) { G.spFired = true; vfx(G, { k: 'spell', uid: src.uid, c: src.c, by: pi, op: op.op, n: op.n, tg }); }
