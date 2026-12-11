@@ -100,7 +100,7 @@ function newGame(decks, opts) {
   const teams = Array.from({ length: n }, (x, i) => (format === '2v2' ? i % 2 : i));
   const G = { v: 1, gid: opts.seed >>> 0, rs: opts.seed >>> 0, O: {}, nid: 1, P: [], bfs: [], tn: 0, turn: 0, phase: 'mull', chain: [], prio: null, sd: null,
     pend: null, q: [], log: [], win: null, winTeam: null, names, bots, first: -1, auto: Array(n).fill(true),
-    n, format, teams, target: format === '2v2' ? 11 : WIN, teamPts: Array(format === '2v2' ? 2 : n).fill(0) };
+    n, format, teams, target: Math.max(4, Math.min(20, +opts.target || (format === '2v2' ? 11 : WIN))), teamPts: Array(format === '2v2' ? 2 : n).fill(0) };
   for (let pi = 0; pi < n; pi++) {
     const d = decks[pi];
     const p = { pts: 0, deck: [], runeDeck: [], runes: [], hand: [], trash: [], pool: { e: 0, p: {}, any: 0, lim: [] }, xp: 0, played: 0, scored: [], started: false, legend: null, champ: null, mullDone: false };

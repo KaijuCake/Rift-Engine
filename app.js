@@ -9,7 +9,7 @@ const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); r
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
   mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
-  turnSec: store.get('turnsec', 90), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
+  turnSec: store.get('turnsec', 90), pts: store.get('pts', 'std'), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   preview: null, previewName: '', importText: '', tempDeck: null, deckTab: store.get('decktab', 'build'), bd: null, gl: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
 /* an Equipment's might bonus right now: its printed bonus, plus Brutalizer's +2 on the turn it was attached */
 const eqBon = g => (g.eqB || 0) + (card(g.c).name === 'Brutalizer' && S.G && g.attTn === S.G.tn ? 2 : 0);
@@ -100,16 +100,6 @@ function seatNames(n) {
   if (S.mode === 'watch') return Array.from({ length: n }, (x, i) => 'Bot ' + 'ABCD'[i]);
   return Array.from({ length: n }, (x, i) => i === 0 ? 'You' : n === 2 ? 'Bot' : F.f === '2v2' && i === 2 ? 'Ally bot' : 'Bot ' + i);
 }
-function formatPicker() {
-  return `<div class="lab" style="margin-bottom:6px">Format</div><div class="chips" role="group" aria-label="Format" style="margin:0 0 6px">${Object.entries(FMT).map(([k, F]) => `<button class="chip" data-fmt="${k}" aria-pressed="${S.format === k}">${F.label}</button>`).join('')}</div><p class="muted" style="font-size:13px;margin:0 0 12px">${esc(fmt().note)}</p>`;
-}
-function gameOpts() {
-  return `<label class="chk">Turn timer <select id="turntimer" aria-label="Turn timer" style="margin-left:6px">${[0, 60, 90, 120, 180].map(v => `<option value="${v}" ${(S.turnSec || 0) === v ? 'selected' : ''}>${v ? v + ' seconds a turn' : 'Off'}</option>`).join('')}</select></label>
-    <p class="muted" style="font-size:13px;margin:-2px 0 8px">Players also get up to 30 seconds to answer when asked to respond. When time runs out, the game passes or ends the turn for them.</p>
-    <label class="chk"><input type="checkbox" id="pickbfs" ${S.pickBfs ? 'checked' : ''}> Each player picks their battlefield at the start</label>
-    ${fmt().n === 2 ? `<label class="chk"><input type="checkbox" id="bo3" ${S.bo === 3 ? 'checked' : ''}> Best of 3 (the loser of each game chooses who goes first)</label>` : ''}`;
-}
-
 /* ------------------------------------------------------------ storage: my decks + community */
 function cleanDeck(id, x) {
   x = x || {};
@@ -271,48 +261,97 @@ function viewPlay() {
       </ul>
   </div>`;
 }
+/* ------------------------------------------------------------ match and lobby setup (round 29): grouped sections, seat rows, a match summary */
+const PTS = { short: -2, std: 0, long: 2 };
+function baseTarget(F) { return (F || fmt()).f === '2v2' ? 11 : 8; }
+function matchTarget(F) { return baseTarget(F) + (PTS[S.pts] || 0); }
+function segBtns(act, cur, opts) { return `<div class="seg" role="group">${opts.map(([v, t]) => `<button class="chip" data-act="${act}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${t}</button>`).join('')}</div>`; }
+function suSec(title, body, hint) { return `<section class="su-sec"><div class="su-h"><h3>${title}</h3>${hint ? `<span class="muted">${hint}</span>` : ''}</div>${body}</section>`; }
+function formatPicker() {
+  return `<div class="seg" role="group" aria-label="Format">${Object.entries(FMT).map(([k, F]) => `<button class="chip" data-fmt="${k}" aria-pressed="${S.format === k}">${F.label}</button>`).join('')}</div><p class="muted su-note">${esc(fmt().note.replace(/first to \d+/i, 'first to ' + matchTarget()).replace(/score to \d+/i, 'score to ' + matchTarget()))}</p>`;
+}
+// the rules of the match: same controls for a local game and an online room's host
+function rulesSec(online) {
+  const F = fmt(), t = baseTarget(F);
+  const row = (label, ctl, note) => `<div class="su-row"><div class="su-l">${label}${note ? `<small>${note}</small>` : ''}</div>${ctl}</div>`;
+  const sw = (id, on, label) => `<label class="sw"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span aria-hidden="true"></span><b class="sr">${label}</b></label>`;
+  return suSec('Match rules', `
+    ${F.n === 2 ? row('Best of 3', sw('bo3', S.bo === 3, 'Best of 3'), 'Sideboarding between games; the loser picks who goes first.') : ''}
+    ${row('Points to win', segBtns('pts', S.pts || 'std', [['short', 'Short · ' + (t - 2)], ['std', 'Standard · ' + t], ['long', 'Long · ' + (t + 2)]]))}
+    ${row('Turn timer', segBtns('tsec', S.turnSec || 0, [[0, 'Off'], [60, '60s'], [90, '90s'], [120, '2 min'], [180, '3 min']]), S.turnSec ? 'Plus up to 30 seconds to answer a response. Time out passes or ends the turn.' : '')}
+    ${row('Pick battlefields', sw('pickbfs', S.pickBfs, 'Each player picks their battlefield'), S.pickBfs ? 'Each player chooses theirs at the start.' : 'Dealt at random from each deck.')}
+    ${online ? row('Empty seats', sw('botfill', S.net && S.net.botFill, 'Bots take empty seats'), S.net && S.net.botFill ? 'A bot with a random deck takes any seat nobody joins.' : 'The game waits until every seat is taken.') : ''}
+    ${online ? row('Spectators', sw('allowspec', !(S.net && S.net.noSpec), 'Allow spectators'), S.net && S.net.noSpec ? 'Nobody can join to watch.' : 'Anyone with the code can watch with hands hidden.') : ''}`);
+}
+function rulesSummary(src) {
+  const F = src.F, bits = [F.label];
+  if (F.n === 2 && src.bo === 3) bits.push('Best of 3');
+  bits.push('first to ' + src.target);
+  bits.push(src.tsec ? (src.tsec >= 120 ? src.tsec / 60 + ' min turns' : src.tsec + 's turns') : 'no timer');
+  bits.push(src.pickBfs ? 'pick battlefields' : 'random battlefields');
+  return bits;
+}
+function localSummary() { return rulesSummary({ F: fmt(), bo: S.bo, target: matchTarget(), tsec: S.turnSec || 0, pickBfs: S.pickBfs }); }
+function seatColorAt(i) { return ['var(--acc)', 'var(--Fury)', 'var(--Mind)', 'var(--Calm)'][i] || 'var(--line)'; }
+// one row per seat: who sits there, the deck menu, and what that deck is
+function seatRow(i, ref, label, isBot) {
+  let sum = '', warn = '';
+  if (ref && ref.src === 'random') sum = '<span class="tag">Random</span> A new legend’s auto-built deck every game';
+  else { const d = resolveSeat(ref); if (!d) warn = 'Pick a deck'; else if (d.legend < 0) warn = 'This deck has no legend'; else { const L = card(d.legend), v = RB.validateDeck(d); sum = `${dots(L.dom)} <b>${esc(L.name.split(',')[0])}</b> · ${v.autoPct}% automatic${v.errs && v.errs.length ? ' · <span class="warn">' + esc(v.errs[0]) + '</span>' : ''}`; } }
+  return `<div class="seatrow${warn ? ' bad' : ''}"><span class="av" style="--c:${seatColorAt(i)}">${isBot ? '⚙' : esc(String(label)[0])}</span><div class="seat"><label for="s${i}">${esc(label)}</label><select id="s${i}" data-seat="${i}">${seatOptions(ref)}</select><small class="dsum">${warn ? `<span class="warn">${warn}</span>` : sum}</small></div></div>`;
+}
 function localPanel(saved) {
-  const seats = Array.from({ length: fmt().n }, (x, i) => `<div class="seat"><label for="s${i}">${esc(seatLabel(i))}</label><select id="s${i}" data-seat="${i}">${seatOptions(seatRef(i))}</select></div>`).join('');
-  return `${formatPicker()}${seats}
-    ${gameOpts()}${commonOpts()}
-    <div class="row" style="margin-top:12px"><button class="btn pri" data-act="start" style="flex:1">Start game</button>${saved ? '<button class="btn" data-act="resume">Resume last game</button>' : ''}</div>
+  const F = fmt(), botAt = i => S.mode === 'watch' || (S.mode === 'bot' && i > 0);
+  const anyFixedBot = Array.from({ length: F.n }, (x, i) => i).some(i => botAt(i) && !(seatRef(i) && seatRef(i).src === 'random'));
+  const seats = Array.from({ length: F.n }, (x, i) => seatRow(i, seatRef(i), seatLabel(i), botAt(i))).join('');
+  const bots = S.mode === 'bot' || S.mode === 'watch' ? suSec('Bots', `<label class="chk" for="speed">Speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>`) : '';
+  return `${suSec('Players', formatPicker() + seats, anyFixedBot ? '<button class="linkb" data-act="botsrandom">Make every bot random</button>' : '')}
+    ${rulesSec(false)}${bots}${prefSec()}
+    <div class="su-go"><p class="su-sum">${localSummary().map(esc).join(' · ')}</p>
+    <div class="row"><button class="btn pri" data-act="start" style="flex:1">Start game</button>${saved ? '<button class="btn" data-act="resume">Resume last game</button>' : ''}</div></div>
     ${dbNote()}`;
 }
-function commonOpts() {
-  return `<label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
-    ${S.mode !== 'online' ? `<label class="chk" for="speed">Bot speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>` : ''}
-    <p class="setlink"><button class="btn sm" data-act="settings">Settings</button> <span class="muted">Sound and volume, board layout, card images, animations and tips.</span></p>`;
+function prefSec() {
+  return suSec('Your preferences', `<label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
+    <p class="setlink"><button class="btn sm" data-act="settings">Settings</button> <span class="muted">Sound and volume, board layout, card images, animations and tips.</span></p>`);
 }
+function commonOpts() { return prefSec(); }
 function dbNote() { return `<p class="muted" style="font-size:13px;margin:12px 0 0">${RB.cards().length} cards through ${esc(RB.dbVersion())}.</p>`; }
 function onlinePanel() {
   const n = S.net;
-  const nameIn = `<div class="seat"><label for="pname">Your name</label><input type="text" id="pname" maxlength="24" value="${esc(S.name)}" placeholder="Shown to your opponent"></div>`;
+  const nameIn = `<div class="seat"><label for="pname">Your name</label><input type="text" id="pname" maxlength="24" value="${esc(S.name)}" placeholder="Shown to the other players"></div>`;
   if (S.netKind === null) return `${nameIn}<p class="muted">Checking online play…</p>`;
   if (!S.netKind) return `<p>Online rooms aren’t available in this view. ${IN_CLAUDE ? 'Open the page signed in to Claude to use rooms.' : ''}</p>`;
   if (!n) {
     const rr = roomRec(), hr = hostRec();
     const back = hr ? `<div class="rejoin"><div><b>Your game in room ${esc(hr.code)} is paused</b><span class="muted">You were hosting. Reopen the room and the other players get their seats back.</span></div><div class="row"><button class="btn pri sm" data-act="resumehost">Resume hosting</button><button class="btn sm" data-act="forgetroom">Forget</button></div></div>`
       : rr ? `<div class="rejoin"><div><b>Room ${esc(rr.code)}</b><span class="muted">You left or lost connection. Rejoin to take your ${rr.role === 'spec' ? 'spectator view' : 'seat and hand'} back.</span></div><div class="row"><button class="btn pri sm" data-act="rejoin">Rejoin room</button><button class="btn sm" data-act="forgetroom">Forget</button></div></div>` : '';
-    return `${back}${nameIn}<div class="seat"><label for="s0">Your deck</label><select id="s0" data-seat="0">${seatOptions(S.seat[0])}</select></div>
-      ${commonOpts()}
-      <div class="row" style="margin-top:12px"><button class="btn pri" data-act="host" style="flex:1">Create a room</button></div>
-      <div class="seat" style="margin-top:16px"><label for="jcode">Have a code?</label><div class="row" style="flex-wrap:nowrap"><input type="text" id="jcode" maxlength="5" value="${esc(S.joinCode)}" placeholder="ABCDE" style="text-transform:uppercase;letter-spacing:.15em;font-weight:700"><button class="btn" data-act="join">Join</button></div>
-      <label class="chk"><input type="checkbox" id="spec"> Join as a spectator</label></div>
+    return `${back}${suSec('You', nameIn + seatRow(0, S.seat[0], 'Your deck', false))}
+      <div class="su-split">
+        <section class="su-sec su-box"><div class="su-h"><h3>Host</h3></div><p class="muted su-note">Make a room, pick the format and rules there, and share the code.</p><button class="btn pri" data-act="host" style="width:100%">Create a room</button></section>
+        <section class="su-sec su-box"><div class="su-h"><h3>Join</h3></div><div class="seat"><label for="jcode">Room code</label><div class="row" style="flex-wrap:nowrap"><input type="text" id="jcode" maxlength="5" value="${esc(S.joinCode)}" placeholder="ABCDE" style="text-transform:uppercase;letter-spacing:.15em;font-weight:700"><button class="btn" data-act="join">Join</button></div></div>
+        <label class="chk"><input type="checkbox" id="spec"> Join as a spectator</label></section>
+      </div>
+      ${prefSec()}
       <p class="muted" style="font-size:13px;margin:8px 0 0">${S.netKind === 'claude' ? 'Rooms connect people who have this page open in Claude.' : 'Rooms connect browsers directly (peer to peer). The host’s tab runs the game, so keep it open.'}</p>`;
   }
-  const F = n.role === 'host' ? fmt() : FMT[n.format || 'duel'], max = F.n;
-  const people = [`<div><span class="av" style="--c:${avColor(n.hostName)}">${esc((n.hostName || '?')[0])}</span>${esc(n.hostName || 'Host')} <span class="muted">· host${n.role === 'host' ? ' (you)' : ''}</span></div>`];
-  (n.guests || []).forEach(g => people.push(`<div><span class="av" style="--c:${avColor(g.name)}">${esc((g.name || '?')[0])}</span>${esc(g.name)} <span class="muted">· ${esc(g.deckName || '')}${g.away ? ' · away' : ''}${n.role === 'guest' && g.name === (S.name || 'Guest') ? ' (you)' : ''}</span></div>`));
-  for (let k = (n.guests || []).length + 1; k < max; k++) people.push(`<div class="muted"><span class="av" style="--c:var(--line)">·</span>${n.botFill ? 'Open seat — a bot plays if nobody joins' : 'Open seat'}</div>`);
-  if (n.specs && n.specs.length) people.push(`<div class="muted">${n.specs.length} watching</div>`);
+  const host = n.role === 'host', F = host ? fmt() : FMT[n.format || 'duel'], max = F.n;
+  const row = (av, name, tags, sub) => `<div class="seatrow"><span class="av" style="--c:${av}">${esc(String(name || '?')[0])}</span><div><b>${esc(name)}</b>${tags.map(t => ` <span class="tag${t[1] ? ' ' + t[1] : ''}">${t[0]}</span>`).join('')}${sub ? `<small class="dsum">${sub}</small>` : ''}</div></div>`;
+  const me = S.name || 'Guest';
+  const people = [row(avColor(n.hostName), n.hostName || 'Host', [['Host'], ...(host ? [['You', 'me']] : [])], host && n.deck && n.deck.legend >= 0 ? esc(n.deck.name || card(n.deck.legend).name) : '')];
+  (n.guests || []).forEach(g => people.push(row(avColor(g.name), g.name, [...(!host && g.name === me ? [['You', 'me']] : []), ...(g.away ? [['Away', 'away']] : [])], esc(g.deckName || ''))));
+  for (let k = (n.guests || []).length + 1; k < max; k++) people.push(`<div class="seatrow open"><span class="av" style="--c:var(--line)">·</span><div><b class="muted">Open seat</b><small class="dsum">${n.botFill ? 'A bot with a random deck plays if nobody joins' : 'Waiting for a player'}</small></div></div>`);
+  const watching = n.specs && n.specs.length ? `<p class="muted su-note">${n.specs.length} watching</p>` : '';
   const link = S.netKind === 'peer' ? location.origin + location.pathname + '?room=' + n.code : '';
-  const hostCtl = n.role === 'host' && !S.G ? `${formatPicker()}<label class="chk"><input type="checkbox" id="botfill" ${n.botFill ? 'checked' : ''}> Bots take empty seats</label>${gameOpts()}` : `<p class="muted" style="margin:6px 0">${esc(F.label)}${n.bo === 3 ? ' · Best of 3' : ''} · ${esc(F.note)}</p>`;
+  const sum = host ? localSummary() : rulesSummary({ F, bo: n.bo, target: n.target || baseTarget(F), tsec: n.tsec || 0, pickBfs: !!n.pickBfs });
+  const guestRules = `<section class="su-sec"><div class="su-h"><h3>Match rules</h3><span class="muted">Set by the host</span></div><div class="seg">${sum.concat(n.botFill ? ['bots fill empty seats'] : []).concat(n.noSpec ? ['no spectators'] : []).map(b => `<span class="chip ro">${esc(b)}</span>`).join('')}</div><p class="muted su-note">${esc(F.note.replace(/first to \d+/i, 'first to ' + (n.target || baseTarget(F))).replace(/score to \d+/i, 'score to ' + (n.target || baseTarget(F))))}</p></section>`;
   const ready = (n.guests || []).length >= 1 && ((n.guests || []).length + 1 >= max || n.botFill);
-  return `<div class="lab">Room code</div><div class="row" style="justify-content:space-between"><span class="roomcode">${esc(n.code)}</span><span class="netpill ${n.status === 'open' ? 'ok' : ''}">${esc(n.status === 'open' ? 'Connected' : n.status || 'Connecting')}</span></div>
-    <div class="row" style="margin:8px 0"><button class="btn sm" data-act="copycode">Copy code</button>${link ? '<button class="btn sm" data-act="copylink">Copy invite link</button>' : ''}</div>
-    ${hostCtl}
-    <div class="lab" style="margin-top:8px">Seats (${(n.guests || []).length + 1}/${max})</div><div class="who-list">${people.join('')}</div>
-    ${n.role === 'host' ? (ready ? '<button class="btn pri" data-act="hoststart" style="width:100%">Start game</button>' : '<p class="muted">Waiting for players to join with the code…</p>') : n.role === 'spec' ? '<p class="muted">You’ll see the game when it starts.</p>' : '<p class="muted">Waiting for the host to start…</p>'}
+  const waitTxt = !(n.guests || []).length ? 'Share the code. Start unlocks when someone joins.' : `Waiting for ${max - (n.guests || []).length - 1} more player${max - (n.guests || []).length - 1 > 1 ? 's' : ''}, or turn on bots for empty seats.`;
+  return `<div class="roomhead"><div><div class="lab">Room code</div><span class="roomcode">${esc(n.code)}</span></div><span class="netpill ${n.status === 'open' ? 'ok' : ''}">${esc(n.status === 'open' ? 'Connected' : n.status || 'Connecting')}</span></div>
+    <div class="row" style="margin:8px 0 4px"><button class="btn sm" data-act="copycode">Copy code</button>${link ? '<button class="btn sm" data-act="copylink">Copy invite link</button>' : ''}</div>
+    ${suSec(`Players <span class="muted">${(n.guests || []).length + 1}/${max}</span>`, (host && !S.G ? formatPicker() : '') + `<div class="who-list">${people.join('')}</div>${watching}`)}
+    ${host && !S.G ? rulesSec(true) : guestRules}
+    <div class="su-go">${host ? (ready ? `<p class="su-sum">${sum.map(esc).join(' · ')}</p><button class="btn pri" data-act="hoststart" style="width:100%">Start game</button>` : `<p class="muted">${waitTxt}</p>`) : n.role === 'spec' ? '<p class="muted">You’ll see the game when it starts.</p>' : '<p class="muted">Waiting for the host to start…</p>'}</div>
     <div class="row" style="margin-top:12px"><button class="btn sm" data-act="leaveroom">Leave room</button></div>`;
 }
 
@@ -697,7 +736,7 @@ function hostRec() { const h = store.get('hostroom', null); return h && h.G && h
 function saveHost() {
   const n = S.net; if (!n || n.role !== 'host' || !S.G) return;
   if (S.G.win !== null) { store.set('hostroom', null); return; }
-  store.set('hostroom', { code: n.code, hostName: n.hostName, deck: n.deck, deck0: n.deck0 || null, lineup: n.lineup || null, botFill: n.botFill, format: S.format, match: S.match || null, G: S.G, t: Date.now(),
+  store.set('hostroom', { code: n.code, hostName: n.hostName, deck: n.deck, deck0: n.deck0 || null, lineup: n.lineup || null, botFill: n.botFill, noSpec: !!n.noSpec, format: S.format, match: S.match || null, G: S.G, t: Date.now(),
     guests: n.guests.map(g => ({ pid: g.pid || '', name: g.name, deck: g.deck, deck0: g.deck0 || null, deckName: g.deckName, autoPass: g.autoPass, seat: g.seat })) });
 }
 function netMine() { return S.net && S.net.role !== 'spec' ? S.net.seat : null; }
@@ -738,7 +777,7 @@ async function hostConnect(code) {
 function resumeHost() {
   const h = hostRec(); if (!h) { toast('That game is no longer saved on this device.'); return; }
   if (FMT[h.format]) S.format = h.format;
-  S.net = { role: 'host', seat: 0, code: h.code, hostName: h.hostName, deck: h.deck, deck0: h.deck0 || null, lineup: h.lineup || null, botFill: !!h.botFill, specs: [], status: 'Connecting', seq: 0, hs: Math.random().toString(36).slice(2, 8), sent: {}, acked: {},
+  S.net = { role: 'host', seat: 0, code: h.code, hostName: h.hostName, deck: h.deck, deck0: h.deck0 || null, lineup: h.lineup || null, botFill: !!h.botFill, noSpec: !!h.noSpec, specs: [], status: 'Connecting', seq: 0, hs: Math.random().toString(36).slice(2, 8), sent: {}, acked: {},
     guests: (h.guests || []).map(g => Object.assign({}, g, { peer: null, away: true, lastAid: 0 })), recall: Date.now() + 180e3 };
   S.G = h.G; S.match = h.match || null; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = S.G.manualFlag || 0; S.chat = []; S.cover = false;
   nav('game'); afterChange();
@@ -754,7 +793,7 @@ function hostOnMsg(m, from) {
   if (back) { back.away = false; toast(`${back.name} is back`); sendState(from, back.seat); refresh(); }
   if (m.t === 'hello') {
     const name = String(m.name || 'Guest').slice(0, 24), pid = String(m.pid || '').slice(0, 40);
-    if (m.spec) { if (!n.specs.includes(from)) n.specs.push(from); n.ep.send({ t: 'lobby', ...lobbyInfo() }, from); if (S.G) sendState(from, -1); refresh(); return; }
+    if (m.spec) { if (n.noSpec) { n.ep.send({ t: 'err', msg: 'This room isn’t taking spectators.' }, from); return; } if (!n.specs.includes(from)) n.specs.push(from); n.ep.send({ t: 'lobby', ...lobbyInfo() }, from); if (S.G) sendState(from, -1); refresh(); return; }
     if (S.G) {
       // a game is running: a known peer, or a player coming back to a seat that dropped (same name first)
       // the same browser first (it may not be marked away yet if it reloaded quickly), then this connection, then a dropped seat with the same name, then any dropped seat
@@ -796,7 +835,9 @@ function hostOnMsg(m, from) {
   }
   if (m.t === 'chat') { const who = g ? g.name : 'Spectator'; addChat(who, m.text); n.ep.send({ t: 'chat', who, text: String(m.text || '').slice(0, 140) }); return; }
 }
-function lobbyInfo() { const n = S.net; return { code: n.code, hostName: n.hostName, format: S.format, max: fmt().n, botFill: !!n.botFill, guests: n.guests.map(g => ({ name: g.name, deckName: g.deckName, away: !!g.away })), specs: n.specs.length, started: !!S.G, bo: S.bo === 3 && fmt().n === 2 ? 3 : 1 }; }
+// a host's rule change goes out to everyone in the room, and the panel redraws to show the new notes
+function hostRulesChanged() { if (S.net && S.net.role === 'host' && !S.G && S.net.ep) S.net.ep.send({ t: 'lobby', ...lobbyInfo() }); if (S.view === 'play') render(); }
+function lobbyInfo() { const n = S.net; return { code: n.code, hostName: n.hostName, format: S.format, max: fmt().n, botFill: !!n.botFill, guests: n.guests.map(g => ({ name: g.name, deckName: g.deckName, away: !!g.away })), specs: n.specs.length, started: !!S.G, bo: S.bo === 3 && fmt().n === 2 ? 3 : 1, target: matchTarget(), tsec: S.turnSec || 0, pickBfs: !!S.pickBfs, noSpec: !!n.noSpec }; }
 function sendState(to, seat) {
   const n = S.net; if (!n || !n.ep || !S.G) return;
   const g = n.guests.find(x => x.peer === to), seq = ++n.seq;
@@ -838,7 +879,7 @@ function hostNext() {
 }
 function hostLaunch(extra) {
   const n = S.net, F = fmt(), L = n.lineup;
-  const G = RB.newGame(L.decks, Object.assign({ names: L.names, bots: L.bots, format: F.f, pickBfs: S.pickBfs }, extra));
+  const G = RB.newGame(L.decks, Object.assign({ names: L.names, bots: L.bots, format: F.f, pickBfs: S.pickBfs, target: matchTarget(F) }, extra));
   G.auto = L.auto.slice(); G.tsec = S.turnSec || 0;
   S.G = G; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.chat = [];
   n.ep.send({ t: 'lobby', ...lobbyInfo() });
@@ -886,6 +927,7 @@ function guestOnMsg(m, from) {
     n.hostPeer = from; n.hostName = String(m.hostName || 'Host').slice(0, 24); n.status = 'open';
     n.guests = (Array.isArray(m.guests) ? m.guests : []).slice(0, 3).map(g => ({ name: String(g && g.name || '').slice(0, 24), deckName: String(g && g.deckName || '').slice(0, 60), away: !!(g && g.away) }));
     n.format = FMT[m.format] ? m.format : 'duel'; n.max = FMT[n.format].n; n.botFill = !!m.botFill; n.bo = m.bo === 3 ? 3 : 1; n.specs = Array(Math.max(0, Math.min(50, +m.specs || 0))).fill(0);
+    n.target = Math.max(4, Math.min(20, +m.target || (n.format === '2v2' ? 11 : 8))); n.tsec = Math.max(0, Math.min(600, +m.tsec || 0)); n.pickBfs = !!m.pickBfs; n.noSpec = !!m.noSpec;
     refresh(); return;
   }
   if (m.t === 'state' && m.G && typeof m.G === 'object') {
@@ -935,7 +977,7 @@ function leaveRoom(keep) {
 
 /* ------------------------------------------------------------ local game loop */
 function startGame(decks, names, bots, format, extra) {
-  const G = RB.newGame(decks, Object.assign({ names, bots, format: format || (decks.length === 2 ? 'duel' : 'ffa'), pickBfs: S.pickBfs }, extra || {}));
+  const G = RB.newGame(decks, Object.assign({ names, bots, format: format || (decks.length === 2 ? 'duel' : 'ffa'), pickBfs: S.pickBfs, target: matchTarget({ f: format || (decks.length === 2 ? 'duel' : 'ffa') }) }, extra || {}));
   G.auto = decks.map(() => S.autoPass); G.tsec = S.turnSec || 0;
   S.G = G; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.me = 0; S.cover = false; S.coverFor = -1; S.chat = [];
   nav('game'); loop();
@@ -3872,8 +3914,8 @@ function startPractice() {
   S.coach = true; store.set('coach', true); S.tipSeen = []; store.set('tipseen', []);
   S.mode = 'bot'; S.format = 'duel'; S.match = null;
   const decks = [RB.buildStarter(a.i, 1), RB.buildStarter(b.i, 2)], names = seatNames(2), bots = [false, true];
-  S.lastDecks = { decks, names, bots, format: 'duel' };
-  closeSheet(); startGame(decks, names, bots, 'duel', { pickBfs: false });
+  S.lastDecks = { decks, names, bots, format: 'duel', target: 8 };
+  closeSheet(); startGame(decks, names, bots, 'duel', { pickBfs: false, target: 8 }); // practice always uses the standard rules
   if (S.G) S.G.tsec = 0;
 }
 
@@ -4320,12 +4362,15 @@ document.addEventListener('click', async e => {
     case 'tipok': seeTip(S.tipNow); renderGame(); return;
     case 'tipsoff': S.coach = false; store.set('coach', false); renderGame(); toast('Tips are off. You can turn them back on under Tools.', 3500); return;
     case 'toSetup': e.preventDefault(); $('#setup').scrollIntoView({ behavior: 'smooth' }); return;
+    case 'pts': if (S.net && S.net.role !== 'host') return; S.pts = PTS[t.dataset.v] !== undefined ? t.dataset.v : 'std'; store.set('pts', S.pts); hostRulesChanged(); return;
+    case 'tsec': if (S.net && S.net.role !== 'host') return; S.turnSec = Math.max(0, +t.dataset.v || 0); store.set('turnsec', S.turnSec); hostRulesChanged(); return;
+    case 'botsrandom': { for (let i = 0; i < fmt().n; i++) { const bot = S.mode === 'watch' || (S.mode === 'bot' && i > 0); if (!bot) continue; if (S.mode === 'watch' && i === 0) S.wseat0 = { src: 'random', id: 0 }; else S.seat[i] = { src: 'random', id: 0 }; } render(); toast('Every bot plays a random deck'); return; }
     case 'start': {
       const F = fmt(), decks = [];
       for (let i = 0; i < F.n; i++) { const d = resolveSeat(seatRef(i)); if (!d) { toast('Pick a deck for every seat.'); return; } if (d.legend < 0) { toast((d.name || 'A deck') + ' has no legend.'); return; } decks.push(d); }
       const names = seatNames(F.n);
       const bots = names.map((x, i) => S.mode === 'watch' || (S.mode === 'bot' && i > 0));
-      S.lastDecks = { decks, names, bots, format: F.f, orig: decks.slice(), refs: Array.from({ length: F.n }, (x, i) => seatRef(i)) };
+      S.lastDecks = { decks, names, bots, format: F.f, target: matchTarget(F), orig: decks.slice(), refs: Array.from({ length: F.n }, (x, i) => seatRef(i)) };
       S.match = S.bo === 3 && F.n === 2 ? { bo: 3, wins: [0, 0], game: 1 } : null;
       startGame(decks, names, bots, F.f); return;
     }
@@ -4338,12 +4383,12 @@ document.addEventListener('click', async e => {
     case 'nextgame': {
       if (S.net && S.net.role === 'host') { hostNext(); return; }
       const L = S.lastDecks; if (!L || !S.match || !G || G.win === null) return;
-      S.match.game++; startGame(L.decks, L.names, L.bots, L.format, { chooser: (G.win + 1) % 2 }); return;
+      S.match.game++; startGame(L.decks, L.names, L.bots, L.format, { chooser: (G.win + 1) % 2, target: L.target }); return;
     }
     case 'resume': { const s = store.get('game', null); if (!s) return; S.G = s.G; S.mode = s.mode || 'bot'; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.coverFor = -1; S.chat = []; nav('game'); loop(); return; }
     case 'rematch': if (S.net && S.net.role === 'host') { hostStart(true); return; } if (S.lastDecks) { const L = S.lastDecks; if (S.match) { S.match = { bo: 3, wins: [0, 0], game: 1 }; if (L.orig) L.decks = L.orig.slice(); }
       if (L.refs) { L.refs.forEach((r, i) => { if (r && r.src === 'random') L.decks[i] = randomDeck(); }); L.orig = L.decks.slice(); } // a rematch rolls new random decks; games in a best of 3 keep theirs
-      startGame(L.decks, L.names, L.bots, L.format); } else nav('play'); return;
+      startGame(L.decks, L.names, L.bots, L.format, { target: L.target }); } else nav('play'); return;
     case 'leave': {
       if (G && G.win === null && t.dataset.confirm !== '1') { leaveConfirm(); return; }
       clearTimeout(S.timer); closeSheet();
@@ -4495,10 +4540,11 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.seat !== undefined) { const k = +t.dataset.seat, r = parseSeat(t.value); if (S.mode === 'watch' && k === 0) S.wseat0 = r; else if (S.mode === 'hot' && k > 0) (S.hseat || (S.hseat = []))[k] = r; else S.seat[k] = r; }
   if (t.id === 'autopass') { S.autoPass = t.checked; store.set('autopass', S.autoPass); if (S.G && S.net) { if (S.net.role === 'host') S.G.auto[0] = S.autoPass; else S.net.ep.send({ t: 'pref', autoPass: S.autoPass }, S.net.hostPeer); } }
-  if (t.id === 'botfill' && S.net && S.net.role === 'host') { S.net.botFill = t.checked; S.net.ep.send({ t: 'lobby', ...lobbyInfo() }); render(); }
-  if (t.id === 'pickbfs') { S.pickBfs = t.checked; store.set('pickbfs2', S.pickBfs); }
-  if (t.id === 'turntimer') { S.turnSec = +t.value || 0; store.set('turnsec', S.turnSec); }
-  if (t.id === 'bo3') { S.bo = t.checked ? 3 : 1; store.set('bo', S.bo); }
+  if (t.id === 'botfill' && S.net && S.net.role === 'host') { S.net.botFill = t.checked; hostRulesChanged(); }
+  if (t.id === 'pickbfs') { S.pickBfs = t.checked; store.set('pickbfs2', S.pickBfs); hostRulesChanged(); }
+  if (t.id === 'turntimer') { S.turnSec = +t.value || 0; store.set('turnsec', S.turnSec); hostRulesChanged(); }
+  if (t.id === 'bo3') { S.bo = t.checked ? 3 : 1; store.set('bo', S.bo); hostRulesChanged(); }
+  if (t.id === 'allowspec' && S.net && S.net.role === 'host') { S.net.noSpec = !t.checked; hostRulesChanged(); }
   if (t.name === 'layout') { S.layout = t.value === 'lanes' ? 'lanes' : 'classic'; store.set('layout', S.layout); rerenderForSettings(); refreshSettings(); return; }
   if (t.id === 'tiltpref') { S.tilt = t.checked; store.set('tilt', S.tilt); rerenderForSettings(); return; }
   if (t.id === 'coachpref') { S.coach = t.checked; store.set('coach', S.coach); if (S.coach) { S.tipSeen = []; store.set('tipseen', []); } if (S.G && S.view === 'game') renderGame(); return; }
