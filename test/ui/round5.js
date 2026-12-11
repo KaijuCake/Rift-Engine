@@ -73,7 +73,7 @@ function fakeNet(w, label) {
   H.__rift.doAct({ t: 'manual', op: 'xp', n: 0 }); await wait(200);
   A.__rift.doAct(Object.assign({ t: 'play', uid: ch.uid }, RB.playOptions(A.__rift.S.G, 1, ch.uid)[0])); await wait(200);
   for (let k = 0; k < 10 && !(H.__rift.S.G.pend && H.__rift.S.G.pend.kind === 'predict'); k++) { const g = H.__rift.S.G;
-    if (g.prio) (g.prio.pi === 0 ? H : A).__rift.doAct({ t: 'pass' }); else if (g.pend && g.pend.kind === 'target') A.__rift.doAct({ t: 'answer', uids: [g.pend.cands.includes(tgt.uid) ? tgt.uid : g.pend.cands[0]] }); await wait(120); }
+    if (g.pend && g.pend.kind === 'target') A.__rift.doAct({ t: 'answer', uids: [g.pend.cands.includes(tgt.uid) ? tgt.uid : g.pend.cands[0]] }); else if (g.prio) (g.prio.pi === 0 ? H : A).__rift.doAct({ t: 'pass' }); await wait(120); }
   A.__rift.renderGame(); const p1 = A.document.querySelector('.cover.pred');
   ok(!!p1 && /This is the top card of your deck/.test(p1.textContent) && p1.querySelectorAll('.ptile').length === 1 && /Consult the Heavens/.test(p1.textContent), 'Predict 1 shows the top card with keep or recycle');
   click(A, '.cover.pred [data-act="predok"]'); await wait(200);

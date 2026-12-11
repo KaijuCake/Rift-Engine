@@ -1201,7 +1201,7 @@ document.documentElement.classList.toggle('noanim', S.anim === false); // the te
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
 function cardHtml(o, extra, xs) {
   const G = S.G, c = card(o.c);
-  const showFace = o.c !== HID() && !(o.fd && o.own !== S.me && !(S.mode === 'watch' && !S.net));
+  const showFace = o.c !== HID() && !(o.fd && o.own !== S.me && !RB.canPeek(S.G, S.me, o) && !(S.mode === 'watch' && !S.net));
   const ex = xs ? `style="${xs}"` : '';
   if (!showFace || !c) return `<button class="cd back ${extra || ''}" data-u="${o.uid}" ${ex} aria-label="Face-down card"><span class="nm">${o.fd ? 'Hidden' : ''}</span></button>`;
   const cls = ['cd']; const art = S.art && c.img;
@@ -1239,6 +1239,8 @@ function cardHtml(o, extra, xs) {
   const w = o.zone === 'hand' || (extra || '').includes('big') ? 260 : 200;
   return `<button class="${cls.join(' ')}" style="${domStyle(c)}${xs ? ';' + xs : ''}" data-u="${o.uid}" data-dmg="${o.dmg || 0}" data-m="${mv}" data-eqn="${gear.length}" data-zn="${o.zone}" data-fx="${(o.stun ? 's' : '') + (o.buff ? 'b' : '') + (o.emp ? 'e' : '')}" aria-label="${esc(c.name)}${c.type === 'U' && !o.fd ? ', might ' + (live ? RB.might(G, o, role) : c.m) : ''}${gear.length ? ', equipped with ' + esc(gear.map(g => card(g.c).name).join(', ')) : ''}${o.emp ? ', Empowered' : ''}${o.stun ? ', stunned' : ''}${o.exh ? ', exhausted' : ''}">${art ? img(c, w) : ''}${cost}<span class="nm">${esc(c.name)}</span>${mt}${o.dmg ? `<span class="dm">${o.dmg}</span>` : ''}${bd ? `<span class="bd">${bd}</span>` : ''}${asg}${dizzy}${aura}</button>`;
 }
+// what the top spell or ability on the chain chose as it was played (shown to everyone, so they can respond to it)
+function chainTargets(G) { const it = G.chain && G.chain[G.chain.length - 1]; if (!it || !it.tgs) return []; return Object.values(it.tgs).filter(Array.isArray).flat().filter(u => G.O[u] && (G.O[u].zone === 'bf' || G.O[u].zone === 'base' || G.O[u].zone === 'legend' || G.O[u].att !== undefined)); }
 function myTurnUI(G, me) { return RB.actor(G) === me && !G.bots[me] && !(S.net && S.net.role === 'spec'); }
 function cardState(o) {
   const G = S.G, me = humanSeat(), P = G.pend;
@@ -1256,6 +1258,7 @@ function cardState(o) {
     return '';
   }
   if (S.selMode && S.sel.includes(o.uid)) return 'sel';
+  if (G.chain.length && chainTargets(G).includes(o.uid)) return 'chosen';
   if (S.hint && S.hint.includes(o.uid)) return 'hint';
   if (myTurnUI(G, me) && o.own === me && o.c !== HID()) {
     if ((o.zone === 'hand' || o.zone === 'champ' || o.fd) && RB.playOptions(G, me, o.uid).length) return 'can';
@@ -1415,7 +1418,7 @@ function renderGame() {
     const top = opps.map(q => { const u = atBf(q, i); if (!u.length) return ''; const t = tot(q, i);
       return duel ? u.map(withGear).join('') : `<div class="grp" style="--sc:${seatColor(G, q, me)}"><span class="gl">${esc(G.names[q])}${t ? ' · ' + t : ''}</span>${u.map(withGear).join('')}</div>`; }).join('');
     const t1 = duel ? tot(op, i) : 0, t2 = tot(me, i);
-    return `<section class="bf ${cls} ${sd} ${terr ? 'terrain ' + terrClass(bc) : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">${terr ? terrainFx(bc) : ''}
+    return `<section class="bf ${cls} ${sd} ${terr ? 'terrain ' + terrClass(bc) : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}${terrTheme(bc).gold ? ' goldbf' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">${terr ? terrainFx(bc) : ''}
       <div class="half op-side">${top || LS}${t1 ? `<span class="tot t1">${t1} might</span>` : ''}</div>
       <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${bfUse.includes(i) ? `<button class="pill use" data-bf="${i}" aria-label="Use ${esc(bc.name)}">Use</button>` : ''}${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
       <div class="half my-side">${atBf(me, i).map(withGear).join('') || LS}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
@@ -1757,6 +1760,7 @@ function reveal(o) {
    shows the real card. */
 const TERR = { pal: store.get('bfpal3', {}), tried: {}, svg: {} };
 const TERR_THEMES = [
+  [/treasure|hoard/i, { g: '#b98f2c', f: '#6e4f12', p: '#f4d983', a: '#ffd23f', k: 'sand', gold: true }], // Treasure Hoard: a floor of gold
   [/sand|dune|desert|dais|shurima|tomb|emperor/i, { g: '#b08a52', f: '#7a6a3a', p: '#d9c08a', a: '#f2c94c', k: 'sand' }],
   [/frozen|frost|ice|snow|freljord|peak|targon|star spring/i, { g: '#7f98a8', f: '#4d6a7a', p: '#dfe9ee', a: '#9fe3ff', k: 'snow' }],
   [/bay|sunken|vortex|spring|harbor|harbour|ripper|water|sea|coral/i, { g: '#3f6a5e', f: '#2b4f45', p: '#a9b7a0', a: '#5fc6e0', k: 'water' }],
@@ -1772,6 +1776,7 @@ const mixC = (a, b, k) => { const x = hexRgb(a), y = hexRgb(b); return rgbHex(x.
 function terrTheme(c) { const t = TERR_THEMES.find(([re]) => re.test(c.name)); return t ? t[1] : TERR_DEF; }
 function bfPalette(c) {
   const th = terrTheme(c), got = TERR.pal[c.i];
+  if (th.gold) return th; // a set gold palette instead of colors read from the art
   if (!got && S.art && c.img && !TERR.tried[c.i]) sampleArt(c);
   return got ? { ...got, k: th.k } : th;
 }
@@ -1936,6 +1941,18 @@ function terrFloorSvg(c) {
       for (let i = 0; i < 4; i++) { const a = -Math.PI / 2 + (i - 1.5) * .55 + (R() - .5) * .3, L = 12 + R() * 12, wdt = 3.5 + R() * 2.5, tx = x + Math.cos(a) * L, ty = y + Math.sin(a) * L, nx = -Math.sin(a) * wdt, ny = Math.cos(a) * wdt;
         s += `<path d="M${TF(x + nx)},${TF(y + ny)} L${TF(tx)},${TF(ty)} L${TF(x - nx)},${TF(y - ny)}Z" fill="${body}"/><path d="M${TF(x + nx)},${TF(y + ny)} L${TF(tx)},${TF(ty)} L${TF(x)},${TF(y)}Z" fill="${edge}" opacity=".55"/>`; } }
   }
+  // Treasure Hoard: heaps of gold coins and gold bars around the arena, loose coins everywhere
+  if (C.P.gold) {
+    const coin = (x, y, cr) => `<ellipse cx="${TF(x)}" cy="${TF(y + cr * .25)}" rx="${TF(cr)}" ry="${TF(cr * .7)}" fill="#7a5410"/><ellipse cx="${TF(x)}" cy="${TF(y)}" rx="${TF(cr)}" ry="${TF(cr * .7)}" fill="${R() < .5 ? '#f2c13a' : '#ffd95a'}"/><ellipse cx="${TF(x)}" cy="${TF(y)}" rx="${TF(cr * .62)}" ry="${TF(cr * .42)}" fill="none" stroke="#b9861c" stroke-width=".7"/><ellipse cx="${TF(x - cr * .3)}" cy="${TF(y - cr * .25)}" rx="${TF(cr * .32)}" ry="${TF(cr * .16)}" fill="#fff7cf" opacity=".85"/>`;
+    const out = (x, y, pad) => Math.hypot(x - TERR_CX, y - TERR_CY) > r + 14 + pad && x > -10 && x < W + 10 && y > -10 && y < H + 10;
+    let lo = ''; for (let i = 0, t = 0; i < 70 && t < 400; t++) { const x = R() * W, y = R() * H; if (!out(x, y, 0)) continue; lo += coin(x, y, 2.6 + R() * 1.6); i++; }
+    s += `<g opacity=".95">${lo}</g>`;
+    for (let i = 0, t = 0; i < 6 && t < 60; t++) { const [x, y] = terrPolar(r + 34 + R() * 90, R() * 6.28), rr = 13 + R() * 12; if (!out(x, y, rr * .6)) continue; i++;
+      s += `<ellipse cx="${TF(x + 5)}" cy="${TF(y + 7)}" rx="${TF(rr * 1.25)}" ry="${TF(rr * .8)}" fill="#000" opacity=".45" filter="url(#sb)"/><ellipse cx="${TF(x)}" cy="${TF(y)}" rx="${TF(rr * 1.1)}" ry="${TF(rr * .7)}" fill="#a87a1a"/>`;
+      for (let j = 0; j < 22; j++) { const a = R() * 6.28, q = rr * Math.sqrt(R()) * .95; s += coin(x + Math.cos(a) * q, y + Math.sin(a) * q * .62 - (rr - q) * .45, 3 + R() * 1.8); } }
+    for (let i = 0, t = 0; i < 3 && t < 40; t++) { const [x, y] = terrPolar(r + 30 + R() * 70, R() * 6.28); if (!out(x, y, 10)) continue; i++; const rot = TF((R() - .5) * 60);
+      s += `<g transform="rotate(${rot} ${TF(x)} ${TF(y)})"><rect x="${TF(x - 11)}" y="${TF(y - 3)}" width="24" height="10" rx="1" fill="#000" opacity=".4" filter="url(#b2)"/><path d="M${TF(x - 11)},${TF(y + 5)} L${TF(x + 11)},${TF(y + 5)} L${TF(x + 8)},${TF(y - 4)} L${TF(x - 8)},${TF(y - 4)}Z" fill="#c9951f"/><path d="M${TF(x - 8)},${TF(y - 4)} L${TF(x + 8)},${TF(y - 4)} L${TF(x + 6)},${TF(y - 1)} L${TF(x - 6)},${TF(y - 1)}Z" fill="#ffe27a"/></g>`; }
+  }
   // the arena: a raised round stone floor with a drop shadow, ringed tiles, a lit rim and a carved center
   s += `<circle cx="${TF(TERR_CX + 8)}" cy="${TF(TERR_CY + 11)}" r="${TF(r + 12)}" fill="#000" opacity=".55" filter="url(#b10)"/>`;
   s += `<circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(r + 11)}" fill="${mixC(C.rim, '#000', .2)}"/>`;
@@ -1956,6 +1973,8 @@ function terrFloorSvg(c) {
   if (k === 'snow') s += patch(7, '#f1f7fa', .75, 12, 22);
   s += `<rect width="${W}" height="${H}" filter="url(#rl)" opacity=".3"/><circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(r)}" fill="url(#pl)"/>`;
   s += `<path d="${terrSector(r - 9, r, Math.PI * .9, Math.PI * 1.7)}" fill="#000" opacity=".28" filter="url(#b2)"/></g>`;
+  // Treasure Hoard: the arena is inlaid with gold rings
+  if (C.P.gold) for (const q of [.3, .55, .78, 1]) s += `<circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(q * r - .8)}" fill="none" stroke="#ffd23f" stroke-width="${q === 1 ? 2.6 : 1.4}" opacity=".7"/>`;
   // carved center: an engraved ring with eight marks
   s += `<circle cx="${TERR_CX}" cy="${TERR_CY}" r="${TF(r * .22)}" fill="none" stroke="${mixC(C.acc, C.plat, .45)}" stroke-width="1.6" opacity=".65"/>`;
   for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, [x0, y0] = terrPolar(r * .14, a), [x1, y1] = terrPolar(r * .26, a); s += `<path d="M${TF(x0)},${TF(y0)} L${TF(x1)},${TF(y1)}" stroke="${C.mort}" stroke-width="1.6" opacity=".7"/>`; }
@@ -2034,8 +2053,8 @@ const TERR_PT = { grass: 'fly', water: 'glint', stone: 'pollen', sand: 'dust', s
 const TERR_MIST = { grass: 'rgba(220,255,220,.10)', water: 'rgba(230,250,255,.13)', stone: 'rgba(255,245,225,.08)', sand: 'rgba(255,225,170,.12)', snow: 'rgba(255,255,255,.2)', lava: 'rgba(60,20,15,.35)', dark: 'rgba(150,90,220,.16)' };
 function terrainFx(c) {
   if (!TERR_FX[c.i]) {
-    const G = terrGeo(c), k = G.k, R = terrRng(c.i * 5 + 1), pt = TERR_PT[k] || 'fly';
-    let h = '';
+    const G = terrGeo(c), k = G.k, R = terrRng(c.i * 5 + 1), gold = !!terrTheme(c).gold, pt = gold ? 'gold' : TERR_PT[k] || 'fly';
+    let h = gold ? '<div class="tgold"><b></b><b></b></div>' : '';
     if (G.river && !G.river.ice || G.pools) h += `<div class="tliq${G.pools ? ' lava' : ''}"><i></i><i></i></div>`;
     if (k === 'lava' || k === 'dark') h += '<div class="tglow"></div>';
     if (['dark', 'stone', 'sand', 'lava'].includes(k)) h += '<div class="trune"></div>';
@@ -2045,7 +2064,7 @@ function terrainFx(c) {
     for (let i = 0; i < 12; i++) {
       let x = R() * 100, y = R() * 100;
       if (pt === 'glint' && G.river) { const p = G.river.pts[2 + (R() * 20 | 0)]; x = (p[0] + (R() - .5) * G.river.w * .5) / TERR_W * 100; y = p[1] / TERR_H * 100; }
-      const d = { fly: 6 + R() * 5, glint: 2.5 + R() * 3, pollen: 10 + R() * 8, dust: 9 + R() * 7, snow: 7 + R() * 6, ember: 4 + R() * 4, mote: 8 + R() * 6 }[pt];
+      const d = { gold: 2 + R() * 3, fly: 6 + R() * 5, glint: 2.5 + R() * 3, pollen: 10 + R() * 8, dust: 9 + R() * 7, snow: 7 + R() * 6, ember: 4 + R() * 4, mote: 8 + R() * 6 }[pt];
       h += `<i class="pt" style="--x:${x.toFixed(1)}%;--y:${y.toFixed(1)}%;--s:${(.6 + R() * .9).toFixed(2)};--d:${d.toFixed(1)}s;--dl:${(-R() * d).toFixed(2)}s;--dx:${((R() - .5) * 60).toFixed(0)}px"></i>`;
     }
     TERR_FX[c.i] = { k, pt, h };
@@ -3633,6 +3652,7 @@ function barHtml() {
   else if (eqmState()) { const r = eqmBar(); msg = r.msg; btns.push(...r.btns); }
   else if (!isMine) { msg = a >= 0 ? `${esc(G.names[a])} ${G.names[a] === 'You' ? 'are' : 'is'} ${P ? 'choosing' : G.prio ? 'responding' : G.sd ? 'in the showdown' : 'playing'}…` : ''; }
   else if (P && P.kind === 'mull') msg = 'Choose up to 2 cards to send back';
+  else if (P && P.kind === 'target' && P.what === 'settPick') { msg = `${esc(P.label)} <small>${S.picks.length}/1</small>`; btns.push(P.cands.length > 1 ? ['confirm', 'Save this one', 'pri'] : ['settyes', 'Save it', 'pri'], ['settno', 'Don\u2019t save']); }
   else if (P && P.kind === 'target') { msg = `${esc(P.label || 'Choose a target')} <small>${S.picks.length}/${P.n}</small>`; btns.push(['confirm', 'Confirm', 'pri'], ['botpick', 'Let the bot pick'], ['skip', 'Skip effect']); }
   else if (P && P.kind === 'discard') { msg = `${P.label ? esc(P.label) : `Discard ${P.n}${P.only ? ' ' + TYPE_NAME[P.only] + (P.n > 1 ? 's' : '') : ''}`} <small>${S.picks.length}/${P.n} chosen</small>`; btns.push(['confirm', 'Discard', 'pri']); if (P.only) btns.push(['botpick', 'Pick for me']); }
   else if (P && P.kind === 'dmg') {
@@ -3647,7 +3667,7 @@ function barHtml() {
   else if (P && P.kind === 'equip') { msg = esc(P.label); btns.push(['confirm', 'Attach', 'pri']); }
   else if (P && P.kind === 'choice') { msg = esc(P.label); (P.options || []).forEach((o, i) => btns.push(['choice', esc(o), i ? '' : 'pri', false, i])); }
   else if (P && P.kind === 'bfpick') msg = 'Choose your battlefield';
-  else if (G.prio) { msg = `Respond to ${esc(top)}? <small>Reactions only</small>`; btns.push(['pass', 'Pass', 'pri']); }
+  else if (G.prio) { const ch = chainTargets(G); msg = `Respond to ${esc(top)}?${ch.length ? ` <small>It chose ${esc(ch.map(u => card(G.O[u].c).name.split(',')[0]).join(', '))}</small>` : ''} <small>Reactions only</small>`; btns.push(['pass', 'Pass', 'pri']); }
   else if (G.sd) { msg = `${G.sd.combat ? 'Combat' : 'Showdown'} at ${esc(card(G.bfs[G.sd.bf].c).name)} <small>play an Action or Reaction, or pass</small>`; btns.push(['pass', 'Pass', 'pri']); }
   else { msg = S.selMode ? `Select units to move together <small>${S.sel.length} selected</small>` : 'Your turn'; btns.push(['end', 'End turn', 'pri'], ['selmode', S.selMode ? 'Done selecting' : 'Move units']); }
   if (G.win === null && !spec && P && P.pi === me && myCanCancel()) btns.unshift(['cancelc', 'Cancel', '', false, undefined, 'Back out of this choice. Nothing is paid.']);
@@ -4003,7 +4023,7 @@ function openBf(i) {
 function openCard(uid) {
   const G = S.G, o = G.O[uid]; if (!o) return;
   const me = humanSeat(), c = card(o.c);
-  const hidden = o.c === HID() || (o.fd && o.own !== me && S.mode !== 'watch');
+  const hidden = o.c === HID() || (o.fd && o.own !== me && !RB.canPeek(S.G, me, o) && S.mode !== 'watch');
   let h = hidden ? '<h2 class="cn">Face-down card</h2><p class="muted">Hidden from you.</p>' : cardInfo(c);
   const back = S.cardBack; S.cardBack = null;
   if (back) h = `<button class="btn sm" data-act="${back.act}" ${back.p !== undefined ? `data-p="${back.p}"` : ''} style="margin-bottom:10px">‹ Back to ${esc(back.label)}</button>` + h;
@@ -4242,7 +4262,7 @@ function zoomTarget(el) {
   if (el.dataset.ci !== undefined) return { c: card(+el.dataset.ci) };
   if (el.dataset.bf !== undefined && G) return { c: card(G.bfs[+el.dataset.bf].c), bf: G.bfs[+el.dataset.bf] };
   const uid = el.dataset.u || el.dataset.mu || el.dataset.pu, o = G && uid && G.O[uid];
-  if (!o || o.c === HID() || (o.fd && o.own !== S.me && !(S.mode === 'watch' && !S.net))) return null;
+  if (!o || o.c === HID() || (o.fd && o.own !== S.me && !RB.canPeek(S.G, S.me, o) && !(S.mode === 'watch' && !S.net))) return null;
   return { c: card(o.c), o };
 }
 function zoomStatus(t) {
@@ -4274,7 +4294,8 @@ function showZoom(el) {
   zoomEl.innerHTML = (art
     ? `<img src="${esc(RB.imgUrl(c, land ? 560 : 400))}" data-raw="${esc(RB.imgUrl(c))}" alt="">`
     : `<div class="zt" style="${domStyle(c)}"><div class="zh"><b class="cn">${esc(c.name)}</b>${cost ? `<span class="zc">${cost}</span>` : ''}</div><div class="zl">${esc([({ U: 'Unit', S: 'Spell', G: 'Gear', L: 'Legend', B: 'Battlefield', R: 'Rune' })[c.type], c.sup, c.dom.join(' / ')].filter(Boolean).join(' · '))}</div><div class="rt">${rt(c.text) || '<span class="muted">No text.</span>'}</div>${c.type === 'U' ? `<span class="zm">${c.m}</span>` : ''}</div>`)
-    + (status.length ? `<div class="zs">${status.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : '');
+    + (status.length ? `<div class="zs">${status.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : '')
+    + (art && el.matches('.bdnm') && c.text ? `<div class="zx"><b>${esc(c.name)}</b>${c.type === 'U' ? ` · ${c.m} might` : ''}<br>${rt(c.text)}</div>` : '');
   uprightIn(zoomEl);
   const r = el.getBoundingClientRect(), W = land ? 380 : 270, vw = window.innerWidth, vh = window.innerHeight, gap = 12;
   zoomEl.style.width = W + 'px';
@@ -4288,7 +4309,7 @@ function showZoom(el) {
 function hideZoom() { clearTimeout(zoomTimer); zoomFor = null; zoomEl.classList.remove('on'); }
 document.addEventListener('pointerover', e => {
   if (!canHover.matches || e.pointerType === 'touch') return;
-  const el = e.target.closest('.cd[data-u],.cd[data-pu],.cd[data-ci],.gc[data-ci],.bf .band button[data-bf]');
+  const el = e.target.closest('.cd[data-u],.cd[data-pu],.cd[data-ci],.gc[data-ci],.bdnm[data-ci],.bf .band button[data-bf]');
   if (!el) { if (zoomFor) hideZoom(); return; }
   if (el === zoomFor) return;
   zoomFor = el; clearTimeout(zoomTimer);
@@ -4352,6 +4373,7 @@ document.addEventListener('dragstart', e => { if (e.target.closest && e.target.c
 
 /* ------------------------------------------------------------ events */
 document.addEventListener('click', async e => {
+  if (S.sheetKind === 'sideboard' && !e.target.closest('button')) { const nmEl = e.target.closest('.sheet .bdnm[data-ci]'); if (nmEl) { zoomFor = nmEl; showZoom(nmEl); return; } }
   if (S.view === 'decks' && !(S.dragEnd && Date.now() - S.dragEnd < 350) && !e.target.closest('button,input,select')) { const gc = e.target.closest('#app .gc[data-ci],#app .bdnm[data-ci]'); if (gc) { glCardSheet(+gc.dataset.ci); return; } }
   const t = e.target.closest('[data-nav],[data-act],[data-u],[data-mu],[data-mode],[data-bf],[data-dom],[data-fmt],[data-ri]');
   if (!t && S.view === 'game' && S.G && !S.selMode && !(S.eqm && (S.eqm.hand || S.eqm.gear)) && !(S.G.pend && S.G.pend.pi === humanSeat()) && e.target.closest('.bf[data-bfi]') && !e.target.closest('button,.cd')) { openBf(+e.target.closest('.bf[data-bfi]').dataset.bfi); return; }
@@ -4445,6 +4467,8 @@ document.addEventListener('click', async e => {
     case 'confirm': doAct({ t: 'answer', uids: S.picks.slice() }); return;
     case 'botpick': doAct({ t: 'answer', auto: true }); return;
     case 'skip': doAct({ t: 'manual', op: 'skip' }); return;
+    case 'settno': doAct({ t: 'answer', uids: [] }); return;
+    case 'settyes': { const P = S.G && S.G.pend; doAct({ t: 'answer', uids: P && P.cands ? [P.cands[0]] : [] }); return; }
     case 'selmode': S.selMode = !S.selMode; S.sel = []; renderGame(); return;
     case 'selstart': closeSheet(); S.selMode = true; S.sel = [t.dataset.u]; renderGame(); return;
     case 'mvsel': { const dest = t.dataset.dest === 'base' ? 'base' : +t.dataset.dest; const uids = S.sel.slice(); S.selMode = false; S.sel = []; doAct({ t: 'move', uids, dest }); return; }

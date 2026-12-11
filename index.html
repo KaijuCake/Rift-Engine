@@ -340,6 +340,8 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .cd.fd .nm,.cd.back .nm{color:#9cc}
 .cd.back::before{content:"";position:absolute;inset:32% 27%;background:var(--acc);opacity:.45;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
 .cd.tgt{box-shadow:0 0 0 3px var(--acc),0 0 16px var(--acc);animation:pulse 1.2s infinite;animation-delay:var(--ph12,0s)}
+.cd.chosen{box-shadow:0 0 0 3px #e2483d,0 0 18px rgba(226,72,61,.85);animation:pulse 1.2s infinite}
+.cd.chosen::before{content:"";position:absolute;inset:50% auto auto 50%;width:46%;aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid #e2483d;border-radius:50%;box-shadow:inset 0 0 0 4px rgba(0,0,0,.25),0 0 10px rgba(226,72,61,.8);background:radial-gradient(circle,#e2483d 0 9%,transparent 10%);pointer-events:none;z-index:6;opacity:.9}
 .cd.pick{box-shadow:0 0 0 4px var(--acc);transform:translateY(-6px)}
 .cd.sel{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--acc)}
 .cd.can::after{content:"";position:absolute;inset:auto 8% -6px;height:4px;border-radius:2px;background:var(--acc);box-shadow:0 0 8px var(--acc)}
@@ -501,6 +503,8 @@ body:has(.endc) .sheet{z-index:70} /* sideboard and log sheets open over the end
 /* hover zoom */
 .zoom{position:fixed;left:0;top:0;z-index:80;pointer-events:none;opacity:0;transform:scale(.94);transform-origin:center;transition:opacity .12s ease,transform .12s ease}
 .zoom.on{opacity:1;transform:none}
+.zoom .zx{margin-top:8px;padding:9px 11px;border-radius:10px;background:rgba(10,14,18,.94);box-shadow:0 10px 26px rgba(0,0,0,.5);font-size:12.5px;line-height:1.4;color:#e8eef2}.zoom .zx b{font-size:13px}
+.sheet .bdnm[data-ci]{cursor:help;text-decoration:underline dotted rgba(255,255,255,.35);text-underline-offset:3px}
 .zoom img{display:block;width:100%;border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08)}
 .zoom.land img{border-radius:12px}
 .zoom canvas.upr{display:block;width:100%;height:auto;border-radius:12px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08)}.ci canvas.upr{display:block;width:100%;max-width:360px;height:auto;border-radius:9px;box-shadow:0 6px 18px rgba(0,0,0,.4)}.bftile canvas.upr{display:block;width:100%;aspect-ratio:1.82;object-fit:cover;border-radius:10px}.lanes .bf.hasart.rot{background:#0b1013}
@@ -578,6 +582,13 @@ body:has(.endc) .sheet{z-index:70} /* sideboard and log sheets open over the end
 @keyframes tRise{0%{transform:translate3d(0,0,0) scale(1);opacity:0}12%{opacity:1}100%{transform:translate3d(var(--dx),-80cqh,0) scale(.35);opacity:0}}
 .p-dust .pt{left:-4%;width:calc(3px * var(--s));height:calc(3px * var(--s));background:#f3dcaa;opacity:.6;animation-name:tDust;animation-timing-function:linear}
 @keyframes tDust{0%{transform:translate3d(0,0,0);opacity:0}10%{opacity:.7}50%{transform:translate3d(55cqw,calc(var(--dx) * .4),0)}90%{opacity:.6}100%{transform:translate3d(110cqw,0,0);opacity:0}}
+.p-gold .pt{width:calc(8px * var(--s));height:calc(8px * var(--s));background:radial-gradient(closest-side,#fffbe0,#ffd23f 40%,rgba(255,200,40,0));animation-name:tGlint;animation-timing-function:ease-in-out}
+/* Treasure Hoard: a warm gold wash and slow light sweeping across the gold */
+.tgold{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,rgba(255,214,90,.16),rgba(255,190,40,.05) 60%,rgba(120,80,0,.18));mix-blend-mode:screen;pointer-events:none}
+.tgold b{position:absolute;top:-30%;height:160%;width:18%;left:-30%;background:linear-gradient(90deg,transparent,rgba(255,236,150,.28),transparent);transform:rotate(22deg);will-change:transform;animation:tGoldSweep 7s ease-in-out infinite;animation-delay:var(--t0,0s)}
+.tgold b:nth-child(2){width:9%;animation-duration:11s;animation-delay:calc(var(--t0,0s) - 4s)}
+@keyframes tGoldSweep{0%{transform:translateX(0) rotate(22deg)}60%,100%{transform:translateX(780%) rotate(22deg)}}
+.bf.hasart.goldbf{box-shadow:inset 0 0 0 2px rgba(255,210,63,.55),inset 0 0 40px rgba(255,200,60,.25)}
 .p-glint .pt{width:calc(7px * var(--s));height:calc(7px * var(--s));background:radial-gradient(closest-side,#fff,rgba(255,255,255,0));animation-name:tGlint;animation-timing-function:ease-in-out}
 @keyframes tGlint{0%,62%,100%{transform:scale(0) rotate(0);opacity:0}78%{transform:scale(1.2) rotate(45deg);opacity:1}}
 .noanim .tfx,.noanim .tfx *{animation:none!important}.noanim .tfx .pt{display:none}

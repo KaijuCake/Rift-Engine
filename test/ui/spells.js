@@ -36,6 +36,25 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); 
   const order2 = [...w.document.querySelectorAll('#app .arena .bf')].map(el => +el.dataset.bfi);
   ok(order2[1] === 2, 'and in the Lanes layout too (' + order2.join(',') + ')');
   R.S.layout = 'classic';
+  // Dec 11: a chain item's chosen target glows for both players, and the bar names it
+  { const u = Object.values(G.O).find(o => o.own === 1 && o.zone === 'deck' && RB.card(o.c).type === 'U'); u.ctl = 1;
+    u.zone = 'bf'; u.bf = 0; const hx = RB.cards().findIndex(c => c.name === 'Hextech Ray'); const sp = Object.values(G.O).find(o => o.own === 1 && o.zone === 'deck');
+    const P0 = G.pend; G.pend = null; sp.c = hx; sp.zone = 'chain'; u.exh = false; G.chain.push({ uid: sp.uid, ctl: 1, here: -1, tgs: { 0: [u.uid] }, cid: 99 }); G.prio = { pi: 0, passes: 0 }; R.renderGame();
+    const el = w.document.querySelector(`#app .cd[data-u="${u.uid}"]`);
+    ok(el && el.classList.contains('chosen'), 'the targeted unit is marked as chosen on the board (' + (el ? el.className : 'no el') + ' actor ' + RB.actor(G) + ' bar ' + (w.document.querySelector('#app .bar') || {}).textContent + ')');
+    ok(/It chose/.test(w.document.querySelector('#app .bar') ? w.document.querySelector('#app .bar').textContent : ''), 'the response bar names what the spell chose');
+    G.chain.pop(); G.prio = null; G.pend = P0; sp.zone = 'deck'; u.zone = 'deck'; delete u.bf; R.renderGame(); }
+  // Sett's question shows Save and Don't save buttons
+  { const u = Object.values(G.O).find(o => o.ctl === 0 && o.zone === 'legend'); const P1 = G.pend;
+    G.pend = { pi: 0, kind: 'target', what: 'settPick', cands: [u.uid], n: 1, upTo: true, label: 'Sett, The Boss: save it?' }; R.renderGame();
+    const t = w.document.querySelector('#app .bar') ? w.document.querySelector('#app .bar').textContent : '';
+    ok(/Save it/.test(t) && /Don.t save/.test(t), 'the Sett question offers Save it and Don’t save (' + t.slice(0, 80) + ')');
+    G.pend = P1; R.renderGame(); }
+  // Treasure Hoard draws as a golden battlefield
+  { const th = RB.cards().findIndex(c => c.name === 'Treasure Hoard'); const old = G.bfs[0].c; G.bfs[0].c = th; R.renderGame();
+    const b = w.document.querySelector('#app .bf[data-bfi="0"]');
+    ok(b && b.classList.contains('goldbf') && b.querySelector('.tgold'), 'Treasure Hoard gets the gold look');
+    G.bfs[0].c = old; R.renderGame(); }
   console.log((fails ? fails + ' failed' : 'all passed') + ' · ERRORS ' + errs.length); if (errs.length) console.log(errs.slice(0, 5).join('\n'));
   process.exit(fails || errs.length ? 1 : 0);
 })();

@@ -102,6 +102,9 @@ const tokens = (G, pi) => Object.values(G.O).filter(o => o.tok && o.ctl === pi &
   RB.act(G, 0, Object.assign({ t: 'play', uid: b.uid }, os[0]));
   check(G.bfs.length === n0 + 1 && RB.card(G.bfs[n0].c).name === 'Baron Pit', 'Baron Pit added to the board');
   check(b.zone === 'bf' && b.bf === n0, 'Baron enters at Baron Pit');
+  check(G.sd && G.sd.bf === n0 && G.sd.att === 0 && !G.sd.combat, 'Baron entering the new Baron Pit starts a showdown there');
+  for (let k = 0; k < 8 && (G.sd || G.prio) && !G.pend; k++) RB.act(G, RB.actor(G), { t: 'pass' });
+  check(!G.sd && G.bfs[n0].ctrl === 0, 'after the showdown Baron\'s controller holds the Baron Pit');
   const s = give(G, 1, 'Ruthless Strike'); const sc = RB.card(s.c); runes(G, 1, Array(sc.e + 2).fill(sc.dom[0]));
   const cands = RB.cands(G, { op: 'damage', t: { kinds: ['U'], side: 'enemy' }, ctl: 1, src: s.uid });
   if (cands) check(!cands.includes(b.uid), 'enemy spells cannot target Baron');
@@ -585,7 +588,7 @@ function settleChain(G) { for (let k = 0; k < 8 && G.prio && !G.pend; k++) RB.ac
   check(f2.zone === 'trash', 'Solari Chief kills an already stunned enemy');
   // Eclipse Herald readies and gets +1 when you stun an enemy; re-stunning a stunned unit does nothing
   G = setup(); const eh = give(G, 0, 'Eclipse Herald', 'base'); eh.exh = true; const sh = give(G, 0, 'Solari Shieldbearer'); payFor(G, 0, sh); const f3 = give(G, 1, 'Clockwork Keeper', 'base');
-  cast(G, 0, sh); settleChain(G); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [f3.uid] });
+  cast(G, 0, sh); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [f3.uid] }); settleChain(G); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [f3.uid] });
   check(f3.stun && !eh.exh && eh.tmp === 1, 'Eclipse Herald readies and gets +1 Might when you stun an enemy unit');
   // Leona, Zealot: stunned enemy units here have -8, to a minimum of 1
   G = setup(); atBf(give(G, 0, 'Leona, Zealot', 'base')); const big = atBf(give(G, 1, 'Clockwork Keeper', 'base')); big.tmp = 6; const m0 = RB.might(G, big); big.stun = true;
@@ -929,6 +932,162 @@ for (const name of ['Jayce, Defender of Tomorrow', 'Ekko, Boy Who Shattered Time
     for (let k = 0; k < 6 && (G.chain.length || G.pend); k++) { if (G.pend) RB.act(G, G.pend.pi, { t: 'answer', uids: [g1.uid, g2.uid] }); else RB.act(G, G.prio ? G.prio.pi : 1, { t: 'pass' }); }
     check(!g1.exh && !g2.exh && L.exh, 'Jayce: Empowered, {1}, {T} readies 2 gear');
   }
+}
+
+/* Dec 11: spells choose their targets when cast, and the opponent sees them before answering */
+function settleAll(G) { for (let k = 0; k < 16 && (G.prio || G.pend || G.chain.length); k++) RB.act(G, RB.actor(G), G.pend ? { t: 'answer', auto: true } : { t: 'pass' }); }
+{
+  const G = setup(); const ray = give(G, 0, 'Hextech Ray'); payFor(G, 0, ray);
+  const e1 = give(G, 1, 'Clockwork Keeper', 'base'), e2 = give(G, 1, 'Clockwork Keeper', 'base');
+  for (const e of [e1, e2]) { e.zone = 'bf'; e.bf = 0; }
+  cast(G, 0, ray);
+  check(G.pend && G.pend.kind === 'target' && G.pend.pi === 0 && G.pend.cast, 'Hextech Ray asks its caster for a target when cast');
+  check(RB.actor(G) === 0, 'the opponent cannot act before the target is chosen (actor ' + RB.actor(G) + ', prio ' + JSON.stringify(G.prio) + ')');
+  RB.act(G, 0, { t: 'answer', uids: [e1.uid] });
+  const top = G.chain[G.chain.length - 1];
+  check(top && top.tgs && Object.values(top.tgs).flat().includes(e1.uid), 'the chosen target is on the chain for both players to see');
+  check(G.prio && RB.actor(G) === 1, 'then the opponent can respond (actor ' + RB.actor(G) + ')');
+  e1.zone = 'base'; delete e1.bf; // it leaves the battlefield before the spell resolves
+  settleAll(G);
+  check(!e1.dmg && !e2.dmg && G.log.some(l => /no longer a legal target/.test(l.t || l)), 'a target that became illegal is dropped at resolve');
+}
+/* Not So Fast counters a spell that chose a friendly unit, at once */
+{
+  const G = setup(); const ray = give(G, 0, 'Hextech Ray'); payFor(G, 0, ray);
+  const e1 = give(G, 1, 'Clockwork Keeper', 'base'); e1.zone = 'bf'; e1.bf = 0;
+  const mine = give(G, 0, 'Clockwork Keeper', 'base'); mine.zone = 'bf'; mine.bf = 0;
+  const nsf = give(G, 1, 'Not So Fast'); payFor(G, 1, nsf);
+  cast(G, 0, ray); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [e1.uid] });
+  check(opts(G, 1, nsf).length > 0, 'Not So Fast can answer the spell');
+  cast(G, 1, nsf); settleAll(G);
+  check(ray.zone === 'trash' && !e1.dmg && e1.zone === 'bf', 'Not So Fast counters Hextech Ray aimed at its unit (unit dmg ' + e1.dmg + ')');
+  check(G.log.some(l => /Hextech Ray is countered/.test(l.t || l)), 'the log says Hextech Ray is countered');
+  // aimed at the caster's own unit, Not So Fast has nothing to counter
+  const H = setup(); const r2 = give(H, 0, 'Hextech Ray'); payFor(H, 0, r2);
+  const f1 = give(H, 1, 'Clockwork Keeper', 'base'); f1.zone = 'bf'; f1.bf = 0;
+  const own = give(H, 0, 'Clockwork Keeper', 'base'); own.zone = 'bf'; own.bf = 0; own.mb = 9;
+  const n2 = give(H, 1, 'Not So Fast'); payFor(H, 1, n2);
+  cast(H, 0, r2); if (H.pend && H.pend.kind === 'target') RB.act(H, 0, { t: 'answer', uids: [own.uid] });
+  cast(H, 1, n2); settleAll(H);
+  check(own.dmg === 3, 'Not So Fast does nothing when the spell chose no unit of its caster (dmg ' + own.dmg + ')');
+}
+/* Repulse counters a spell that chose the unit it guards */
+{
+  const G = setup(); const ray = give(G, 0, 'Hextech Ray'); payFor(G, 0, ray);
+  const e1 = give(G, 1, 'Clockwork Keeper', 'base'); e1.zone = 'bf'; e1.bf = 0;
+  const rp = give(G, 1, 'Repulse'); payFor(G, 1, rp);
+  cast(G, 0, ray); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [e1.uid] });
+  cast(G, 1, rp); if (G.pend && G.pend.kind === 'target') RB.act(G, 1, { t: 'answer', uids: [e1.uid] });
+  settleAll(G);
+  check(ray.zone === 'trash' && !e1.dmg, 'Repulse counters Hextech Ray aimed at the guarded unit (dmg ' + e1.dmg + ')');
+}
+/* Nasus, Curator of the Sands + Heartening Soul: Nasus exhausts for runes first, then Heartening Soul readies him */
+{
+  const G = RB.newGame([RB.buildStarter(byName('Nasus, Curator of the Sands').i, 1), RB.buildStarter(legends[1].i, 2)], { seed: 11, bots: [false, false], first: 0 });
+  G.auto = [false, false]; RB.act(G, 0, { t: 'answer', uids: [] }); RB.act(G, 1, { t: 'answer', uids: [] });
+  const hs = give(G, 0, 'Heartening Soul'); runes(G, 0, Array(8).fill('Calm'));
+  const L = G.O[G.P[0].legend]; cast(G, 0, hs);
+  check(G.pend && G.pend.what === 'mayExhaust', 'Nasus offers to exhaust when Heartening Soul is played');
+  RB.act(G, 0, { t: 'answer', choice: 0 }); settleAll(G);
+  check(!L.exh && G.P[0].runes.filter(r => !r.exh).length >= 2, 'Nasus readied 2 runes, then Heartening Soul readied Nasus (legend exh ' + L.exh + ')');
+  const i1 = G.log.findIndex(l => /readies 2 runes/.test(l.t || l)), i2 = G.log.findIndex(l => /readies Nasus/.test(l.t || l));
+  check(i1 >= 0 && i2 > i1, 'the runes are readied before Nasus is');
+}
+/* Vi, Peacekeeper played with Ambush into a combat she's attacking in stuns (riftjudge #10034) */
+{
+  const G = setup(); G.auto = [true, true];
+  const d = give(G, 1, 'Clockwork Keeper', 'base'); d.zone = 'bf'; d.bf = 0; G.bfs[0].ctrl = 1; d.mb = 9;
+  const a = give(G, 0, 'Clockwork Keeper', 'base');
+  const vi = give(G, 0, 'Vi, Peacekeeper'); payFor(G, 0, vi, 1);
+  RB.act(G, 0, { t: 'move', uids: [a.uid], dest: 0 });
+  check(G.sd && G.sd.combat && RB.actor(G) === 0, 'combat window for the attacker');
+  const vo = opts(G, 0, vi).find(x => x.dest === 0);
+  check(!!vo, 'Vi can be played with Ambush to the combat');
+  RB.act(G, 0, Object.assign({ t: 'play', uid: vi.uid }, vo));
+  for (let k = 0; k < 4 && G.pend; k++) RB.act(G, G.pend.pi, G.pend.kind === 'target' ? { t: 'answer', uids: [d.uid] } : { t: 'answer', auto: true });
+  for (let k = 0; k < 6 && G.chain.length; k++) { if (G.pend) RB.act(G, G.pend.pi, G.pend.kind === 'target' ? { t: 'answer', uids: [d.uid] } : { t: 'answer', auto: true }); else RB.act(G, RB.actor(G), { t: 'pass' }); }
+  check(d.stun || G.log.some(l => /Clockwork Keeper is stunned|stuns Clockwork Keeper/i.test(l.t || l)), 'Vi stuns the defender when she joins the combat with Ambush');
+}
+
+/* Sett, The Boss: optional, and the player picks which dying buffed unit to save */
+function settGame() {
+  const G = RB.newGame([RB.buildStarter(byName('Sett, The Boss').i, 1), RB.buildStarter(legends[1].i, 2)], { seed: 11, bots: [false, false], first: 0 });
+  G.auto = [true, true]; RB.act(G, 0, { t: 'answer', uids: [] }); RB.act(G, 1, { t: 'answer', uids: [] });
+  return G;
+}
+{
+  // two buffed attackers die in combat: the player picks one to save
+  const G = settGame(); runes(G, 0, ['Body', 'Body']);
+  const d = give(G, 1, 'Clockwork Keeper', 'base'); d.zone = 'bf'; d.bf = 0; G.bfs[0].ctrl = 1; d.mb = 20;
+  const a1 = give(G, 0, 'Clockwork Keeper', 'base'), a2 = give(G, 0, 'Clockwork Keeper', 'base'); a1.buff = 1; a2.buff = 1;
+  RB.act(G, 0, { t: 'move', uids: [a1.uid, a2.uid], dest: 0 });
+  for (let k = 0; k < 10 && !(G.pend && G.pend.what === 'settPick'); k++) RB.act(G, RB.actor(G), G.pend ? { t: 'answer', auto: true } : { t: 'pass' });
+  check(G.pend && G.pend.what === 'settPick' && G.pend.pi === 0 && G.pend.cands.length === 2, 'Sett asks which of the two dying buffed units to save');
+  check(a1.zone === 'bf' && a2.zone === 'bf', 'nothing dies while the Sett question is open');
+  RB.act(G, 0, { t: 'answer', uids: [a2.uid] });
+  const L = G.O[G.P[0].legend];
+  check(a2.zone === 'base' && a2.exh && !a2.buff && a1.zone === 'trash' && L.exh, 'the picked unit is saved to base, the other dies, Sett exhausts (a1 ' + a1.zone + ', a2 ' + a2.zone + ')');
+}
+{
+  // the player can decline
+  const G = settGame(); runes(G, 0, ['Body', 'Body']);
+  const d = give(G, 1, 'Clockwork Keeper', 'base'); d.zone = 'bf'; d.bf = 0; G.bfs[0].ctrl = 1; d.mb = 20;
+  const a1 = give(G, 0, 'Clockwork Keeper', 'base'); a1.buff = 1;
+  RB.act(G, 0, { t: 'move', uids: [a1.uid], dest: 0 });
+  for (let k = 0; k < 10 && !(G.pend && G.pend.what === 'settPick'); k++) RB.act(G, RB.actor(G), G.pend ? { t: 'answer', auto: true } : { t: 'pass' });
+  check(G.pend && G.pend.what === 'settPick', 'Sett asks before a single buffed unit dies');
+  RB.act(G, 0, { t: 'answer', uids: [] });
+  const L = G.O[G.P[0].legend];
+  check(a1.zone === 'trash' && !L.exh && G.P[0].runes.every(r => !r.exh), 'declining lets it die and keeps Sett and the runes ready');
+}
+{
+  // a spell kill asks too
+  const G = settGame(); runes(G, 0, ['Body']);
+  const u = give(G, 0, 'Clockwork Keeper', 'base'); u.buff = 1;
+  RB.act(G, 0, { t: 'manual', op: 'kill', uid: u.uid }); // the hand tool kills without asking
+  check(u.zone === 'base' || u.zone === 'trash', 'hand-tool kill still resolves');
+  const H = settGame(); const vg = give(H, 0, 'Vengeance'); runes(H, 0, ['Order', 'Order', 'Order', 'Order', 'Body']);
+  const v = give(H, 0, 'Clockwork Keeper', 'base'); v.buff = 1;
+  cast(H, 0, vg); if (H.pend && H.pend.kind === 'target' && !H.pend.what) RB.act(H, 0, { t: 'answer', uids: [v.uid] });
+  for (let k = 0; k < 8 && !(H.pend && H.pend.what === 'settPick') && (H.prio || H.chain.length || H.pend); k++) RB.act(H, RB.actor(H), H.pend ? { t: 'answer', auto: true } : { t: 'pass' });
+  check(H.pend && H.pend.what === 'settPick' && v.zone === 'base', 'a kill spell asks Sett first (pend ' + (H.pend && H.pend.what) + ', zone ' + v.zone + ')');
+  if (H.pend) RB.act(H, 0, { t: 'answer', uids: [v.uid] });
+  for (let k = 0; k < 6 && (H.prio || H.chain.length || H.pend); k++) RB.act(H, RB.actor(H), H.pend ? { t: 'answer', auto: true } : { t: 'pass' });
+  check(v.zone === 'base' && v.exh && !v.buff && vg.zone === 'trash', 'Sett saved it from Vengeance (zone ' + v.zone + ', buff ' + v.buff + ')');
+}
+{
+  // a bot's Sett still saves on its own
+  const G = settGame(); G.bots = [true, false]; runes(G, 0, ['Body']);
+  const d = give(G, 1, 'Clockwork Keeper', 'base'); d.zone = 'bf'; d.bf = 0; G.bfs[0].ctrl = 1; d.mb = 20;
+  const a1 = give(G, 0, 'Clockwork Keeper', 'base'); a1.buff = 1;
+  RB.act(G, 0, { t: 'move', uids: [a1.uid], dest: 0 });
+  for (let k = 0; k < 10 && (G.sd || G.prio || G.pend); k++) { const w = RB.actor(G); RB.act(G, w, G.bots[w] ? RB.botAction(G, w) : (G.pend ? { t: 'answer', auto: true } : { t: 'pass' })); }
+  check(a1.zone === 'base', 'a bot uses Sett automatically (zone ' + a1.zone + ')');
+}
+
+/* Scuttle Crab's Deathknell: the opponent reveals their hand, and you can look at their facedown cards this turn */
+{
+  const G = setup(); const sc = give(G, 0, 'Scuttle Crab', 'base');
+  const h = give(G, 1, 'Clockwork Keeper', 'base'); h.zone = 'bf'; h.bf = 1; h.fd = true; G.bfs[1].ctrl = 1;
+  const keep = give(G, 1, 'Clockwork Keeper', 'base'); keep.zone = 'bf'; keep.bf = 1;
+  check(!RB.canPeek(G, 0, h) && RB.redact(G, 0).O[h.uid].c !== h.c, 'a facedown card is hidden from the opponent at first');
+  RB.act(G, 0, { t: 'manual', op: 'kill', uid: sc.uid }); settleAll(G);
+  check(sc.zone === 'trash' && RB.canPeek(G, 0, h), 'after Scuttle Crab dies its controller can look at the facedown card');
+  check(RB.redact(G, 0).O[h.uid].c === h.c && RB.redact(G, 1).O[h.uid].c === h.c, 'the facedown card shows to them in the shared view');
+  G.tn++;
+  check(!RB.canPeek(G, 0, h), 'the look lasts only this turn');
+}
+
+/* Ornn, Blacksmith: his hold dig is an extra card, before the Draw Phase's normal draw */
+{
+  const G = setup(); const o = give(G, 0, 'Ornn, Blacksmith', 'base'); o.zone = 'bf'; o.bf = 0; G.bfs[0].ctrl = 0;
+  const p = G.P[0]; const g = RB.cards().find(c => c.type === 'G' && !c.sup); for (const u of p.deck.slice(0, 3).concat(p.deck.slice(-3))) G.O[u].c = g.i;
+  RB.act(G, 0, { t: 'end' }); for (let k = 0; k < 20 && (G.prio || G.pend); k++) { if (G.pend) RB.act(G, G.pend.pi, { t: 'answer', auto: true }); else RB.act(G, G.prio.pi, { t: 'pass' }); }
+  const h0 = p.hand.length, L0 = G.log.length;
+  RB.act(G, 1, { t: 'end' }); for (let k = 0; k < 20 && (G.prio || G.pend); k++) { if (G.pend) RB.act(G, G.pend.pi, G.pend.kind === 'choice' ? { t: 'answer', choice: 0 } : { t: 'answer', auto: true }); else RB.act(G, G.prio.pi, { t: 'pass' }); }
+  const L = G.log.slice(L0).map(l => l.t || l), iDig = L.findIndex(t => /reveals and draws/.test(t)), iDraw = L.findIndex(t => /draws 1 \(Draw Phase\)/.test(t));
+  check(G.turn === 0 && p.hand.length === h0 + 2, 'Ornn adds a card on top of the normal draw (hand ' + h0 + ' → ' + p.hand.length + ')');
+  check(iDig >= 0 && iDraw > iDig, 'Ornn\'s dig resolves before the Draw Phase draw, and both show in the log');
 }
 
 if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }

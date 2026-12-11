@@ -83,6 +83,9 @@ function endGame(w, winner) { const R = w.__rift, G = R.S.G; G.phase = "main"; G
     ok(has(P, '.endc [data-act="sbopen"][data-seat="0"]') && has(P, '.endc [data-act="nextgame"]'), 'the end screen offers Sideboard and Next game');
     click(P, '[data-act="sbopen"]'); await wait(20);
     ok(S.sheetKind === 'sideboard' && has(P, '#sheetPn .sbcols'), 'the sideboard sheet opens over the end screen');
+    click(P, '#sheetPn .bdnm[data-ci]'); await wait(20);
+    const zm = P.document.querySelector('.zoom');
+    ok(zm && zm.classList.contains('on') && zm.querySelector('img,.zt'), 'tapping a card name in the sideboard shows the card');
     const outCi = d.main[0], inCi = d.side[3];
     click(P, `#sheetPn [data-act="sb-out"][data-ci="${outCi}"]`);
     ok(P.document.querySelector('#sheetPn [data-act="sb-done"]').disabled, 'Done waits while the deck is a card short');
