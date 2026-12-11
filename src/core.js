@@ -20,6 +20,7 @@ function loadDB(json) {
     c.fx = parseCard(c);
     if (c.type === 'B') applyBfx(c);
     if (CFX[c.name] && CFX[c.name].when.test(c.text || '')) CFX[c.name].f(c.fx, c);
+    if (c.type === 'G' && EQT[c.name] && !(c.text || '').includes(EQT[c.name])) addEqText(c);
     const k = normName(c.name);
     if (!(k in BYNAME) || c.sup !== 'Token') BYNAME[k] = i;
     return c;
@@ -29,6 +30,54 @@ function loadDB(json) {
   CARDS.push({ i: HIDDEN, name: 'Hidden card', type: 'X', sup: '', dom: [], e: 0, p: 0, m: 0, tags: [], text: '', kwl: [], banned: false, img: '',
     kw: { assault: 0, shield: 0, deflect: 0 }, fx: parseCard({ type: 'X', text: '' }) });
   return CARDS.length - 1;
+}
+/* Equipment effect text ("I" and "me" are the unit it's attached to). The card data's English text leaves the printed
+   effect box out for these Equipment; the text below is the printed card's (riftboundfaq.com card pages). Keywords go to
+   c.eqKw, which the equipped unit has; triggers go to fx.eq, which fire for the equipped unit. */
+const EQT = {
+  'Serrated Dirk': '[Assault 2]', "Doran's Shield": '[Tank]', 'Hexdrinker': '[Deflect]', 'Boots of Swiftness': '[Ganking]',
+  'Cloth Armor': '[Shield 2]', "Hunter's Machete": '[Hunt]',
+  'Recurve Bow': 'When I attack or defend, deal 2 to an enemy unit here.',
+  'Forgefire Cape': 'When I attack or defend, deal 2 to all enemy units here.',
+  'World Atlas': 'When I hold, play two Gold gear tokens exhausted.',
+  "Warmog's Armor": 'When I conquer, buff me.',
+  'Trinity Force': 'When I hold, score 1 point.',
+  'Boneshiver': 'When I conquer, channel 1 rune exhausted.',
+  "Doran's Ring": 'When I conquer, discard 1, then draw 1.',
+  'Cull': 'When I conquer, play a Gold gear token exhausted.',
+  'Last Rites': 'When I conquer or hold, you may play a unit from your trash. (You still pay its costs.)',
+  'Eye of the Herald': 'When I move, play a 1 {M} Recruit unit token here.',
+  'Sacred Shears': '[Deathknell] — Draw 1.',
+  'Hextech Gauntlets': 'When I conquer, if you assigned 3 or more excess damage, draw 1.',
+  'Pendulum Blade': 'When I move to a battlefield, give me +2 {M} this turn.',
+  'Blighted Battleaxe': "At the end of your turn, if I didn't conquer this turn, unattach this and deal 4 to me.",
+  'Skyfall of Areion': 'My hold effects are also conquer effects, and vice versa.',
+  'Brutalizer': 'If this was attached to me this turn, I have an additional +2 {M}.',
+  'Soul Sword': '[Level 3] I have an additional +1 {M}.',
+  'Hand Hammer': "I have +2 {M} while I'm at a battlefield with exactly one other unit you control.",
+  'Experimental Hexplate': 'I am a Mech.',
+  'Jagged Cutlass': "I can't be moved by enemy spells and abilities.",
+  "Rabadon's Deathcrown": 'Your spells and abilities deal 3 Bonus Damage.',
+  "Shurelya's Requiem": 'Your units here have [Ganking].',
+  'Guardian Angel': 'If I would die, kill Guardian Angel instead. Heal me, exhaust me, and recall me.',
+};
+const EQ_KW = ['tank', 'ganking', 'assault', 'shield', 'deflect', 'backline', 'hunt'];
+function addEqText(c) {
+  const t = EQT[c.name]; c.eqText = t;
+  const k = parseKeywords(t);
+  c.eqKw = {}; for (const x of EQ_KW) if (k[x]) c.eqKw[x] = k[x]; // the equipped unit has these; the gear itself doesn't
+  const f = parseCard({ type: 'U', name: c.name, text: t }), eq = {};
+  for (const h of ['attack', 'defend', 'conquer', 'hold', 'move', 'death']) if (f[h] && f[h].length) eq[h] = f[h];
+  // engine-handled by name in rules.js: Skyfall, Brutalizer, Soul Sword, Hand Hammer, Hexplate, Jagged Cutlass, Blighted
+  // Battleaxe, Guardian Angel; the rest are set here
+  if (c.name === 'Pendulum Blade') { eq.moveBf = eq.move; delete eq.move; } // "When I move to a battlefield"
+  if (c.name === 'Last Rites') eq.conquer = eq.hold = [{ op: 'freePlay', from: 'trash', kind: 'U', free: 'full', may: true }];
+  if (c.name === 'Hextech Gauntlets') eq.conquer = [{ op: 'draw', n: 1, cond: 'excess3' }];
+  if (c.name === "Rabadon's Deathcrown") c.fx.statics.push({ k: 'saBonus', n: 3, eqOnly: true });
+  if (c.name === "Shurelya's Requiem") c.fx.statics.push({ k: 'hereKw', kw: 'ganking', n: 1, eqHere: true });
+  c.fx.eq = eq;
+  c.fx.manual = c.fx.manual.filter(m => !t.includes(m));
+  c.text = (c.text ? c.text + ' ' : '') + t;
 }
 /* Token cards that cards.json doesn't list (it has Recruit, Sprite, Gold, Bird, Reflection, Baron Pit and Brush): cards
    make them by name, so they get plain text cards here with their reminder text. No art; screens show their text. */

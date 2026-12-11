@@ -2439,4 +2439,174 @@ function all3(G, o) { return G.P[1].trash.filter(u => RB.card(G.O[u].c).type ===
   const en = give(G, 1, 'Pouty Poro', 'base'); check(RB.kwOf(G, en, 'deflect') === 1, 'Deflect: auras only reach their own side');
 }
 
+/* Equipment effect text (Dec 11): the card data leaves out the printed effect box of ~30 Equipment; core.js EQT adds it */
+function equip(G, g, u) { g.zone = u.zone; g.bf = u.bf; g.att = u.uid; g.eqB = RB.card(g.c).m || 0; u.eq = (u.eq || 0) + g.eqB; g.attTn = -1; return g; }
+function plainBf(G, i) { const plain = RB.cards().find(c => c.type === 'B' && c.fx && !(c.fx.bfConquer || []).length && !(c.fx.statics || []).length && !(c.fx.bfHold || []).length && c.fx.auto); if (plain) G.bfs[i].c = plain.i; }
+function eqUnit(G, gear, opts) { opts = opts || {}; plainBf(G, 1); const u = give(G, 0, opts.unit || 'Clockwork Keeper', 'base'); atBf(u, 1); const g = give(G, 0, gear, 'base'); equip(G, g, u); return { u, g }; }
+{
+  for (const n of ['Cull', "Warmog's Armor", 'World Atlas', 'Recurve Bow', 'Serrated Dirk', "Hunter's Machete", 'Sacred Shears', 'Last Rites', 'Skyfall of Areion'])
+    check(/When I|\[|My hold/.test(RB.card(byName(n).i).text.replace(/\[Equip\][^)]*\)|\[Unique\][^)]*\)|\[Quick-Draw\][^)]*\)/g, '')), n + ': its printed Equipment effect text is on the card');
+  for (const n of ['Cull', "Warmog's Armor", 'World Atlas', 'Last Rites', 'Hextech Gauntlets', 'Skyfall of Areion', 'Soul Sword', 'Hand Hammer', 'Jagged Cutlass', 'Blighted Battleaxe', "Rabadon's Deathcrown", "Shurelya's Requiem", 'Experimental Hexplate'])
+    check(manual(n).length === 0, n + ': nothing left to resolve by hand (' + manual(n).join(' | ') + ')');
+}
+{ // Cull: "When I conquer, play a Gold gear token exhausted."
+  const G = setup(); const { u } = eqUnit(G, 'Cull'); const g0 = golds(G, 0);
+  RB.conquer(G, 0, 1); drain(G);
+  const gs = Object.values(G.O).filter(x => x && x.own === 0 && (x.zone === 'base' || x.zone === 'bf') && RB.card(x.c).name.split(' (')[0] === 'Gold');
+  check(golds(G, 0) === g0 + 1 && gs.every(x => x.exh), 'Cull: conquering plays one Gold token, exhausted (+' + (golds(G, 0) - g0) + ')');
+  check(G.log.some(l => /Cull/.test(l.t)), 'Cull: the log names Cull');
+  const G2 = setup(); plainBf(G2, 1); const v = give(G2, 0, 'Clockwork Keeper', 'base'); atBf(v, 1); give(G2, 0, 'Cull', 'base'); const h0 = golds(G2, 0);
+  RB.conquer(G2, 0, 1); drain(G2); check(golds(G2, 0) === h0, 'Cull: an unattached Cull does nothing on conquer');
+}
+{ const G = setup(); const { u } = eqUnit(G, "Warmog's Armor"); RB.conquer(G, 0, 1); drain(G); check(u.buff > 0, "Warmog's Armor: conquering buffs the equipped unit"); }
+{ const G = setup(); const { u } = eqUnit(G, 'Boneshiver'); const r0 = G.P[0].runes.length; RB.conquer(G, 0, 1); drain(G); check(G.P[0].runes.length === r0 + 1 && G.P[0].runes[G.P[0].runes.length - 1].exh, 'Boneshiver: conquering channels 1 rune exhausted (' + r0 + ' → ' + G.P[0].runes.length + ')'); }
+{ const G = setup(); const { u } = eqUnit(G, "Doran's Ring"); const h0 = G.P[0].hand.length, t0 = G.P[0].trash.length; RB.conquer(G, 0, 1); drain(G); check(G.P[0].hand.length === h0 && G.P[0].trash.length === t0 + 1, "Doran's Ring: conquering discards 1, then draws 1 (hand " + h0 + ' → ' + G.P[0].hand.length + ', trash +' + (G.P[0].trash.length - t0) + ')'); }
+{ const G = setup(); const { u } = eqUnit(G, "Hunter's Machete"); const x0 = G.P[0].xp || 0; RB.conquer(G, 0, 1); drain(G); check((G.P[0].xp || 0) === x0 + 1, "Hunter's Machete: [Hunt] gains 1 XP on conquer (" + x0 + ' → ' + G.P[0].xp + ')'); }
+{ // Skyfall of Areion + Trinity Force: the hold effect "score 1 point" also fires on conquer
+  const G = setup(); const { u } = eqUnit(G, 'Trinity Force'); const s = give(G, 0, 'Skyfall of Areion', 'base'); equip(G, s, u); const p0 = G.P[0].pts;
+  RB.conquer(G, 0, 1); drain(G);
+  check(G.P[0].pts === p0 + 2, 'Skyfall of Areion: with Trinity Force, conquering scores 1 for the conquer and 1 more (' + p0 + ' → ' + G.P[0].pts + ')');
+  const G2 = setup(); eqUnit(G2, 'Trinity Force'); const q0 = G2.P[0].pts; RB.conquer(G2, 0, 1); drain(G2);
+  check(G2.P[0].pts === q0 + 1, 'Trinity Force alone does nothing on conquer (' + q0 + ' → ' + G2.P[0].pts + ')');
+}
+{ // World Atlas: "When I hold, play two Gold gear tokens exhausted."
+  const G = setup(); const { u } = eqUnit(G, 'World Atlas'); G.bfs[1].ctrl = 0; const g0 = golds(G, 0);
+  RB.act(G, 0, { t: 'end' }); drain(G); RB.act(G, 1, { t: 'end' }); drain(G);
+  check(golds(G, 0) === g0 + 2, 'World Atlas: holding plays two Gold tokens (+' + (golds(G, 0) - g0) + ')');
+}
+{ // keywords from the effect box belong to the equipped unit, not the gear
+  const G = setup(); const u = give(G, 0, 'Clockwork Keeper', 'base');
+  const sh = give(G, 0, "Doran's Shield", 'base'), dk = give(G, 0, 'Serrated Dirk', 'base'), ca = give(G, 0, 'Cloth Armor', 'base'), hx = give(G, 0, 'Hexdrinker', 'base'), bo = give(G, 0, 'Boots of Swiftness', 'base');
+  check(!RB.kwOf(G, u, 'tank') && RB.kwOf(G, u, 'assault') === 0 && RB.kwOf(G, hx, 'deflect') === 0, 'Equipment keywords: nothing before they are attached, and the gear itself has none');
+  [sh, dk, ca, hx, bo].forEach(g => equip(G, g, u));
+  check(!!RB.kwOf(G, u, 'tank') && RB.kwOf(G, u, 'assault') === 2 && RB.kwOf(G, u, 'shield') === 2 && RB.kwOf(G, u, 'deflect') === 1 && !!RB.kwOf(G, u, 'ganking'),
+    "Equipment keywords: Doran's Shield [Tank], Serrated Dirk [Assault 2], Cloth Armor [Shield 2], Hexdrinker [Deflect], Boots [Ganking] (" + ['tank', 'assault', 'shield', 'deflect', 'ganking'].map(k => RB.kwOf(G, u, k)).join(',') + ')');
+}
+{ // Soul Sword ([Level 3] +1 more) and Hand Hammer (+2 with exactly one other friendly unit here)
+  const G = setup(); const u = give(G, 0, 'Clockwork Keeper', 'base'); atBf(u, 1); const ss = give(G, 0, 'Soul Sword', 'base'); equip(G, ss, u);
+  G.P[0].xp = 0; const m0 = RB.might(G, u); G.P[0].xp = 3; check(RB.might(G, u) === m0 + 1, 'Soul Sword: +1 more might at Level 3 (' + m0 + ' → ' + RB.might(G, u) + ')');
+  const v = give(G, 0, 'Clockwork Keeper', 'base'); atBf(v, 2); const hh = give(G, 0, 'Hand Hammer', 'base'); equip(G, hh, v); const n0 = RB.might(G, v);
+  const w = give(G, 0, 'Clockwork Keeper', 'base'); atBf(w, 2); const n1 = RB.might(G, v);
+  const w2 = give(G, 0, 'Clockwork Keeper', 'base'); atBf(w2, 2); const n2 = RB.might(G, v);
+  check(n1 === n0 + 2 && n2 === n0, 'Hand Hammer: +2 only with exactly one other friendly unit here (' + [n0, n1, n2].join(', ') + ')');
+}
+{ // Pendulum Blade and Eye of the Herald: move triggers
+  const G = setup(); runes(G, 0, []); const u = give(G, 0, 'Clockwork Keeper', 'base'); const pb = give(G, 0, 'Pendulum Blade', 'base'); equip(G, pb, u); const eh = give(G, 0, 'Eye of the Herald', 'base'); equip(G, eh, u);
+  plainBf(G, 1); const m0 = RB.might(G, u), r0 = tokN(G, 0, 'Recruit');
+  RB.act(G, 0, { t: 'move', uids: [u.uid], dest: 1 }); drain(G);
+  check(RB.might(G, u) === m0 + 2, 'Pendulum Blade: moving to a battlefield gives +2 might this turn (' + m0 + ' → ' + RB.might(G, u) + ')');
+  check(tokN(G, 0, 'Recruit') === r0 + 1, 'Eye of the Herald: moving plays a Recruit token (+' + (tokN(G, 0, 'Recruit') - r0) + ')');
+}
+{ // Sacred Shears: "[Deathknell] — Draw 1."
+  const G = setup(); const u = give(G, 0, 'Clockwork Keeper', 'base'); atBf(u, 1); const s = give(G, 0, 'Sacred Shears', 'base'); equip(G, s, u); const h0 = G.P[0].hand.length;
+  u.dmg = 99; RB.settle(G); drain(G);
+  check(u.zone === 'trash' && G.P[0].hand.length === h0 + 1, 'Sacred Shears: the equipped unit dying draws 1 (zone ' + u.zone + ', hand +' + (G.P[0].hand.length - h0) + ')');
+}
+{ // Last Rites: "When I conquer or hold, you may play a unit from your trash. (You still pay its costs.)"
+  const G = setup(); const { u } = eqUnit(G, 'Last Rites'); const t = give(G, 0, 'Clockwork Keeper', 'trash'); const ce = RB.card(t.c);
+  runes(G, 0, ['Order', 'Order', 'Order', 'Order', 'Order', 'Order'].concat(ce.dom)); G.P[0].runes.length = Math.max(ce.e || 0, 1) + 1;
+  RB.conquer(G, 0, 1);
+  for (let k = 0; k < 10 && !(G.pend && G.pend.what === 'freePlay') && (G.prio || G.q.length); k++) { if (G.prio) RB.act(G, G.prio.pi, { t: 'pass' }); else RB.settle(G); }
+  check(G.pend && G.pend.what === 'freePlay' && G.pend.uids.includes(t.uid) && /trash/.test(G.pend.label) && /paying its cost/.test(G.pend.label), 'Last Rites: conquering offers a unit from the trash, paying its cost (' + (G.pend && G.pend.label) + ')');
+  drain(G); check(t.zone === 'base', 'Last Rites: the unit is played (' + t.zone + ')');
+}
+{ // Blighted Battleaxe: "At the end of your turn, if I didn't conquer this turn, unattach this and deal 4 to me."
+  const G = setup(); const u = give(G, 0, 'Clockwork Keeper', 'base'); const b = give(G, 0, 'Blighted Battleaxe', 'base'); equip(G, b, u);
+  RB.act(G, 0, { t: 'end' }); drain(G);
+  check(!b.att && (u.zone === 'trash' || u.dmg >= 4), 'Blighted Battleaxe: no conquer this turn, so it comes off and deals 4 (att ' + b.att + ', ' + u.zone + ', dmg ' + u.dmg + ')');
+  const G2 = setup(); const { u: v, g: b2 } = eqUnit(G2, 'Blighted Battleaxe'); RB.conquer(G2, 0, 1); drain(G2); RB.act(G2, 0, { t: 'end' }); drain(G2);
+  check(b2.att === v.uid && !v.dmg, 'Blighted Battleaxe: stays on a unit that conquered this turn');
+}
+{ // Hextech Gauntlets: draw only with 3+ excess damage
+  const G = setup(); const { u } = eqUnit(G, 'Hextech Gauntlets'); const h0 = G.P[0].hand.length; G.excess = null;
+  RB.conquer(G, 0, 1); drain(G); check(G.P[0].hand.length === h0, 'Hextech Gauntlets: no draw without 3+ excess damage');
+  const G2 = setup(); eqUnit(G2, 'Hextech Gauntlets'); const k0 = G2.P[0].hand.length; G2.excess = { pi: 0, tn: G2.tn, bf: 1, n: 3 };
+  RB.conquer(G2, 0, 1); drain(G2); check(G2.P[0].hand.length === k0 + 1, 'Hextech Gauntlets: draws 1 after 3+ excess damage (+' + (G2.P[0].hand.length - k0) + ')');
+}
+{ // Experimental Hexplate: "I am a Mech."
+  const G = setup(); const u = give(G, 0, 'Clockwork Keeper', 'base'); const hp = give(G, 0, 'Experimental Hexplate', 'base');
+  const mechM = RB.cards().find(c => c.fx && c.fx.statics.some(s => s.k === 'tagM' && s.tag === 'Mech'));
+  if (mechM) { const src = give(G, 0, mechM.name, 'base'); const m0 = RB.might(G, u); equip(G, hp, u); const s = mechM.fx.statics.find(x => x.k === 'tagM');
+    check(RB.might(G, u) === m0 + (RB.card(hp.c).m || 0) + s.n, 'Experimental Hexplate: the unit counts as a Mech for ' + mechM.name + ' (' + m0 + ' → ' + RB.might(G, u) + ')'); }
+}
+{ // Rabadon's Deathcrown: +3 Bonus Damage for spells and abilities, only while attached
+  const G = setup(); const rc = give(G, 0, "Rabadon's Deathcrown", 'base'); const big = RB.cards().find(c => c.type === 'U' && c.m >= 8 && c.fx.auto && !c.fx.statics.length);
+  const foe = give(G, 1, big.name, 'base'); atBf(foe, 0);
+  const zap = () => { const s = give(G, 0, 'Hextech Ray'); runes(G, 0, ['Fury', 'Fury', 'Chaos', 'Chaos', 'Order', 'Calm', 'Mind', 'Body']); cast(G, 0, s); drainT(G, P => [foe.uid]); };
+  zap(); const d0 = foe.dmg; foe.dmg = 0;
+  const u = give(G, 0, 'Clockwork Keeper', 'base'); equip(G, rc, u); zap();
+  check(d0 === 3 && foe.dmg === 6, "Rabadon's Deathcrown: Hextech Ray deals 3 unattached, 6 while attached (" + d0 + ', ' + foe.dmg + ')');
+}
+{ // Trifarian Captain: "a unit or gear" never takes a spell like Hidden Blade
+  const G = setup(); const p = G.P[0]; const tc = give(G, 0, 'Trifarian Captain');
+  const top = ['Hidden Blade', 'Hidden Blade', 'Hidden Blade', 'Clockwork Keeper'].map(n => { const o = give(G, 0, n, 'deck'); return o; });
+  for (const o of top) { const j = p.deck.indexOf(o.uid); if (j >= 0) p.deck.splice(j, 1); } p.deck.unshift(...top.map(o => o.uid)); top.forEach(o => { o.zone = 'deck'; });
+  const tcc = RB.card(tc.c); runes(G, 0, tcc.dom.concat(tcc.dom, tcc.dom, tcc.dom, tcc.dom, tcc.dom));
+  cast(G, 0, tc); settleChain(G);
+  for (let k = 0; k < 10 && G.pend; k++) { const P = G.pend; RB.act(G, P.pi, P.kind === 'choice' ? { t: 'answer', choice: 0 } : { t: 'answer', uids: P.cands ? P.cands.slice() : [] }); }
+  const blades = top.slice(0, 3);
+  check(blades.every(o => o.zone !== 'hand'), 'Trifarian Captain: Hidden Blade (a spell) is never put in hand (' + blades.map(o => o.zone).join(',') + ')');
+  const rv = (G.revs || []).slice(-1)[0], V = RB.redact(G, 1);
+  check(rv && rv.pi === 0 && rv.cs.length === 1 && RB.card(rv.cs[0]).name === 'Clockwork Keeper' && rv.why === 'Trifarian Captain', 'Trifarian Captain: the revealed card is recorded for the other players (' + JSON.stringify(rv) + ')');
+  check(V.revs && V.revs.slice(-1)[0].cs[0] === rv.cs[0], 'Trifarian Captain: the other player\'s view keeps the revealed card');
+}
+{ // "reveal the top card" effects are shown to the other players too
+  const G = setup(); runes(G, 0, []); plainBf(G, 1); const w = give(G, 0, 'Raving Witness', 'base'); const n0 = (G.revs || []).length;
+  RB.act(G, 0, { t: 'move', uids: [w.uid], dest: 1 }); drain(G);
+  check((G.revs || []).length === n0 + 1 && G.revs[G.revs.length - 1].pi === 0 && G.revs[G.revs.length - 1].why === 'Raving Witness', 'Raving Witness: its revealed top card is shown to the other players (' + JSON.stringify((G.revs || []).slice(-1)) + ')');
+
+  // Hidden cards at the start of turn: Temporary's "kill it at the start of its controller's Beginning Phase" goes on the chain,
+  // so hidden cards can answer it (riftjudge #11406, #10474)
+  {
+    const toP0 = G => { RB.act(G, 0, { t: 'end' }); drainT(G); RB.act(G, 1, { t: 'end' }); };
+    const sprite = (G, bf) => { const s = atBf(give(G, 0, 'Sprite (274)', 'base'), bf); s.tok = true; s.temp = true; G.bfs[bf].ctrl = 0; return s; };
+    const hide = (G, pi, name, bf) => { const o = atBf(give(G, pi, name, 'base'), bf); o.fd = true; o.hidTurn = G.tn - 1; return o; };
+    let G = setup(); const s1 = sprite(G, 0), tm = hide(G, 0, 'Teemo, Scout', 0);
+    toP0(G);
+    const top = G.chain[G.chain.length - 1];
+    check(G.turn === 0 && G.prio && G.prio.pi === 0 && top && top.abil === 'temp' && s1.zone === 'bf', 'Start of turn: a window opens before the Sprite expires when a hidden card could be played');
+    const pts0 = G.P[0].pts, h0 = G.P[0].hand.length;
+    check(opts(G, 0, tm).some(x => x.reveal), 'Start of turn: the hidden card at the Sprite\'s battlefield can be played');
+    RB.act(G, 0, Object.assign({ t: 'play', uid: tm.uid }, opts(G, 0, tm)[0])); drainT(G);
+    check(!tm.fd && tm.zone === 'bf' && tm.bf === 0 && s1.zone !== 'bf', 'Start of turn: the hidden unit comes in and the Sprite still expires');
+    check(G.bfs[0].ctrl === 0 && G.P[0].pts === pts0 + 1 && G.P[0].hand.length === h0 + 1 && !G.begRest && !G.prio, 'Start of turn: the battlefield is still held and scored, then the turn goes on (draw)');
+    // nothing hidden: the Sprite expires straight away, no window
+    G = setup(); const s2 = sprite(G, 0); toP0(G);
+    check(G.turn === 0 && !G.prio && !G.chain.length && s2.zone !== 'bf', 'Start of turn: no hidden cards, no window, the Sprite expires');
+    // hidden Sprite Call: the new Sprite survives, the old one expires (#10474)
+    G = setup(); const s3 = sprite(G, 0), sc = hide(G, 0, 'Sprite Call', 0); toP0(G);
+    const before = new Set(Object.keys(G.O));
+    RB.act(G, 0, Object.assign({ t: 'play', uid: sc.uid }, opts(G, 0, sc)[0])); drainT(G);
+    const fresh = Object.values(G.O).filter(o => !before.has(String(o.uid)) && /Sprite/.test(RB.card(o.c).name) && (o.zone === 'base' || o.zone === 'bf'));
+    check(s3.zone !== 'bf' && fresh.length === 1, 'Start of turn: a hidden Sprite Call\'s new Sprite survives, the old Sprite expires');
+    // the other player's hidden cards count too, and they get priority after the turn player passes
+    G = setup(); sprite(G, 0); G.bfs[1].ctrl = 1; atBf(give(G, 1, 'Clockwork Keeper', 'base'), 1); hide(G, 1, 'Teemo, Scout', 1); toP0(G);
+    check(G.prio && G.prio.pi === 0, 'Start of turn: the turn player has priority first');
+    RB.act(G, 0, { t: 'pass' });
+    check(G.prio && G.prio.pi === 1 && G.chain.length === 1, 'Start of turn: then the opponent may answer with a hidden card');
+    // a bot plays its hidden unit to keep the battlefield its Sprite holds
+    G = setup(); G.bots[0] = true; const s4 = sprite(G, 0), tb = hide(G, 0, 'Teemo, Scout', 0); toP0(G);
+    const ba = RB.botAction(G, 0);
+    check(ba && ba.t === 'play' && ba.uid === tb.uid, 'Start of turn: a bot plays its hidden unit before its Sprite expires');
+  }
+
+  // best of 3: a battlefield a player used earlier in the match can't be picked or dealt again
+  {
+    const L0 = legends[0].i, L1 = legends[1].i, d0 = RB.buildStarter(L0, 1), d1 = RB.buildStarter(L1, 2);
+    const nm0 = d0.bfs.map(c => RB.card(c).name), nm1 = d1.bfs.map(c => RB.card(c).name);
+    check(new Set(nm0).size === 3 && new Set(nm1).size === 3, 'Bo3 test: starter decks have 3 battlefields');
+    let G = RB.newGame([d0, d1], { seed: 5, bots: [false, false], pickBfs: true, usedBfs: [[nm0[0]], [nm1[1]]] });
+    check(G.pend && G.pend.kind === 'bfpick' && G.pend.options.length === 2 && !G.pend.options.some(c => RB.card(c).name === nm0[0]), 'Bo3: your battlefield from game 1 is not offered in game 2');
+    RB.act(G, 0, { t: 'answer', choice: G.pend.options[0] });
+    check(G.pend && G.pend.pi === 1 && !G.pend.options.some(c => RB.card(c).name === nm1[1]), 'Bo3: the other player can\'t pick theirs again either');
+    G = RB.newGame([d0, d1], { seed: 6, bots: [false, true], pickBfs: true, usedBfs: [[nm0[0], nm0[1]], [nm1[0], nm1[2]]] });
+    check(RB.card(G.bfs[1].c).name === nm1[1], 'Bo3: a bot picks only a battlefield it hasn\'t used');
+    let ok = true;
+    for (let sd = 1; sd < 30; sd++) { const g = RB.newGame([d0, d1], { seed: sd, bots: [true, true], usedBfs: [[nm0[2]], [nm1[0]]] }); if (RB.card(g.bfs[0].c).name === nm0[2] || RB.card(g.bfs[1].c).name === nm1[0]) ok = false; }
+    check(ok, 'Bo3: random battlefields also skip ones used earlier in the match');
+    G = RB.newGame([d0, d1], { seed: 7, bots: [false, false], pickBfs: true, usedBfs: [nm0.slice(), []] });
+    check(G.pend && G.pend.options.length === 3, 'Bo3: if every battlefield was used, all of them come back');
+  }
+}
+
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

@@ -875,7 +875,7 @@ function hostNext() {
   const wait = hostWaiting(); if (wait.length) { toast(`Waiting for ${wait.map(g => g.name).join(' and ')} to finish sideboarding.`); return; }
   const L = n.lineup; L.decks[0] = n.deck; for (const g of n.guests) if (g.seat >= 0) L.decks[g.seat] = g.deck;
   M.game++; M.ready = {};
-  hostLaunch({ chooser: (G.win + 1) % 2 });
+  hostLaunch({ chooser: (G.win + 1) % 2, usedBfs: matchUsedBfs(G) });
 }
 function hostLaunch(extra) {
   const n = S.net, F = fmt(), L = n.lineup;
@@ -1469,6 +1469,7 @@ function renderGame() {
   for (const clash of clashes) m3dClash(clash);
   laneSync();
   playReveals();
+  cardReveals();
   clockUI();
   if (S.sheet && S.sheetKind === 'pool') $('#sheetPn').innerHTML = poolSheetHtml();
   empowerPrompt();
@@ -1519,6 +1520,34 @@ function playReveals() {
   S.playSeen.id = Math.max(S.playSeen.id, lastId);
   if (!fresh.length || S.cover) return;
   showPlay(fresh[fresh.length - 1], fresh.length);
+}
+/* cards another player reveals (Trifarian Captain's pick, "reveal the top card", a revealed hand) are shown large too */
+function cardReveals() {
+  const G = S.G, me = humanSeat(), revs = G.revs || [];
+  const lastId = revs.length ? revs[revs.length - 1].id : 0;
+  if (!S.revSeen || S.revSeen.gid !== G.gid) { S.revSeen = { gid: G.gid, id: lastId }; return; }
+  const viewer = (S.net && S.net.role === 'spec') || (S.mode === 'watch' && !S.net);
+  const fresh = revs.filter(r => r.id > S.revSeen.id && (viewer || r.pi !== me));
+  S.revSeen.id = Math.max(S.revSeen.id, lastId);
+  if (!fresh.length || S.cover) return;
+  const r = fresh[fresh.length - 1];
+  if (document.querySelector('.playrev:not(.cardrev)')) setTimeout(() => showReveal(r, fresh.length), 2300); else showReveal(r, fresh.length);
+}
+function showReveal(r, n) {
+  const G = S.G; if (!G || !r) return;
+  const cs = r.cs.map(card).filter(Boolean); if (!cs.length) return;
+  document.querySelectorAll('.cardrev').forEach(x => x.remove());
+  const side = S.revpos === 'side', many = cs.length > 1;
+  const el = document.createElement('div'); el.className = 'playrev cardrev' + (side ? ' side' : '') + (many ? ' many' : ''); el.setAttribute('role', 'status');
+  if (side) { const bar = document.querySelector('.bar'); el.style.setProperty('--rb', ((bar ? bar.offsetHeight : 0) + 10) + 'px'); }
+  el.style.setProperty('--sc', seatColor(G, r.pi, humanSeat())); el.style.setProperty('--rn', Math.min(cs.length, 5));
+  const you = G.names[r.pi] === 'You';
+  el.innerHTML = `<div class="prh">${esc(G.names[r.pi])} ${you ? 'reveal' : 'reveals'}${r.why ? ` <small>with ${esc(r.why)}</small>` : ''}${n > 1 ? ` <small>+${n - 1} more in the log</small>` : ''}</div><div class="revrow">${cs.slice(0, 5).map(c => `<div class="revc">${bigCardHtml(c)}</div>`).join('')}</div>${cs.length > 5 ? `<div class="prh"><small>and ${cs.length - 5} more</small></div>` : ''}`;
+  el.addEventListener('click', () => el.remove());
+  document.body.appendChild(el);
+  const ms = (side ? 3600 : RM() ? 3000 : 2800) + (many ? 900 : 0);
+  if (!RM()) { if (!side) revealHalo(el.getBoundingClientRect(), domCol(cs[0])); el.animate(side ? [{ opacity: 0, transform: 'translateX(40px)' }, { opacity: 1, transform: 'none', offset: 0.08 }, { opacity: 1, transform: 'none', offset: 0.9 }, { opacity: 0, transform: 'translateX(20px)' }] : [{ opacity: 0, transform: 'translate(-50%,-46%) scale(.86)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.12 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.88 }, { opacity: 0, transform: 'translate(-50%,-52%) scale(.97)' }], { duration: ms, easing: 'ease-out', fill: 'forwards' }); }
+  setTimeout(() => el.remove(), ms + 50);
 }
 function bigCardHtml(c) {
   const cost = ['U', 'S', 'G'].includes(c.type) ? `<span class="en">${c.e}</span>${c.p ? `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(c.p) : ''}` : '';
@@ -3596,7 +3625,7 @@ function barHtml() {
   const spec = S.net && S.net.role === 'spec';
   const isMine = myTurnUI(G, me) && a === me;
   const tc = G.chain.length ? G.chain[G.chain.length - 1] : null;
-  const top = tc ? card(G.O[tc.uid].c).name + (tc.abil !== undefined ? '’s ability' : '') : '';
+  const top = tc ? (tc.lbl ? tc.lbl + ' (' + card(G.O[tc.uid].c).name + ')' : card(G.O[tc.uid].c).name + (tc.abil !== undefined ? '’s ability' : '')) : '';
   const netp = S.net ? `<button class="netpill codechip ${S.net.status === 'open' ? 'ok' : ''}" data-act="copycode" title="Copy the room code">Room <b>${esc(S.net.code)}</b> <span aria-hidden="true">⧉</span>${S.net.status !== 'open' ? ' · ' + esc(S.net.status) : ''}</button>` : '';
   if (G.win !== null) { msg = winText(G); if (!isGuest()) { if (matchOn()) btns.push(['nextgame', 'Next game', 'pri']); else btns.push(['rematch', S.match ? 'New match' : 'Rematch', 'pri']); } btns.push(['leave', 'Menu']); }
   else if (spec) msg = `Watching · ${esc(G.names[a] || '')} to act`;
@@ -3666,7 +3695,14 @@ function bfPickOverlay() {
   const G = S.G, me = humanSeat(), P = G.pend;
   if (!(P && P.pi === me && myTurnUI(G, me))) return `<div class="cover roll"><div><h2 class="cn">Choosing battlefields</h2><p class="muted">${esc(G.names[P.pi])} is picking a battlefield…</p></div></div>`;
   const tiles = P.options.map(ci => { const c = card(ci); return `<button class="bftile" data-act="bfpick" data-v="${ci}">${S.art && c.img ? `<img src="${esc(RB.imgUrl(c, 640))}" data-raw="${esc(RB.imgUrl(c))}" alt="">` : ''}<span class="cn">${esc(c.name)}</span><small>${rt(c.text)}</small></button>`; }).join('');
-  return `<div class="cover roll"><div style="max-width:980px"><h2 class="cn">Choose your battlefield</h2><p class="muted" style="margin:0 0 12px">${G.P.length === 4 ? 'If you go first, your battlefield is removed.' : 'It goes into play on the centre line.'}</p><div class="bftiles">${tiles}</div></div></div>`;
+  return `<div class="cover roll"><div style="max-width:980px"><h2 class="cn">Choose your battlefield</h2><p class="muted" style="margin:0 0 12px">${G.P.length === 4 ? 'If you go first, your battlefield is removed.' : 'It goes into play on the centre line.'}</p>${(G.usedBfs && (G.usedBfs[me] || []).length) ? `<p class="muted" style="margin:-6px 0 12px">Already used this match: ${esc(G.usedBfs[me].join(', '))}</p>` : ''}<div class="bftiles">${tiles}</div></div></div>`;
+}
+// best of 3: each player's battlefields from the games played so far, which they can't use again this match
+function matchUsedBfs(G) {
+  const M = S.match; if (!M) return null;
+  M.used = Array.isArray(M.used) ? M.used : [[], []];
+  if (G && M.usedGame !== G.gid) { M.usedGame = G.gid; (G.bfs || []).forEach((b, i) => { const pi = b.owner >= 0 ? b.owner : i; const nm_ = card(b.c).name; (M.used[pi] = M.used[pi] || []); if (!M.used[pi].includes(nm_)) M.used[pi].push(nm_); }); }
+  return M.used.map(l => l.slice());
 }
 function matchOn() { return !!(S.match && S.match.wins.every(w => w < 2)); }
 function winText(G) {
@@ -4383,7 +4419,7 @@ document.addEventListener('click', async e => {
     case 'nextgame': {
       if (S.net && S.net.role === 'host') { hostNext(); return; }
       const L = S.lastDecks; if (!L || !S.match || !G || G.win === null) return;
-      S.match.game++; startGame(L.decks, L.names, L.bots, L.format, { chooser: (G.win + 1) % 2, target: L.target }); return;
+      S.match.game++; startGame(L.decks, L.names, L.bots, L.format, { chooser: (G.win + 1) % 2, target: L.target, usedBfs: matchUsedBfs(G) }); return;
     }
     case 'resume': { const s = store.get('game', null); if (!s) return; S.G = s.G; S.mode = s.mode || 'bot'; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.coverFor = -1; S.chat = []; nav('game'); loop(); return; }
     case 'rematch': if (S.net && S.net.role === 'host') { hostStart(true); return; } if (S.lastDecks) { const L = S.lastDecks; if (S.match) { S.match = { bo: 3, wins: [0, 0], game: 1 }; if (L.orig) L.decks = L.orig.slice(); }

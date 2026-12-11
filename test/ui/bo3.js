@@ -77,6 +77,7 @@ function endGame(w, winner) { const R = w.__rift, G = R.S.G; G.phase = "main"; G
     R.nav('play'); await wait(30); R.render(); await wait(20);
     click(P, '[data-act="start"]'); await wait(80);
     ok(S.match && S.match.game === 1 && S.match.wins.join() === '0,0', 'a local best of 3 starts at game 1, 0–0');
+    const bfG1 = S.G.bfs.map(b => RB.card(b.c).name);
     endGame(P, 1); await until(() => has(P, '.endc'));
     ok(S.match.wins.join() === '0,1', 'the bot’s win counts once (' + S.match.wins.join() + ')');
     ok(has(P, '.endc [data-act="sbopen"][data-seat="0"]') && has(P, '.endc [data-act="nextgame"]'), 'the end screen offers Sideboard and Next game');
@@ -93,6 +94,8 @@ function endGame(w, winner) { const R = w.__rift, G = R.S.G; G.phase = "main"; G
     ok(S.lastDecks.orig[0] === d, 'the original deck is kept');
     click(P, '[data-act="nextgame"]'); await wait(50);
     ok(S.match.game === 2 && S.G.chooserOpt === 0, 'game 2 starts, and the loser chooses who goes first');
+    { const b2 = S.G.bfs.map(b => RB.card(b.c).name), opt2 = S.G.pend && S.G.pend.kind === 'bfpick' ? S.G.pend.options.map(c => RB.card(c).name) : [];
+      ok(b2[0] !== bfG1[0] && b2[1] !== bfG1[1] && !opt2.includes(bfG1[S.G.pend ? S.G.pend.pi : 0]), 'game 2: neither player gets their game 1 battlefield again (' + bfG1.join('/') + ' → ' + b2.join('/') + ')'); }
     ok(Object.values(S.G.O).some(o => o.own === 0 && o.c === inCi), 'the sideboarded card is in game 2');
     endGame(P, 1); await until(() => has(P, '.endc [data-act="rematch"]'));
     ok(S.match.wins.join() === '0,2' && has(P, '.endc [data-act="rematch"]') && !has(P, '.endc [data-act="sbopen"]'), 'after 0–2 the match is over: New match, no sideboard step');
@@ -120,6 +123,7 @@ function endGame(w, winner) { const R = w.__rift, G = R.S.G; G.phase = "main"; G
     const HS = H.__rift.S, AS = A.__rift.S;
     ok(HS.match && HS.match.game === 1, 'the room starts game 1 of 3');
     ok(AS.match && AS.match.wins.join() === '0,0' && has(A, '.matchbar'), 'the guest sees the match bar');
+    const hbf1 = HS.G.bfs.map(b => H.RB.card(b.c).name);
     endGame(H, 1); await wait(150); A.__rift.renderGame();
     ok(HS.match.wins.join() === '0,1' && AS.match.wins.join() === '0,1', 'the guest’s win shows on both screens (' + HS.match.wins.join() + ' / ' + AS.match.wins.join() + ')');
     await until(() => has(H, '.endc') && has(A, '.endc'));
@@ -141,6 +145,7 @@ function endGame(w, winner) { const R = w.__rift, G = R.S.G; G.phase = "main"; G
     ok(/Waiting for the host to start game 2/.test(A.document.querySelector('.endc').textContent), 'the guest is told they’re waiting for the host');
     click(H, '[data-act="nextgame"]'); await wait(200);
     ok(HS.match.game === 2 && HS.G.chooserOpt === 0, 'game 2 starts with the host (the loser) choosing who goes first');
+    { const hb2 = HS.G.bfs.map(b => H.RB.card(b.c).name); ok(hb2[0] !== hbf1[0] && hb2[1] !== hbf1[1], 'online game 2: neither player gets their game 1 battlefield again (' + hbf1.join('/') + ' → ' + hb2.join('/') + ')'); }
     ok(Object.values(HS.G.O).some(o => o.own === 1 && o.c === inCi), 'the guest’s sideboarded card is in game 2');
     ok(AS.match.game === 2 && AS.G && AS.G.win === null, 'the guest is in game 2');
     endGame(H, 0); await wait(150);
@@ -151,6 +156,7 @@ function endGame(w, winner) { const R = w.__rift, G = R.S.G; G.phase = "main"; G
     ok(HS.match.ready[1] && has(H, '.endc [data-act="nextgame"]:not([disabled])'), 'Ready without changes lets the host go on');
     click(H, '[data-act="nextgame"]'); await wait(200);
     ok(HS.match.game === 3 && HS.G.chooserOpt === 1, 'game 3: the guest lost game 2 and chooses');
+    ok(HS.match.used && HS.match.used[0].length === 2 && HS.match.used[1].length === 2 && !HS.G.bfs.some((b, i) => HS.match.used[i].includes(H.RB.card(b.c).name)), 'online game 3: a third battlefield for each player (' + JSON.stringify(HS.match.used) + ')');
     endGame(H, 1); await wait(150); H.__rift.renderGame(); A.__rift.renderGame();
     await until(() => has(H, '.endc [data-act="rematch"]'));
     ok(HS.match.wins.join() === '1,2' && /New match/.test(H.document.querySelector('.endc').textContent), 'after 1–2 the host is offered a new match');
