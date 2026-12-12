@@ -2032,6 +2032,9 @@ function combatDeaths(G, st) {
     for (const o of sol ? A2.concat(D2) : A2) { o.zone = 'base'; o.bf = -1; for (const g of all(G, x => x.att === o.uid)) { g.zone = 'base'; g.bf = -1; } }
     log(G, sol ? `Both sides survive; Symbol of the Solari recalls all units.` : `Both sides survive; the attackers fall back to base.`);
   } else log(G, `Both sides are wiped out.`);
+  // "this combat" grants (Durand Memorial) end with the combat
+  for (const x of G.cmbGr || []) { const o = G.O[x.uid]; if (o && o.grant && o.grant[x.k] && !x.had) delete o.grant[x.k]; }
+  G.cmbGr = [];
   for (const o of witnesses) if (inPlay(o)) empower(G, o, o.ctl);
   // round 13: Affectionate Poro
   for (const o of A.concat(D)) if (inPlay(o) && o.hurtTn !== G.tn && C(o).fx.statics.some(st => st.k === 'poroDraw')) { log(G, `${nm(o)} came out of combat unhurt, so ${G.names[o.ctl]} draws 1.`, o.ctl); draw(G, o.ctl, 1); }
@@ -2545,7 +2548,7 @@ function pkGet(G, op, key) { if (key === 'self') return op.src; const u = (G.pk 
 function opLabel(op) {
   if (op.label) return op.label;
   const s = op.src ? '' : '';
-  const v = { pick: op.harm ? 'the enemy unit to fight' : 'your unit to fight with', dmgM: 'deal damage equal to Might', dmg: `deal ${op.n}`, kill: 'kill', might: `give ${op.n > 0 ? '+' : ''}${op.n} might`, buff: 'buff', stun: 'stun', ready: 'ready', exhaust: 'exhaust', bounce: 'return to hand', recall: 'recall', heal: 'heal', grant: `give ${op.k}` }[op.op] || op.op;
+  const v = { pick: op.harm ? 'the enemy unit to fight' : 'your unit to fight with', dmgM: 'deal damage equal to Might', dmg: `deal ${op.n}`, kill: 'kill', might: `give ${op.n > 0 ? '+' : ''}${op.n} might`, buff: 'buff', stun: 'stun', ready: 'ready', exhaust: 'exhaust', bounce: 'return to hand', recall: 'recall', heal: 'heal', grant: op.k ? `give ${op.k[0].toUpperCase() + op.k.slice(1)}${STACK_KW.includes(op.k) && op.n > 1 ? ' ' + op.n : ''}` : 'give' }[op.op] || op.op;
   return `Choose ${op.t.upTo ? 'up to ' + op.n : 'a'} target${(op.t.n || 1) > 1 ? 's' : ''}: ${v}` + s;
 }
 // why a battlefield's conditional trigger did nothing, said to the player
@@ -2647,7 +2650,7 @@ function runOp(G, op0) {
     case 'might': if (op.empN && src && src.emp) op = Object.assign({}, op, { n: op.empN });
       if (op.n < 0 && op.t && !op.t.all && !op.t.self && melOn(G, pi)) op = Object.assign({}, op, { n: op.n - 1 }); // Mel, Newly Awakened
       /* Combat Experience */ if (op.up && condOk(G, Object.assign({}, op, { cond: op.up.cond }))) op = Object.assign({}, op, { n: op.up.n }); for (const o of T) { if (op.empTN && o.emp && op.n === op0.n) { o.tmp += op.empTN; log(G, `${nm(o)} is Empowered, so it gets +${op.empTN} might this turn.`, pi); continue; } if (op.n < 0 && !(op.t && op.t.all) && o.emp && C(o).fx.empNoHarm && isEnemy(G, o.ctl, pi)) { o.tmp += C(o).fx.empNoHarm; log(G, `${nm(o)} shrugs it off and gets +${C(o).fx.empNoHarm} might this turn.`, o.ctl); continue; } o.tmp += op.n; log(G, `${nm(o)} gets ${op.n > 0 ? '+' : ''}${op.n} might this turn.`, pi); if (op.n < 0 && o.zone === 'bf' && isEnemy(G, o.ctl, pi)) for (const a of all(G, x => inPlay(x) && !x.fd && x.ctl === pi && x.zone === 'bf' && x.bf === o.bf && C(x).fx.statics.some(st => st.k === 'ahriGrow'))) { a.tmp += 1; log(G, `${nm(a)} gets +1 might this turn.`, pi); } } break;
-    case 'grant': for (const o of T) { if (STACK_KW.includes(op.k)) { o.grant[op.k] = (+o.grant[op.k] || 0) + op.n; log(G, `${nm(o)} gains ${op.k[0].toUpperCase() + op.k.slice(1)} ${op.n} this turn (${op.k[0].toUpperCase() + op.k.slice(1)} ${kwOf(G, o, op.k)} in all).`, pi); } else { o.grant[op.k] = op.n; log(G, `${nm(o)} gains ${op.k} this turn.`, pi); } } break;
+    case 'grant': for (const o of T) { if (STACK_KW.includes(op.k)) { o.grant[op.k] = (+o.grant[op.k] || 0) + op.n; log(G, `${nm(o)} gains ${op.k[0].toUpperCase() + op.k.slice(1)} ${op.n} this turn (${op.k[0].toUpperCase() + op.k.slice(1)} ${kwOf(G, o, op.k)} in all).`, pi); } else { if (op.cmb) (G.cmbGr = G.cmbGr || []).push({ uid: o.uid, k: op.k, had: !!o.grant[op.k] }); o.grant[op.k] = op.n; log(G, `${nm(o)} gains ${op.k[0].toUpperCase() + op.k.slice(1)} this ${op.cmb ? 'combat' : 'turn'}.`, pi); } } break;
     case 'buff': for (const o of T) { if (o.buff && C(o).fx.statics.some(s => s.k === 'anyBuffs')) { o.buff++; log(G, `${nm(o)} gets another buff (${o.buff}).`, pi); continue; } if (!o.buff) { o.buff = 1; log(G, `${nm(o)} is buffed.`, pi); if (!isEnemy(G, o.ctl, pi)) gearWatch(G, pi, 'buff', o); if (o.exh && !isEnemy(G, o.ctl, pi) && C(o).fx.statics.some(s => s.k === 'buffedReady')) { o.exh = false; log(G, `${nm(o)} readies (it was buffed).`, pi); } } } break;
     case 'stun': {
       let hit = false;
@@ -4426,6 +4429,7 @@ function botTargets(G, pi, P) {
     if (op.op === 'dmgM') { const f = G.O[pkGet(G, op, op.from)]; if (f) s += (might(G, o) - o.dmg <= might(G, f) ? 20 : -5); }
     if (op.op === 'pick' && vsU) s += (might(G, o) - o.dmg <= might(G, vsU) ? 20 : -5) + (might(G, vsU) - vsU.dmg > might(G, o) ? 10 : -10);
     if (op.op === 'pick' && !op.harm) s += 3 * might(G, o);
+    if (op.op === 'pick' && !op.harm && G.sd && o.zone === 'bf' && o.bf === G.sd.bf) s += 15; // Block, Yuumi: help a unit in this fight
     if (op.op === 'ready' && !o.exh) s -= 30;
     if (op.op === 'oriPick') s += 5 * (C(o).e || 0);
     if (op.op === 'mightX' && /^base\d$/.test(op.x)) { const d = +op.x.slice(4) - (o.mb !== undefined ? o.mb : C(o).m); return [u, mine ? d * 10 : -d * 10]; } // Lulu: raise a small friend, shrink a big enemy
@@ -4452,8 +4456,10 @@ function botDiscard(G, pi, n, only) {
 }
 function spellGood(G, pi, c) {
   // round 8: look inside "choose one" modes and "choose a battlefield" effects
-  const ops = (c.fx.play || []).flatMap(x => x.op === 'modal' ? x.modes.flatMap(m => m.ops) : x.op === 'bfPick' ? x.ops : [x]);
+  let ops = (c.fx.play || []).flatMap(x => x.op === 'modal' ? x.modes.flatMap(m => m.ops) : x.op === 'bfPick' ? x.ops : [x]);
   if (!ops.length) return false;
+  // a helpful "choose a unit" pick, then parts that use it (Block: Shield 3 and Tank): judge each part as if it chose for itself
+  { const pk = {}; ops = ops.map(x => { if (x.op === 'pick' && x.key && !x.harm && x.t && x.t.kinds) pk[x.key] = x.t; return x.t && x.t.key && pk[x.t.key] && x.op !== 'dmg' ? Object.assign({}, x, { t: pk[x.t.key] }) : x; }); }
   // Counter Strike, Highlander: only worth it to save a friendly unit in a combat it's losing
   if (ops.some(x => x.op === 'preventNext' || x.op === 'saveNext' || x.op === 'preventN')) return !!(G.sd && G.sd.combat && combatEdge(G, pi) <= 0 && all(G, x => inPlay(x) && isUnit(x) && x.ctl === pi && x.zone === 'bf' && x.bf === G.sd.bf).length);
   // round 9

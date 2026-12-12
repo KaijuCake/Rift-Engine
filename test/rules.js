@@ -1090,4 +1090,125 @@ function settGame() {
   check(iDig >= 0 && iDraw > iDig, 'Ornn\'s dig resolves before the Draw Phase draw, and both show in the log');
 }
 
-if (require.main === module) { console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }
+if (require.main === module) { 
+/* Dec 12: cards that give Tank */
+function toCombat(G, pi) { for (let k = 0; k < 8 && RB.actor(G) !== pi; k++) RB.act(G, RB.actor(G), G.pend ? { t: 'answer', auto: true } : { t: 'pass' }); }
+{
+  // Block gives Shield 3 and Tank to one unit: it is assigned damage first and gets +3 might while defending
+  const G = setup(); G.auto = [true, true]; G.bfs[0].ctrl = 1;
+  const big = give(G, 1, 'Clockwork Keeper', 'base'); big.zone = 'bf'; big.bf = 0; big.mb = 10;
+  const small = give(G, 1, 'Clockwork Keeper', 'base'); small.zone = 'bf'; small.bf = 0;
+  const blk = give(G, 1, 'Block'); payFor(G, 1, blk);
+  const a = give(G, 0, 'Clockwork Keeper', 'base'); a.mb = 4;
+  RB.act(G, 0, { t: 'move', uids: [a.uid], dest: 0 }); toCombat(G, 1);
+  cast(G, 1, blk);
+  check(G.pend && G.pend.kind === 'target' && /Shield 3 and Tank/.test(G.pend.label || ''), 'Block asks for one unit for both Shield 3 and Tank (' + (G.pend && G.pend.label) + ')');
+  if (G.pend && G.pend.kind === 'target') RB.act(G, 1, { t: 'answer', uids: [small.uid] });
+  settleAll(G);
+  check(RB.kwOf(G, small, 'tank') && RB.kwOf(G, small, 'shield') === 3 && !RB.kwOf(G, big, 'tank'), 'Block gave the chosen unit Tank and Shield 3, and nothing to the other');
+  check(RB.might(G, small, 'def') === RB.might(G, small) + 3, 'Shield 3 adds 3 might while defending');
+  settleAll(G);
+  check(small.zone === 'bf' && big.zone === 'bf' && a.zone === 'trash' && G.log.some(l => /assigns 4 to Clockwork Keeper\.$/.test(l.t || l)), 'all 4 damage goes to the Tank first, and with Shield 3 it survives (small ' + small.zone + ')');
+}
+{
+  // Block played from Hidden does the same
+  const H = setup(); H.auto = [true, true]; const b2 = give(H, 0, 'Block'); payFor(H, 0, b2, 1);
+  const own = give(H, 0, 'Clockwork Keeper', 'base'); own.zone = 'bf'; own.bf = 0; H.bfs[0].ctrl = 0;
+  const ho = opts(H, 0, b2).find(x => x.hide);
+  check(!!ho, 'Block can be hidden');
+  RB.act(H, 0, Object.assign({ t: 'play', uid: b2.uid }, ho)); settleAll(H);
+  check(b2.fd && b2.zone === 'bf', 'Block is hidden facedown');
+  H.tn++; runes(H, 0, []);
+  const ro = opts(H, 0, b2).find(x => x.reveal);
+  check(!!ro, 'hidden Block can be played later for 0');
+  RB.act(H, 0, Object.assign({ t: 'play', uid: b2.uid }, ro));
+  if (H.pend && H.pend.kind === 'target') RB.act(H, 0, { t: 'answer', uids: [own.uid] });
+  settleAll(H);
+  check(RB.kwOf(H, own, 'tank') && RB.kwOf(H, own, 'shield') === 3, 'hidden Block gives Tank and Shield 3');
+}
+{
+  // Vault Breaker: Assault 2 and Ganking on the same unit
+  const G = setup(); const vb = give(G, 0, 'Vault Breaker'); payFor(G, 0, vb);
+  const u = give(G, 0, 'Clockwork Keeper', 'base');
+  cast(G, 0, vb); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [u.uid] }); settleAll(G);
+  check(RB.kwOf(G, u, 'assault') === 2 && RB.kwOf(G, u, 'ganking'), 'Vault Breaker gives Assault 2 and Ganking to one unit (assault ' + RB.kwOf(G, u, 'assault') + ')');
+}
+{
+  // Yuumi: when she attacks, another unit of yours there gets +3 might and Tank
+  const G = setup(); G.auto = [true, true]; G.bfs[0].ctrl = 1;
+  const d = give(G, 1, 'Clockwork Keeper', 'base'); d.zone = 'bf'; d.bf = 0; d.mb = 3;
+  const y = give(G, 0, 'Yuumi, Magical Cat', 'base'), f = give(G, 0, 'Clockwork Keeper', 'base');
+  const m0 = RB.might(G, f);
+  RB.act(G, 0, { t: 'move', uids: [y.uid, f.uid], dest: 0 });
+  for (let k = 0; k < 6 && G.chain.length; k++) RB.act(G, RB.actor(G), G.pend ? (G.pend.kind === 'target' ? { t: 'answer', uids: [f.uid] } : { t: 'answer', auto: true }) : { t: 'pass' });
+  check(RB.kwOf(G, f, 'tank') && RB.might(G, f) === m0 + 3 && !RB.kwOf(G, y, 'tank'), 'Yuumi gives the other unit +3 might and Tank (might ' + m0 + ' → ' + RB.might(G, f) + ')');
+  settleAll(G);
+  check(f.zone === 'bf' && y.zone === 'bf' && d.zone === 'trash', 'the defender hits the Tank first, which survives with +3 (f ' + f.zone + ', yuumi ' + y.zone + ')');
+}
+{
+  // Durand Memorial: the defender picks a unit there; it has Tank for that combat only
+  const G = setup(); G.auto = [true, true]; G.bfs[0].c = byName('Durand Memorial').i; G.bfs[0].ctrl = 1;
+  const d1 = give(G, 1, 'Clockwork Keeper', 'base'); d1.zone = 'bf'; d1.bf = 0; d1.mb = 6;
+  const d2 = give(G, 1, 'Clockwork Keeper', 'base'); d2.zone = 'bf'; d2.bf = 0;
+  const a = give(G, 0, 'Clockwork Keeper', 'base'); a.mb = 3;
+  RB.act(G, 0, { t: 'move', uids: [a.uid], dest: 0 });
+  for (let k = 0; k < 6 && !(G.pend && G.pend.kind === 'target'); k++) { if (!G.prio && !G.pend) break; RB.act(G, RB.actor(G), G.pend ? { t: 'answer', auto: true } : { t: 'pass' }); }
+  check(G.pend && G.pend.kind === 'target' && G.pend.pi === 1, 'Durand Memorial asks the defender to choose a unit');
+  if (G.pend) RB.act(G, 1, { t: 'answer', uids: [d1.uid] });
+  settleAll(G);
+  check(d1.zone === 'bf' && d2.zone === 'bf' && a.zone === 'trash', 'the attacker must hit the Tank first, so the small unit lives (d2 ' + d2.zone + ')');
+  check(!RB.kwOf(G, d1, 'tank') && G.log.some(l => /gains Tank this combat/.test(l.t || l)), 'the Tank ends with the combat');
+}
+{
+  // Shen, Eye of Twilight
+  const G = RB.newGame([RB.buildStarter(byName('Shen, Eye of Twilight').i, 1), RB.buildStarter(legends[1].i, 2)], { seed: 11, bots: [false, false], first: 0 });
+  G.auto = [false, false]; RB.act(G, 0, { t: 'answer', uids: [] }); RB.act(G, 1, { t: 'answer', uids: [] });
+  const L = G.O[G.P[0].legend], u = give(G, 0, 'Clockwork Keeper', 'base');
+  RB.act(G, 0, { t: 'ability', uid: L.uid, i: 0 }); if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [u.uid] }); settleAll(G);
+  check(RB.kwOf(G, u, 'tank') && L.exh, 'Shen, Eye of Twilight exhausts to give a friendly unit Tank');
+}
+{
+  // Lillia: your token units have Tank; gear Tank goes to the equipped unit; Kinkou Temple counts given Tank
+  const G = setup(); give(G, 0, 'Lillia, Protector of Dreams', 'base'); const t = give(G, 0, 'Clockwork Keeper', 'base'); t.tok = true;
+  const nt = give(G, 0, 'Clockwork Keeper', 'base');
+  check(RB.kwOf(G, t, 'tank') && !RB.kwOf(G, nt, 'tank'), 'Lillia gives token units Tank, and only them');
+  const u = give(G, 0, 'Clockwork Keeper', 'base'), s = give(G, 0, "Doran's Shield", 'base'); runes(G, 0, ['Calm', 'Calm']);
+  RB.act(G, 0, { t: 'ability', uid: s.uid, i: 'equip' });
+  for (let k = 0; k < 6 && (G.prio || G.pend); k++) { if (G.pend) RB.act(G, 0, { t: 'answer', uids: [u.uid] }); else RB.act(G, G.prio.pi, { t: 'pass' }); }
+  check(s.att === u.uid && RB.kwOf(G, u, 'tank'), "Doran's Shield gives the unit it's attached to Tank");
+  const p = give(G, 0, "Protector's Shield", 'base'), u2 = give(G, 0, 'Clockwork Keeper', 'base'); p.att = u2.uid;
+  check(RB.kwOf(G, u2, 'tank'), "Protector's Shield gives the unit it's attached to Tank");
+  const K = setup(); K.bfs[0].c = byName('Kinkou Temple').i; const k1 = give(K, 0, 'Clockwork Keeper', 'base'); k1.zone = 'bf'; k1.bf = 0;
+  const km = RB.might(K, k1); k1.grant.tank = 1;
+  check(RB.might(K, k1) === km + 1, 'Kinkou Temple counts Tank given this turn');
+}
+{
+  // a player assigning damage by hand must put the Tank first
+  const G = setup(); G.bfs[0].ctrl = 1;
+  const big = give(G, 1, 'Clockwork Keeper', 'base'); big.zone = 'bf'; big.bf = 0; big.mb = 5; big.grant.tank = 1;
+  const big2 = give(G, 1, 'Clockwork Keeper', 'base'); big2.zone = 'bf'; big2.bf = 0; big2.mb = 5; big2.grant.tank = 1; // two Tanks, so the order is a real choice
+  const small = give(G, 1, 'Clockwork Keeper', 'base'); small.zone = 'bf'; small.bf = 0;
+  const a = give(G, 0, 'Clockwork Keeper', 'base'); a.mb = 3;
+  RB.act(G, 0, { t: 'move', uids: [a.uid], dest: 0 });
+  for (let k = 0; k < 10 && !(G.pend && G.pend.kind === 'dmg' && G.pend.pi === 0); k++) { if (!G.prio && !G.pend && !G.sd) break; RB.act(G, RB.actor(G), G.pend ? { t: 'answer', auto: true } : { t: 'pass' }); }
+  check(G.pend && G.pend.kind === 'dmg', 'the attacker is asked to assign damage');
+  if (G.pend && G.pend.kind === 'dmg') {
+    const r = RB.act(G, 0, { t: 'answer', order: [small.uid, big.uid, big2.uid] });
+    check(r && r.err, 'damage cannot skip past the Tank (' + (r && r.err) + ')');
+    RB.act(G, 0, { t: 'answer', order: [big.uid, big2.uid, small.uid] });
+  }
+  settleAll(G);
+  check(small.zone === 'bf', 'the small unit is spared once the Tank takes the damage');
+}
+{
+  // a bot defending a losing fight casts Block on its unit in the fight
+  const G = setup(); G.auto = [true, true]; G.bots = [false, true]; G.bfs[0].ctrl = 1;
+  const d = give(G, 1, 'Clockwork Keeper', 'base'); d.zone = 'bf'; d.bf = 0;
+  const off = give(G, 1, 'Clockwork Keeper', 'base');
+  const blk = give(G, 1, 'Block'); payFor(G, 1, blk);
+  const a = give(G, 0, 'Clockwork Keeper', 'base'); a.mb = 4;
+  RB.act(G, 0, { t: 'move', uids: [a.uid], dest: 0 });
+  for (let k = 0; k < 20 && (G.prio || G.pend || G.sd || G.chain.length); k++) { const ac = RB.actor(G); if (ac === null || ac === undefined) break; RB.act(G, ac, ac === 1 ? RB.botAction(G, 1) || { t: 'pass' } : G.pend ? { t: 'answer', auto: true } : { t: 'pass' }); }
+  check(blk.zone === 'trash' && G.log.some(l => /Block chooses Clockwork Keeper/.test(l.t || l)) && d.zone === 'bf', 'the bot plays Block on its defender and it survives (block ' + blk.zone + ', d ' + d.zone + ')');
+}
+console.log(`${n - fails}/${n} rules checks passed`); if (fails) process.exitCode = 1; }

@@ -676,7 +676,7 @@ const BFX = {
   "Reckoner's Arena": { bfHold: [{ op: 'conquerFx' }] },
   'Hallowed Tomb': { bfHold: [{ op: 'mayDo', label: 'Return your Chosen Champion from your trash to your Champion Zone?', yes: 'Return it', ops: [{ op: 'tombChamp' }], cond: 'champInTrash' }] },
   'Fortified Position': { bfDefend: [{ op: 'grant', k: 'shield', n: 2, t: FU('here') }] },
-  'Durand Memorial': { bfDefend: [{ op: 'grant', k: 'tank', n: 1, t: FU('here') }] },
+  'Durand Memorial': { bfDefend: [{ op: 'grant', k: 'tank', n: 1, cmb: true, t: FU('here'), label: 'Durand Memorial: choose a unit you control here to give Tank this combat' }] },
   "Reaver's Row": { bfDefend: [{ op: 'recall', t: FU('here', { upTo: true }) }] },
   'Ravenbloom Conservatory': { bfDefend: [{ op: 'revealSpell' }] },
   'Dusk Rose Lab': { bfBegin: [{ op: 'mayDo', label: 'Kill a unit you control here to draw 1?', yes: 'Kill one', ops: [{ op: 'kill', t: FU('here') }, { op: 'draw', n: 1 }] }] },
@@ -858,6 +858,15 @@ function parseClause(c) {
   if ((m = c.match(/^discard (\d+), then draw (\d+)$/))) return [{ op: 'discard', n: +m[1] }, { op: 'draw', n: +m[2] }];
   if ((m = c.match(/^deal (\d+) to (.+)$/))) { const t = T(m[2]); return t ? [{ op: 'dmg', n: +m[1], t }] : null; }
   if ((m = c.match(/^kill (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'kill', t }] : null; }
+  // "Give a unit [Shield 3] and [Tank] this turn", "give one of your other units here +3 {M} and [Tank] this turn" (Block, Yuumi, Vault Breaker):
+  // every part goes to the same unit, so a chosen unit is picked once and each part then uses that pick
+  { const PART = '(?:[+-]\\d+ \\{M\\}|\\[(?:Ganking|Tank|Assault|Shield|Deflect|Backline)(?: \\d+)?\\])';
+    const mm = c.match(new RegExp('^give (.+?) (' + PART + '(?:(?:,? and |, )' + PART + ')+) this turn$'));
+    if (mm) { const t = T(mm[1]); if (!t) return null;
+      const parts = mm[2].split(/,? and |, /), tt = t.self ? t : { key: 'gv' };
+      const ops = parts.map(x => { const k = x.match(/^([+-]\d+) \{M\}$/); if (k) return { op: 'might', n: +k[1], t: tt }; const g = x.match(/^\[(\w+)(?: (\d+))?\]$/); return { op: 'grant', k: g[1].toLowerCase(), n: +(g[2] || 1), t: tt }; });
+      const say = parts.map(x => x.replace(/ \{M\}/, ' Might').replace(/[\[\]]/g, '')).join(' and ');
+      return t.self ? ops : [{ op: 'pick', key: 'gv', t, label: 'Choose a unit to give ' + say }].concat(ops); } }
   if ((m = c.match(/^give (.+?) ([+-]\d+) \{M\} this turn(?:, to a minimum of 1 \{M\})?$/))) { const t = T(m[1]); return t ? [{ op: 'might', n: +m[2], t }] : null; }
   if ((m = c.match(/^give (.+?) \[(Ganking|Tank|Assault|Shield|Deflect|Backline)(?: (\d+))?\] this turn$/))) { const t = T(m[1]); return t ? [{ op: 'grant', k: m[2].toLowerCase(), n: +(m[3] || 1), t }] : null; }
   if ((m = c.match(/^(?:\[buff\]|buff) (.+)$/))) { const t = T(m[1]); return t ? [{ op: 'buff', t }] : null; }
