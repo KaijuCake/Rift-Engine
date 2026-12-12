@@ -1090,6 +1090,25 @@ function settGame() {
   check(iDig >= 0 && iDraw > iDig, 'Ornn\'s dig resolves before the Draw Phase draw, and both show in the log');
 }
 
+
+/* Dec 12: The Good Stuff and Demacian Standard return to their owner's hand when their controller holds there */
+function toMyNextMain(G, mayAns) {
+  RB.act(G, 0, { t: 'end' });
+  for (let k = 0; k < 40 && !(G.turn === 0 && G.phase === 'main' && !G.pend && !G.prio); k++) {
+    const a = RB.actor(G); if (a === null || a === undefined) break;
+    if (G.pend && G.pend.pi === 0 && G.pend.kind === 'choice' && /Demacian Standard/.test(G.pend.label || '')) { G._asked = true; RB.act(G, 0, { t: 'answer', choice: mayAns }); continue; }
+    const r = RB.act(G, a, G.pend ? { t: 'answer', auto: true } : (RB.botAction(G, a) || { t: 'pass' }));
+    if (!r.ok && !G.pend) RB.act(G, a, a === G.turn ? { t: 'end' } : { t: 'pass' });
+  }
+}
+for (const [n, ans, back] of [['The Good Stuff', 0, true], ['Demacian Standard', 0, true], ['Demacian Standard', 1, false]]) {
+  const G = setup(); G.auto = [true, true]; G.bots = [false, true];
+  const g = give(G, 0, n, 'base'); g.zone = 'bf'; g.bf = 0; const u = give(G, 0, 'Clockwork Keeper', 'base'); u.zone = 'bf'; u.bf = 0; G.bfs[0].ctrl = 0;
+  toMyNextMain(G, ans);
+  check(G.log.some(l => /holds /.test(l.t || l)), n + ': the hold happened');
+  if (n === 'Demacian Standard') check(G._asked, 'Demacian Standard asks first (it says "you may")');
+  check(back ? g.zone === 'hand' && G.P[0].hand.includes(g.uid) : g.zone === 'bf', n + (back ? ' returns to its owner\'s hand on hold' : ' stays when you decline') + ' (zone ' + g.zone + ')');
+}
 if (require.main === module) { 
 /* Dec 12: cards that give Tank */
 function toCombat(G, pi) { for (let k = 0; k < 8 && RB.actor(G) !== pi; k++) RB.act(G, RB.actor(G), G.pend ? { t: 'answer', auto: true } : { t: 'pass' }); }

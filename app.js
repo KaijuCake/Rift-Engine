@@ -1367,11 +1367,14 @@ function matParts(pi, objs, withGear) {
   const G = S.G, p = G.P[pi], me = S.me;
   const L = p.legend && G.O[p.legend], ch = p.champ && G.O[p.champ];
   const base = objs.filter(o => o.zone === 'base' && o.ctl === pi && !o.att);
+  // a card moving a unit (Charm, Skyward Strike...) can send it to its own base: that base gets a button too, not just the bar
+  const DP = G.pend && G.pend.kind === 'dest' && G.pend.pi === me && myTurnUI(G, me) ? G.pend : null, mv = DP && G.O[DP.uid];
+  const toBase = mv && mv.ctl === pi && DP.dests.includes('base') ? `<button class="btn pri godest" data-act="destc" data-v="base">Move ${esc(card(mv.c).name.split(',')[0])} here</button>` : '';
   const top = p.trash.length ? G.O[p.trash[p.trash.length - 1]] : null;
   const topImg = top && S.art && card(top.c) && card(top.c).img ? img(card(top.c), 160) : '';
   return {
     lc: `<div class="slot lc"><label>${ch && ch.zone === 'champ' ? 'Legend · Champion' : 'Legend'}</label>${L ? cardHtml(L, 'small ' + cardState(L)) : ''}${(p.xLeg || []).map(u => G.O[u]).filter(Boolean).map(x => cardHtml(x, 'small ' + cardState(x))).join('')}${ch && ch.zone === 'champ' ? cardHtml(ch, 'small ' + cardState(ch)) : ''}</div>`,
-    base: `<div class="slot base" data-lane="base${pi}"${pi === me ? ' data-drop="base"' : ''}><label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>`,
+    base: `<div class="slot base${toBase ? ' destok' : ''}" data-lane="base${pi}"${pi === me ? ' data-drop="base"' : ''}>${toBase}<label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>`,
     piles: `<div class="slot piles"><label>Deck · Trash</label><span class="pile" data-pile="deck${pi}" title="${p.deck.length} cards in deck"><span class="n">${p.deck.length}</span><span class="t">Deck</span></span><button class="pile trash" data-pile="trash${pi}" data-act="trash" data-p="${pi}" title="${p.trash.length} cards in trash">${topImg}<span class="n">${p.trash.length}</span><span class="t">Trash</span></button></div>`,
   };
 }
@@ -3664,7 +3667,7 @@ function barHtml() {
   else if (P && P.kind === 'predict') { msg = esc(P.label); }
   else if (P && P.kind === 'showoff') { msg = esc(P.label); btns.push(['soNone', "Don't show off"], ['soAuto', 'Choose for me']); }
   else if (P && P.kind === 'handpick') { msg = esc(P.label); }
-  else if (P && P.kind === 'dest') { msg = `${esc(P.label)} <small>Tap a place below or a glowing battlefield</small>`; for (const d of P.dests) btns.push(['destc', esc(destLabel(G, d, P.uid)), '', false, d]); btns.push(['destauto', 'Choose for me']); }
+  else if (P && P.kind === 'dest') { msg = `${esc(P.label)} <small>Tap a place below, or Move here on the board</small>`; for (const d of P.dests) btns.push(['destc', esc(destLabel(G, d, P.uid)), '', false, d]); btns.push(['destauto', 'Choose for me']); }
   else if (P && P.kind === 'equip') { msg = esc(P.label); btns.push(['confirm', 'Attach', 'pri']); }
   else if (P && P.kind === 'choice') { msg = esc(P.label); (P.options || []).forEach((o, i) => btns.push(['choice', esc(o), i ? '' : 'pri', false, i])); }
   else if (P && P.kind === 'bfpick') msg = 'Choose your battlefield';

@@ -55,6 +55,18 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); 
     const b = w.document.querySelector('#app .bf[data-bfi="0"]');
     ok(b && b.classList.contains('goldbf') && b.querySelector('.tgold'), 'Treasure Hoard gets the gold look');
     G.bfs[0].c = old; R.renderGame(); }
+  // Dec 12: moving an enemy unit (Charm...) can send it to its own base, and that base shows a Move here button
+  { const e = Object.values(G.O).find(o => o.own === 1 && o.zone === 'deck' && RB.card(o.c).type === 'U'); const d1 = G.P[1].deck; d1.splice(d1.indexOf(e.uid), 1);
+    e.zone = 'bf'; e.bf = 0; e.ctl = 1; const P1 = G.pend, pr = G.prio;
+    G.prio = null; G.q.unshift({ op: 'pick', ctl: 0, here: -1 }); G.pend = { pi: 0, kind: 'dest', uid: e.uid, dests: ['base', 1], label: 'Charm: move it where?' }; R.renderGame();
+    const btn = w.document.querySelector('#app .side.op .slot.base.destok .godest') || w.document.querySelector('#app .slot.base.destok .godest');
+    const mine = w.document.querySelector('#app .side.me .slot.base.destok');
+    ok(btn && /Move .* here/.test(btn.textContent) && !mine, "the enemy unit's own base gets a Move here button (" + (btn && btn.textContent) + ')');
+    const bar = w.document.querySelector('#app .bar') ? w.document.querySelector('#app .bar').textContent : '';
+    ok(/Bot.s base/.test(bar), 'the bar offers the enemy base too (' + bar.slice(0, 90) + ')');
+    if (btn) btn.click(); await wait(60);
+    ok(e.zone === 'base', 'pressing it moves the enemy unit to its base (zone ' + e.zone + ')');
+    G.q.shift(); G.pend = P1; G.prio = pr; R.renderGame(); }
   console.log((fails ? fails + ' failed' : 'all passed') + ' · ERRORS ' + errs.length); if (errs.length) console.log(errs.slice(0, 5).join('\n'));
   process.exit(fails || errs.length ? 1 : 0);
 })();

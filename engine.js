@@ -136,6 +136,8 @@ const CFX = {
   'Forge of the Future': { when: /Recycle up to 4 cards from trashes/i, f: fx => { const a = fx.abilities.find(x => x.manual.length); if (a) { a.ops = [{ op: 'trashRec', n: 4 }]; a.manual = []; } unman(fx, /trashes/); } },
   'Reckless Innovator': { when: /When I become exhausted, choose one/i, f: fx => { fx.exhausted = [{ op: 'modal', pick: 1, modes: [{ label: 'Play a Gold token', ops: [GOLD(1)] }, { label: 'Pay {Chaos} to draw 1', ops: [{ op: 'mayPay', cost: { e: 0, p: { Chaos: 1 }, any: 0 }, ops: [{ op: 'draw', n: 1 }] }] }] }]; unman(fx, /choose one/); } },
   'Ziggs, Explosive': { when: /When I defend, you may kill a friendly gear/i, f: fx => { fx.defend = [{ op: 'mayDo', label: 'Kill a friendly gear to give Ziggs +2 might this turn?', yes: 'Kill a gear', cond: 'friendGear', ops: [{ op: 'kill', t: TG('friend', ['G']) }, { op: 'might', n: 2, t: { self: true } }] }]; unman(fx, /defend/); } },
+  // Dec 12: "When you hold here, return this to its owner's hand" on a Deploy gear is the gear's own hold trigger (gearHold), not a battlefield's
+  'The Good Stuff': { when: /When you hold here, return this to its owner's hand/i, f: fx => { delete fx.bfHold; fx.gearHold = [{ op: 'bounce', t: { self: true } }]; } },
   'Dockside Lock-Up': { when: /banish a unit here/i, f: fx => { fx.play = [{ op: 'banishU', lock: true, t: TG('any', ['U'], { where: 'here' }) }]; fx.gearHold = [{ op: 'lockPlay' }]; fx.manual = []; } },
   'Lillia, Bashful Bloom': { when: /costs \{1\} less for each friendly unit with \[Temporary\]/i, f: fx => { if (fx.abilities[0]) fx.abilities[0].reduce = { perTemp: 1 }; unman(fx, /Temporary/); } },
   'Ivern, Green Father': { when: /replace that battlefield with a Brush/i, f: fx => { const m = { op: 'mayExhaust', what: 'replace that battlefield with Brush', ops: [{ op: 'brush' }] }; fx.youConquer = [m]; fx.youHold = [JSON.parse(JSON.stringify(m))]; fx.manual = []; } },
@@ -621,7 +623,8 @@ const CFX = {
   "Pirate's Haven": { when: /When you ready a friendly unit, give it \+1/i, f: fx => { fx.statics.push({ k: 'havenM' }); fx.manual = []; } },
   'Symbol of the Solari': { when: /ends in a tie, recall ALL units/i, f: fx => { fx.statics.push({ k: 'solari' }); fx.manual = []; } },
   'Yone, Blademaster': { when: /conquer a battlefield that was uncontrolled/i, f: fx => { fx.conquer = (fx.conquer || []).concat([{ op: 'dmg', n: 0, nx: { might: true }, t: { side: 'enemy', where: 'base', kinds: ['U'], n: 1 }, cond: 'wasOpen' }]); fx.manual = []; } },
-  'Demacian Standard': { when: /When one or more friendly units attack here/i, f: fx => { fx.statics.push({ k: 'standard' }); fx.manual = []; } },
+  'Demacian Standard': { when: /When one or more friendly units attack here/i, f: fx => { fx.statics.push({ k: 'standard' }); fx.manual = [];
+    delete fx.bfHold; fx.gearHold = [{ op: 'mayDo', label: "Return Demacian Standard to its owner's hand?", yes: 'Return it', ops: [{ op: 'bounce', t: { self: true } }] }]; } }, // Dec 12: its hold trigger is the gear's own
   'Detonation Amplifier': { when: /kill another friendly unit or gear to draw 1/i, f: fx => { fx.play = [{ op: 'mayDo', label: 'kill another friendly unit or gear to draw 1?', yes: 'Kill and draw', ops: [{ op: 'kill', t: { side: 'friend', where: 'any', kinds: ['U', 'G'], n: 1, notSelf: true } }, { op: 'draw', n: 1 }] }]; fx.manual = []; } },
   'Noxus Saboteur': { when: /Hidden\] cards can't be revealed here/i, f: fx => { fx.statics.push({ k: 'noReveal' }); fx.manual = []; } },
   'Rengar, Pouncing': { when: /played to a battlefield you're attacking/i, f: fx => { fx.statics.push({ k: 'pounce' }); fx.manual = []; } },
