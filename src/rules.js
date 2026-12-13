@@ -321,15 +321,16 @@ function selfWhen(G, o, w) {
 function might(G, o, role) {
   if (!isUnit(o)) return 0;
   const c = C(o), p = G.P[o.ctl];
+  const copies = svN(G, o), selfStats = printedStatics(G, o, copies);
   let m = (o.mb !== undefined ? o.mb : c.type !== 'U' && o.oriU ? (c.e || 0) : c.m) + (o.buff ? (c.fx.statics.some(s => s.k === 'anyBuffs') ? o.buff : 1) + (G && G.P && G.P[o.ctl] && G.P[o.ctl].buffPlusTn === G.tn ? 1 : 0) : 0) + o.eq;
   // Brutalizer: the unit it was attached to this turn has +2 Might on top of the Equipment's +1
   if (o.eq) m += 2 * brutal(G, o);
   if (o.eq) m += eqMight(G, o); // Soul Sword, Hand Hammer
   if (o.eq && c.fx.statics.some(s => s.k === 'eqDouble')) m += o.eq; // round 13: Gearhead
-  for (const s of c.fx.statics) if (s.k === 'level' && p.xp >= s.lv) m += s.n;
-  if (o.emp && c.fx.empM) m += c.fx.empM;
+  for (const s of selfStats) if (s.k === 'level' && p.xp >= s.lv) m += s.n;
+  if (o.emp && c.fx.empM) m += c.fx.empM * (1 + copies);
   if (o.emp && isKayle(o)) m += 2 * (o.empN || 1); // round 22: Kayle, Justified
-  const srcs = all(G, x => inPlay(x) && x.ctl === o.ctl && !x.fd).concat(legendsOf(G, o.ctl));
+  const srcs = friendlySrcs(G, o.ctl);
   for (const x of srcs) for (const s of C(x).fx.statics) {
     if (s.k === 'allM') m += s.empN && x.emp ? s.empN : s.n;
     else if (s.k === 'lvAllM' && p.xp >= s.lv) m += s.n; // Master Yi, Wuju Master
@@ -343,7 +344,7 @@ function might(G, o, role) {
     else if (role === 'def' && s.k === 'hereShield' && x.uid !== o.uid && o.zone === 'bf' && x.zone === 'bf' && x.bf === o.bf) m += 1;
   }
   // Illaoi: +1 for each token unit you control; Seraphine: +1 for each other exhausted unit you control
-  for (const s of c.fx.statics) {
+  for (const s of selfStats) {
     if (s.k === 'ptsM') m += p.pts || 0; // Draven, Showboat
     if (s.k === 'selfM' && selfWhen(G, o, s.when)) m += s.n; // round 6: Wizened Elder, Master Yi Meditative, Mosstomper ...
     if (s.k === 'trashM') m += p.trash.length; // Dr. Mundo, Expert
@@ -356,14 +357,14 @@ function might(G, o, role) {
     if (s.k === 'perExhM') m += s.n * all(G, x => inPlay(x) && isUnit(x) && x.exh && x.uid !== o.uid && x.ctl === o.ctl).length;
   }
   // Kennen: "While there's a stunned enemy unit here, I have +2"
-  for (const s of c.fx.statics) if (s.k === 'stunHereSelfM' && all(G, x => inPlay(x) && isUnit(x) && x.stun && isEnemy(G, x.ctl, o.ctl) && x.zone === o.zone && (o.zone === 'bf' ? x.bf === o.bf : x.ctl === o.ctl)).length) m += s.n;
+  for (const s of selfStats) if (s.k === 'stunHereSelfM' && all(G, x => inPlay(x) && isUnit(x) && x.stun && isEnemy(G, x.ctl, o.ctl) && x.zone === o.zone && (o.zone === 'bf' ? x.bf === o.bf : x.ctl === o.ctl)).length) m += s.n;
   // battlefield might (Trifarian War Camp, Packed Amphitheater, Kinkou Temple, Brush)
   if (o.zone === 'bf') for (const s of bfStat(G, o.bf, 'bfM')) {
     if (!s.f || (s.f === 'champion' && c.sup === 'Champion') || (s.f === 'tank' && kwOf(G, o, 'tank')) || (s.f === 'tags' && ((c.tags || []).some(t => ['Bird', 'Cat', 'Dog', 'Poro'].includes(t)) || /^Ivern/.test(c.name)))) m += s.n;
   }
   // attacking or defending alone: Wielder of Water, Master Yi (legend), Forbidding Waste (battlefield)
   if (role && o.zone === 'bf' && aloneAt(G, o)) {
-    for (const s of c.fx.statics) if (s.k === 'aloneSelfM') m += s.n;
+    for (const s of selfStats) if (s.k === 'aloneSelfM') m += s.n;
     if (role === 'def') {
       for (const x of srcs) for (const s of C(x).fx.statics) if (s.k === 'defAloneM') m += s.n;
       const bc = G.bfs[o.bf] && CARDS[G.bfs[o.bf].c];
@@ -378,7 +379,7 @@ function might(G, o, role) {
   // Leona, Zealot: "Stunned enemy units here have -8, to a minimum of 1"
   if (o.stun && o.zone === 'bf') for (const x of all(G, x => inPlay(x) && !x.fd && x.zone === 'bf' && x.bf === o.bf && isEnemy(G, x.ctl, o.ctl))) for (const s of C(x).fx.statics) if (s.k === 'stunnedEnemyHereM' && m > 1) m = Math.max(1, m - s.n);
   // Fiora, Peerless: "When I attack or defend one on one, double my Might this combat."
-  if (role && o.zone === 'bf' && c.fx.statics.some(s => s.k === 'duelDouble') && aloneAt(G, o) && all(G, x => inPlay(x) && isUnit(x) && x.zone === 'bf' && x.bf === o.bf && isEnemy(G, x.ctl, o.ctl)).length === 1) m *= 2;
+  if (role && o.zone === 'bf' && c.fx.statics.some(s => s.k === 'duelDouble') && aloneAt(G, o) && all(G, x => inPlay(x) && isUnit(x) && x.zone === 'bf' && x.bf === o.bf && isEnemy(G, x.ctl, o.ctl)).length === 1) m *= 2 ** (1 + copies);
   return Math.max(0, m);
 }
 
@@ -555,6 +556,10 @@ function friendlySrcs(G, pi) { const p = G.P[pi], a = all(G, x => inPlay(x) && x
   for (const x of a) { const n = svN(G, x); for (let k = 0; k < n; k++) out.push(x); } // round 28: Svellsongur's copy of the unit's text counts again
   return out; }
 /* round 28: how many Svellsongurs are attached to this unit, each holding a copy of its printed text */
+function printedStatics(G, o, copies = svN(G, o)) {
+  const stats = C(o).fx.statics;
+  return copies ? Array.from({ length: copies + 1 }, () => stats).flat() : stats;
+}
 function svN(G, o) { if (!G || !G.O || !o || C(o).type !== 'U' || o.zone === 'gone') return 0; let n = 0; for (const g in G.O) { const x = G.O[g]; if (x.att === o.uid && !x.fd && C(x).fx.statics.some(s => s.k === 'svCopy')) n++; } return n; }
 /* [Flow] COST: a spell in your trash can be played for its Flow cost, then it's banished. Kennen gives one Flow equal to its cost for a turn. */
 function flowCost(G, o) {
@@ -1020,6 +1025,7 @@ function answer(G, pi, a) {
     pick = pick.filter(u => P.cands.includes(u));
     if (!pick.length && !P.upTo) return { err: 'Choose a target.' };
     if (pick.length > P.n) pick = pick.slice(0, P.n);
+    if (P.sameLocation && (new Set(pick).size !== pick.length || pick.some(u => !sameLocation(G.O[u], G.O[pick[0]])))) return { err: 'Choose distinct units at the same location.' };
     const op = G.q[0]; op.tg = pick;
     if (P.deflect) payDeflect(G, pi, pick);
     G.pend = null; return;
@@ -1598,7 +1604,7 @@ function attach(G, gid, uid) {
   if (g.eqB === undefined) g.eqB = C(g).m || 0;
   u.eq += g.eqB; g.attTn = G.tn;
   // Jax, Unrelenting: "When you attach an Equipment to me, you may pay {1} to draw 1."
-  if (G.phase !== 'over') for (const s of C(u).fx.statics) if (s.k === 'attachDraw' && u.ctl === g.ctl) G.q.push({ op: 'mayPay', cost: s.cost, ops: s.ops, src: u.uid, ctl: u.ctl, here: -1 });
+  if (G.phase !== 'over') for (const s of printedStatics(G, u)) if (s.k === 'attachDraw' && u.ctl === g.ctl) G.q.push({ op: 'mayPay', cost: s.cost, ops: s.ops, src: u.uid, ctl: u.ctl, here: -1 });
   // Aphelios, Exalted: "When you attach an Equipment to me, choose one that hasn't been chosen this turn"
   if (G.phase !== 'over' && u.ctl === g.ctl && C(u).fx.statics.some(s => s.k === 'attachModal')) for (let k = 0, n = 1 + svN(G, u); k < n; k++) G.q.push({ op: 'aphelios', src: u.uid, ctl: u.ctl, here: -1 }); // round 28: twice with Svellsongur (riftjudge #1975)
   if (C(g).name === 'Brutalizer') log(G, `Brutalizer: ${nm(u)} gets +2 might this turn.`, g.ctl);
@@ -1615,9 +1621,18 @@ function detach(G, gid) {
 }
 /* moving units by card effects (Charm, Irresistible Faefolk, Shadow Dash...): any location but where it is, unless the
    card names one. A battlefield that ends up with units from opposing sides gets a showdown once the chain settles. */
-function relocate(G, o, dest) {
+function queueMoveText(G, o, from) {
+  const ops = C(o).fx.move;
+  if (!ops) return;
+  const start = G.q.length;
+  queueOps(G, ops, o, o.ctl);
+  for (let j = start; j < G.q.length; j++) G.q[j].from = from;
+}
+function relocate(G, o, dest, triggersHandled = false) {
+  const from = o.zone === 'bf' ? o.bf : -1;
   if (dest === 'base') { o.zone = 'base'; o.bf = -1; } else { o.zone = 'bf'; o.bf = +dest; }
   for (const g of all(G, x => x.att === o.uid)) { g.zone = o.zone; g.bf = o.bf; }
+  if (!triggersHandled && from !== o.bf && isUnit(o)) queueMoveText(G, o, from);
 }
 /* round 9: Determined Sentry ("I can't move to base"), Minotaur Reckoner ("Units can't move to base") */
 function noBaseMove(G, o) { return C(o).fx.statics.some(s => s.k === 'noBaseSelf') || all(G, x => inPlay(x) && !x.fd && C(x).fx.statics.some(s => s.k === 'noBaseAll')).length > 0; }
@@ -1650,7 +1665,7 @@ function moveUnitBy(G, pi, o, d, sn) {
   if (isEnemy(G, pi, o.ctl) && eqHas(G, o, 'Jagged Cutlass')) { log(G, `${nm(o)} can't be moved by enemy spells and abilities (Jagged Cutlass).`, pi); return; }
   if (o.zone === 'bf') for (const st of bfStat(G, o.bf, 'leaveM')) { o.tmp += st.n; log(G, `${CARDS[G.bfs[o.bf].c].name}: ${nm(o)} gets +${st.n} might this turn.`, pi); }
   const from = o.zone === 'bf' ? o.bf : -1;
-  relocate(G, o, d); o.moved = true;
+  relocate(G, o, d, true); o.moved = true;
   log(G, `${sn} moves ${nm(o)} to ${destName(G, d, o)}.`, pi);
   pursue(G, o, from, d);
   markMove(G, o);
@@ -1658,14 +1673,14 @@ function moveUnitBy(G, pi, o, d, sn) {
   if (C(o).fx.moveFrom) queueOps(G, C(o).fx.moveFrom, o, o.ctl, from);
   // Blast Cone: "When you move an enemy unit, you may exhaust this to stun it."
   if (isEnemy(G, o.ctl, pi)) for (const g of all(G, x => inPlay(x) && !x.fd && !x.exh && x.ctl === pi && C(x).fx.statics.some(s => s.k === 'moveStun'))) G.q.unshift({ op: 'mayExhaust', what: `stun ${nm(o)}`, ops: [{ op: 'stun', tg: [o.uid] }], src: g.uid, ctl: pi, here: -1 });
-  if (C(o).fx.move) queueOps(G, C(o).fx.move, o, o.ctl);
+  queueMoveText(G, o, from);
   qEq(G, o, 'move', o.ctl); if (d !== 'base') qEq(G, o, 'moveBf', o.ctl); // Eye of the Herald, Pendulum Blade
   if (empT(o, 'move')) queueOps(G, empT(o, 'move'), o, o.ctl);
   manualNote(G, o, 'move');
   if (d !== 'base') {
     const i = +d;
     if (G.sd && G.sd.bf === i) { if (!G.sd.inv.includes(o.ctl)) G.sd.inv.push(o.ctl); }
-    else if (G.phase === 'main' && enemyUnitsAt(G, i, o.ctl).length) {
+    else if (G.phase === 'main' && (enemyUnitsAt(G, i, o.ctl).length || ((G.sd || sn === 'Ride The Wind') && G.bfs[i].ctrl === null))) {
       const c = G.bfs[i].ctrl, att = c !== null && !isEnemy(G, pi, c) && o.ctl !== pi ? o.ctl : unitsAt(G, i, pi).length ? pi : o.ctl;
       G.sdQ = { bf: i, att };
     }
@@ -1754,7 +1769,7 @@ function move(G, pi, uids, dest) {
   // round 9: Volibear, Imposing ("When an opponent moves to a battlefield other than mine, draw 1.")
   if (dest !== 'base') for (const x of all(G, y => inPlay(y) && !y.fd && isUnit(y) && isEnemy(G, y.ctl, pi) && C(y).fx.statics.some(st => st.k === 'oppMoveDraw') && !(y.zone === 'bf' && y.bf === +dest))) { log(G, `${nm(x)}: an opponent moved to another battlefield.`, x.ctl); G.q.push({ op: 'draw', n: 1, src: x.uid, ctl: x.ctl, here: -1 }); }
   os.forEach((o, k) => { if (C(o).fx.moveFrom) queueOps(G, C(o).fx.moveFrom, o, o.ctl, from[k]); });
-  for (const o of os) { if (C(o).fx.move) queueOps(G, C(o).fx.move, o, pi); qEq(G, o, 'move', pi); if (dest !== 'base') qEq(G, o, 'moveBf', pi); if (empT(o, 'move')) queueOps(G, empT(o, 'move'), o, pi); manualNote(G, o, 'move'); }
+  for (const [index, o] of os.entries()) { queueMoveText(G, o, from[index]); qEq(G, o, 'move', pi); if (dest !== 'base') qEq(G, o, 'moveBf', pi); if (empT(o, 'move')) queueOps(G, empT(o, 'move'), o, pi); manualNote(G, o, 'move'); }
   for (const o of fresh) { o.exh = false; exhaustObj(G, o); }
   if (fresh.length >= 3 && G.P[pi].seraTn !== G.tn && all(G, x => inPlay(x) && !x.fd && x.ctl === pi && C(x).fx.statics.some(s => s.k === 'seraThree')).length) { G.P[pi].seraTn = G.tn; log(G, `Seraphine, Inspiring: ${G.names[pi]} exhausted three or more units at once and draws 1.`, pi); draw(G, pi, 1); }
   if (dest !== 'base') {
@@ -2029,7 +2044,7 @@ function combatDeaths(G, st) {
   else if (!A2.length && D2.length) { const h = holder(G, bf, att, D2); log(G, `${G.names[h]} holds the line.`, h); G.bfs[bf].ctrl = h; winFx(D2); }
   else if (A2.length && D2.length) {
     const sol = all(G, x => inPlay(x) && !x.fd && x.ctl === att && C(x).fx.statics.some(st => st.k === 'solari')).length > 0; // round 15: Symbol of the Solari
-    for (const o of sol ? A2.concat(D2) : A2) { o.zone = 'base'; o.bf = -1; for (const g of all(G, x => x.att === o.uid)) { g.zone = 'base'; g.bf = -1; } }
+    for (const o of sol ? A2.concat(D2) : A2) relocate(G, o, 'base');
     log(G, sol ? `Both sides survive; Symbol of the Solari recalls all units.` : `Both sides survive; the attackers fall back to base.`);
   } else log(G, `Both sides are wiped out.`);
   // "this combat" grants (Durand Memorial) end with the combat
@@ -2377,12 +2392,15 @@ function queueBf(G, i, ops, ctl) {
   for (let k = n0; k < G.q.length; k++) G.q[k].via = CARDS[G.bfs[i].c].name;
 }
 function bfStat(G, i, k) { const b = G.bfs[i]; return b ? CARDS[b.c].fx.statics.filter(s => s.k === k) : []; }
-const SV_TRIG = ['attack', 'conquer', 'hold', 'defend', 'move', 'begin', 'end', 'youConquer', 'youHold'];
+const SV_TRIG = ['sdBegin', 'winCombat', 'exhausted', 'becomeEmp', 'moveFrom', 'attack', 'conquer', 'hold', 'defend', 'move', 'begin', 'end', 'youConquer', 'youHold'];
 function queueOps(G, ops, src, ctl, here) {
   // round 28: a unit's printed trigger fires once more for each Svellsongur attached to it
   if (src && ops && G.O && C(src).type === 'U' && !queueOps._sv) { const n = svN(G, src); if (n && SV_TRIG.some(k => C(src).fx[k] === ops)) { queueOps._sv = true; try { for (let k = 0; k < n; k++) { log(G, `Svellsongur: ${nm(src)}'s copied text triggers too.`, ctl); queueOps(G, ops, src, ctl, here); } } finally { queueOps._sv = false; } } }
   const at = here !== undefined && here !== null && here >= 0 ? here : (src && src.zone === 'bf' ? src.bf : -1);
   for (const op of ops) G.q.push(Object.assign(JSON.parse(JSON.stringify(op)), { src: src ? src.uid : null, ctl, here: at }));
+}
+function sameLocation(a, b) {
+  return a.zone === b.zone && (a.zone === 'bf' ? a.bf === b.bf : a.ctl === b.ctl);
 }
 function cands(G, op) {
   const t = op.t, src = op.src && G.O[op.src];
@@ -2403,6 +2421,7 @@ function cands(G, op) {
     if (t.notUid && o.uid === t.notUid) return false;
     if (t.hasKw && !C(o).kw[t.hasKw]) return false;
     if (t.where === 'bf' && o.zone !== 'bf') return false;
+    if (t.movedThrough && o.bf !== op.from && o.bf !== op.here) return false;
     if (t.where === 'base' && o.zone !== 'base') return false;
     if (t.where === 'here') { if (op.here >= 0) { if (!(o.zone === 'bf' && o.bf === op.here)) return false; } else if (o.zone !== 'base' || o.ctl !== op.ctl) return false; }
     if (t.loc) { if (t.loc.bf >= 0) { if (!(o.zone === 'bf' && o.bf === t.loc.bf)) return false; } else if (!(o.zone === 'base' && o.ctl === t.loc.base)) return false; }
@@ -2491,7 +2510,7 @@ function processQ(G) {
           const pi = op.ctl;
           if (cs.length <= n && !op.t.upTo && (G.bots[pi] || G.auto[pi] || cs.length === 1)) op.tg = cs;
           else if (G.bots[pi]) { op.tg = botTargets(G, pi, { op, cands: cs, n, upTo: op.t.upTo }); if (!noDeflect(G, op)) payDeflect(G, pi, op.tg); }
-          else { G.pend = { pi, kind: 'target', cands: cs, n, upTo: !!op.t.upTo, deflect: !noDeflect(G, op), label: opLabel(op) }; return; }
+          else { G.pend = { pi, kind: 'target', cands: cs, n, upTo: !!op.t.upTo, sameLocation: !!op.t.sameLocation, deflect: !noDeflect(G, op), label: opLabel(op) }; return; }
         }
       }
     }
@@ -3131,6 +3150,12 @@ function runOp(G, op0) {
         const P = { pi, kind: 'choice', label: `${sn}: pay {A} to take control of ${C(so).name}, or counter it?`, options: (plan ? ['Pay {A}: take control'] : []).concat(['Counter it']), what: 'rebut', op: Object.assign({}, op, { pick: it.uid }), k: it.uid, canPay: !!plan };
         if (G.bots[pi]) resolveChoice(G, pi, P, plan && isEnemy(G, it.ctl, pi) ? 0 : (plan ? 1 : 0)); else G.pend = P; break;
       }
+      if (op.op === 'rebuttal' && op.paid && castOps(G, it).length) {
+        if (it.cid == null) it.cid = G.cidN = (G.cidN || 0) + 1;
+        const pick = { op: 'castPick', cid: it.cid, src: it.uid, ctl: pi, here: -1 };
+        if (G.bots[pi] || !itemTargets(G, it).length) { it.tgs = {}; G.q.unshift(pick); }
+        else G.pend = { pi, kind: 'choice', what: 'retarget', label: 'Choose new targets for ' + nm(so) + '?', options: ['Choose new targets', 'Keep targets'], op: pick };
+      }
       if (it.ctl === pi) { log(G, `${sn}: ${G.names[pi]} already controls ${C(so).name}.`, pi); break; }
       it.ctl = pi; so.ctl = pi; log(G, `${sn}: ${G.names[pi]} gains control of ${C(so).name} and will make its choices.`, pi); break;
     }
@@ -3146,7 +3171,7 @@ function runOp(G, op0) {
         if (cs.length <= n && !q.t.upTo && (G.bots[who] || G.auto[who] || cs.length === 1)) { it.tgs[j] = cs; continue; }
         if (G.bots[who]) { it.tgs[j] = botTargets(G, who, { op: q, cands: cs, n, upTo: q.t.upTo }); if (!noDeflect(G, q)) payDeflect(G, who, it.tgs[j]); continue; }
         G.q.unshift({ op: 'castPick', cid: op.cid, j, src: it.uid, ctl: who, here: -1 });
-        G.pend = { pi: who, kind: 'target', cands: cs, n, upTo: !!q.t.upTo, deflect: !noDeflect(G, q), label: opLabel(q), cast: true };
+        G.pend = { pi: who, kind: 'target', cands: cs, n, upTo: !!q.t.upTo, sameLocation: !!q.t.sameLocation, deflect: !noDeflect(G, q), label: opLabel(q), cast: true };
         asked = true; break;
       }
       if (!asked) { const T2 = itemTargets(G, it).map(u => G.O[u]).filter(Boolean); if (T2.length) log(G, `${itemName(G, it)} chooses ${T2.map(nm).join(', ')}.`, it.ctl); }
@@ -3502,10 +3527,10 @@ function runOp(G, op0) {
       const m = might(G, src); o.tmp += m; log(G, `${sn}: ${nm(o)} gets +${m} might${kws.length ? ' and ' + kws.join(', ') : ''} this turn.`, pi);
     } break;
     case 'hweiAfter': {
-      const d = G.O[G.lastDisc]; if (!d || d.own !== pi) break; const ty = C(d).type;
-      if (ty === 'S') G.q.splice(1, 0, { op: 'draw', n: 1, src: op.src, ctl: pi, here: -1, via: op.via });
-      else if (ty === 'G') { let k = 0; for (const r of p.runes) if (r.exh && k < 2) { r.exh = false; k++; } log(G, `${sn} readies ${k} rune${k === 1 ? '' : 's'}.`, pi); }
-      else if (ty === 'U' && src && inPlay(src)) { src.tmp += 3; log(G, `${nm(src)} gets +3 might this turn.`, pi); }
+      const d = G.O[G.lastDisc]; if (!d || d.own !== pi) break; const types = C(d).types || [C(d).type];
+      if (types.includes('S')) G.q.splice(1, 0, { op: 'draw', n: 1, src: op.src, ctl: pi, here: -1, via: op.via });
+      if (types.includes('G')) { let k = 0; for (const r of p.runes) if (r.exh && k < 2) { r.exh = false; k++; } log(G, `${sn} readies ${k} rune${k === 1 ? '' : 's'}.`, pi); }
+      if (types.includes('U') && src && inPlay(src)) { src.tmp += 3; log(G, `${nm(src)} gets +3 might this turn.`, pi); }
       break;
     }
     case 'defKill': {
@@ -3944,6 +3969,9 @@ function resolveChoice(G, pi, P, i) {
   } else if (P.what === 'azirEq') {
     const g = P.L[i]; if (g !== undefined && G.O[g] && G.O[P.to] && inPlay(G.O[P.to])) attach(G, g, P.to);
   } else if (P.what === 'spPick') { G.q.unshift(Object.assign({}, P.op, { pick: P.L[i] }));
+  } else if (P.what === 'retarget') {
+    const it = G.chain.find(x => x.cid === op.cid && x.ctl === pi);
+    if (it && i === 0) { it.tgs = {}; G.q.unshift(op); }
   } else if (P.what === 'rebut') {
     const it = G.chain.find(x => x.uid === P.k && x.abil === undefined);
     if (!it) return;
@@ -4333,7 +4361,7 @@ function settle(G) {
     if (G.begDraw !== undefined && G.begDraw !== null && !G.chain.length && !G.prio && !G.q.length && !G.resolving && !G.pend) { const bp = G.begDraw; G.begDraw = null; beginDraw(G, bp); continue; }
     if (G.sdQ && !G.sd && !G.prio && !G.chain.length && !G.q.length && G.phase === 'main') {
       const s = G.sdQ; G.sdQ = null;
-      if (enemyUnitsAt(G, s.bf, s.att).length && unitsAt(G, s.bf, s.att).length) { startShowdown(G, s.bf, s.att); continue; }
+      if (unitsAt(G, s.bf, s.att).length && (enemyUnitsAt(G, s.bf, s.att).length || G.bfs[s.bf].ctrl === null || isEnemy(G, s.att, G.bfs[s.bf].ctrl))) { startShowdown(G, s.bf, s.att); continue; }
     }
     const a = actor(G);
     if ((G.prio || G.sd) && G.auto[a] && !G.bots[a] && !hasResponse(G, a)) { pass(G, a); continue; }
@@ -4440,7 +4468,9 @@ function botTargets(G, pi, P) {
     return [u, (harm ? (mine ? -s - 50 : s) : (mine ? s : -s - 50))];
   }).sort((a, b) => b[1] - a[1]);
   const n = P.n || 1;
-  let pick = scored.slice(0, n);
+  const together = P.sameLocation || op.t?.sameLocation;
+  const group = together ? scored.filter(([u]) => sameLocation(G.O[u], G.O[scored[0][0]])) : scored;
+  let pick = group.slice(0, n);
   if (P.upTo) pick = pick.filter(x => x[1] > -40);
   return pick.map(x => x[0]);
 }

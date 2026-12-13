@@ -1252,7 +1252,7 @@ function cardState(o) {
     return '';
   }
   if (P && P.pi === me && myTurnUI(G, me)) {
-    if ((P.kind === 'target' || P.kind === 'equip' || P.kind === 'dmg') && (P.cands || []).includes(o.uid)) return S.picks.includes(o.uid) ? 'pick' : 'tgt';
+    if ((P.kind === 'target' || P.kind === 'equip' || P.kind === 'dmg') && (P.cands || []).includes(o.uid)) return S.picks.includes(o.uid) ? 'pick' : P.sameLocation && S.picks.length && !RB.sameLocation(o, G.O[S.picks[0]]) ? '' : 'tgt';
     if (P.kind === 'discard' && o.zone === 'hand' && o.own === me && discardOk(P, o)) return S.picks.includes(o.uid) ? 'pick' : 'tgt';
     if (P.kind === 'dest' && o.uid === P.uid) return 'pick';
     return '';
@@ -4401,6 +4401,7 @@ document.addEventListener('click', async e => {
     if (P && P.pi === me && myTurnUI(G, me) && P.kind === 'discard' && o.zone === 'hand' && o.own === me && !discardOk(P, o)) { toast(`Choose a ${TYPE_NAME[P.only] || 'card'} to discard.`); return; }
     if (P && P.pi === me && myTurnUI(G, me) && (((P.kind === 'target' || P.kind === 'equip') && (P.cands || []).includes(u)) || (P.kind === 'discard' && o.zone === 'hand' && o.own === me))) {
       const n = P.kind === 'equip' ? 1 : P.n;
+      if (P.sameLocation && S.picks.length && !RB.sameLocation(o, G.O[S.picks[0]])) { toast('Choose units at the same location.'); return; }
       if (S.picks.includes(u)) S.picks = S.picks.filter(x => x !== u); else { S.picks.push(u); if (S.picks.length > n) S.picks.shift(); }
       renderGame(); return;
     }

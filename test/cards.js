@@ -2609,4 +2609,104 @@ function eqUnit(G, gear, opts) { opts = opts || {}; plainBf(G, 1); const u = giv
   }
 }
 
+// Movement, targeting and copied text regressions.
+{
+  const G = setup(), p = G.P[0];
+  G.bfs[0].c = byName('Ruined Monastery').i;
+  atBf(give(G, 0, 'Rumble, Hotheaded', 'base'), 0);
+  const hand = p.hand.length, runesBefore = p.runes.length;
+  RB.conquer(G, 0, 0); RB.settle(G);
+  check(G.pend?.label.includes('Rumble'), 'Rumble offers his conquer ability first');
+  RB.act(G, 0, { t: 'answer', choice: 1 });
+  check(G.pend?.label.includes('Ruined Monastery') && G.pend.options.length === 2, 'Monastery has a separate decline option');
+  RB.act(G, 0, { t: 'answer', choice: 1 });
+  check(!G.pend && p.hand.length === hand && p.runes.length === runesBefore, 'Declining both effects skips both costs and benefits');
+}
+for (const name of ['Bomb', 'Mech', 'Sand Soldier', 'Shadow Clone', 'Tentacle']) {
+  const url = RB.imgUrl(byName(name), 200);
+  check(url.startsWith('/img/tokens/') && require('fs').existsSync(__dirname + '/..' + url), name + ' has local token art');
+}
+{
+  const G = setup(), spell = give(G, 0, 'Bellows Breath');
+  const a = atBf(give(G, 0, 'Mega-Mech', 'base'), 0);
+  const b = atBf(give(G, 1, 'Mega-Mech', 'base'), 0);
+  const c = atBf(give(G, 1, 'Mega-Mech', 'base'), 1);
+  payFor(G, 0, spell);
+  cast(G, 0, spell);
+  const pick = (...units) => RB.act(G, 0, { t: 'answer', uids: units.map(o => o.uid) });
+  check(pick(a, c).err && G.pend?.sameLocation, 'Bellows Breath rejects mixed locations');
+  pick(a, b); settleChain(G);
+  check(a.dmg === 1 && b.dmg === 1 && !c.dmg, 'Bellows Breath can hit both sides at one battlefield');
+}
+{
+  const G = setup(), spell = give(G, 0, 'Star-Crossed');
+  const a = give(G, 0, 'Mega-Mech', 'base'), b = give(G, 1, 'Mega-Mech', 'base');
+  payFor(G, 0, spell); cast(G, 0, spell); drainT(G);
+  check(G.P[0].hand.includes(a.uid) && G.P[1].hand.includes(b.uid), 'Star-Crossed returns both units to their owners');
+}
+{
+  const G = setup(), h = atBf(give(G, 0, 'Hwei, Brooding Painter', 'base'), 0);
+  const poro = give(G, 0, 'Patched Porobot');
+  runes(G, 0, ['Mind', 'Mind']);
+  G.P[0].runes.forEach(r => { r.exh = true; });
+  const deck = G.P[0].deck.length;
+  G.q.push({ op: 'recall', ctl: 1, tg: [h.uid] }); RB.settle(G);
+  check(G.pend?.kind === 'discard' && G.pend.pi === 0 && G.P[0].deck.length === deck - 1, 'Hwei triggers on an enemy recall');
+  RB.act(G, 0, { t: 'answer', uids: [poro.uid] });
+  check(h.tmp === 3 && G.P[0].runes.every(r => !r.exh), 'Patched Porobot gives both Hwei bonuses');
+}
+for (const empowered of [false, true]) {
+  const G = setup(), a = atBf(give(G, 0, 'Akali, Deadly Weapon', 'base'), 0);
+  const target = atBf(give(G, 1, 'Mega-Mech', 'base'), 0);
+  const other = atBf(give(G, 1, 'Mega-Mech', 'base'), 1);
+  a.emp = empowered;
+  G.q.push({ op: 'moveU', dest: 'base', ctl: 0, tg: [a.uid] }); RB.settle(G);
+  check(G.pend?.upTo && G.pend.cands.includes(target.uid) && !G.pend.cands.includes(other.uid), 'Akali can choose only the battlefield she left when moving to base');
+  RB.act(G, 0, { t: 'answer', uids: [target.uid] });
+  check(target.dmg === (empowered ? 2 : 1), 'Akali damage with Empowered ' + empowered);
+}
+{
+  const G = setup(), u = give(G, 0, 'Mega-Mech', 'base');
+  plainBf(G, 0); plainBf(G, 1);
+  const ride = give(G, 0, 'Ride The Wind'); payFor(G, 0, ride);
+  RB.act(G, 0, { t: 'move', uids: [u.uid], dest: 0 });
+  cast(G, 0, ride); settleChain(G);
+  RB.act(G, 0, { t: 'answer', dest: 1 });
+  check(G.sd?.bf === 0 && u.bf === 1 && !u.exh, 'Ride The Wind moves and readies before ending the first showdown');
+  for (let i = 0; i < 4 && G.sd?.bf === 0; i++) RB.act(G, G.sd.focus, { t: 'pass' });
+  check(G.sd?.bf === 1, 'Ride The Wind starts the second showdown after the first one');
+}
+{
+  const G = setup(), u = atBf(give(G, 0, 'Mega-Mech', 'base'), 0);
+  atBf(give(G, 1, 'Mega-Mech', 'base'), 0); G.bfs[0].ctrl = 1;
+  const charge = give(G, 0, 'Satchel Charge'); payFor(G, 0, charge);
+  cast(G, 0, charge); settleChain(G);
+  RB.act(G, 0, { t: 'answer', dest: 'base' });
+  check(u.zone === 'base' && G.pend?.bfs?.includes(0), 'Satchel Charge offers the battlefield just vacated');
+  RB.act(G, 0, { t: 'answer', choice: 0 });
+  check(tokens(G, 0, 'Bomb').some(o => o.bf === 0), 'Satchel Charge places the Bomb there');
+}
+{
+  const G = setup(), s = give(G, 0, 'Seraphine, Not Alone', 'base');
+  equip(G, give(G, 0, 'Svellsongur', 'base'), s);
+  const other = give(G, 0, 'Mega-Mech', 'base'), before = RB.might(G, s);
+  other.exh = true;
+  check(RB.might(G, s) === before + 2, 'Svellsongur copies conditional Might');
+  RB.act(G, 0, { t: 'move', uids: [s.uid], dest: 0 });
+  check(tokN(G, 0, 'Recruit') === 2, 'Svellsongur copies the exhaust trigger');
+}
+for (const change of [true, false]) {
+  const G = setup(), ray = give(G, 1, 'Hextech Ray', 'chain');
+  const a = atBf(give(G, 0, 'Mega-Mech', 'base'), 0), b = atBf(give(G, 1, 'Mega-Mech', 'base'), 0);
+  G.chain.push({ uid: ray.uid, ctl: 1, here: -1, cid: 7, tgs: { 0: [a.uid] } });
+  G.prio = { pi: 0, top: 1, passes: 0 };
+  const rebut = give(G, 0, 'Rebuttal'); payFor(G, 0, rebut, 2);
+  cast(G, 0, rebut); settleChain(G);
+  RB.act(G, 0, { t: 'answer', choice: 0 });
+  check(G.pend?.what === 'retarget' && G.pend.pi === 0, 'Paid Rebuttal offers new choices to its caster');
+  RB.act(G, 0, { t: 'answer', choice: change ? 0 : 1 });
+  if (change) RB.act(G, 0, { t: 'answer', uids: [b.uid] });
+  settleChain(G);
+  check((change ? b : a).dmg === 3 && !(change ? a : b).dmg, 'Rebuttal resolves with ' + (change ? 'new' : 'original') + ' targets');
+}
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

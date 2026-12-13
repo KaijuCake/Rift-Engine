@@ -79,19 +79,18 @@ function addEqText(c) {
   c.fx.manual = c.fx.manual.filter(m => !t.includes(m));
   c.text = (c.text ? c.text + ' ' : '') + t;
 }
-/* Token cards that cards.json doesn't list (it has Recruit, Sprite, Gold, Bird, Reflection, Baron Pit and Brush): cards
-   make them by name, so they get plain text cards here with their reminder text. No art; screens show their text. */
+/* Token cards that cards.json doesn't list (it has Recruit, Sprite, Gold, Bird, Reflection, Baron Pit and Brush). */
 const EXTRA_TOKENS = [
-  ['Bomb', 'G', 0, ['Bomb'], '[Deploy] When this dies, deal 2 to an enemy unit here and kill your other Bombs here.', ['Deploy']],
-  ['Mech', 'U', 3, ['Mech'], '', []],
-  ['Sand Soldier', 'U', 2, ['Sand Soldier'], '', []],
-  ['Shadow Clone', 'U', 0, [], 'When I attack, you may banish a unit from your trash. If you do, give me [Assault 4] this turn.', []],
-  ['Tentacle', 'U', 1, ['Tentacle'], '', []],
+  ['Bomb', 'G', 0, ['Bomb'], '[Deploy] When this dies, deal 2 to an enemy unit here and kill your other Bombs here.', ['Deploy'], '/img/tokens/bomb.svg'],
+  ['Mech', 'U', 3, ['Mech'], '', [], '/img/tokens/mech.svg'],
+  ['Sand Soldier', 'U', 2, ['Sand Soldier'], '', [], '/img/tokens/sand-soldier.svg'],
+  ['Shadow Clone', 'U', 0, [], 'When I attack, you may banish a unit from your trash. If you do, give me [Assault 4] this turn.', [], '/img/tokens/shadow-clone.svg'],
+  ['Tentacle', 'U', 1, ['Tentacle'], '', [], '/img/tokens/tentacle.svg'],
 ];
 function addTokens() {
-  for (const [name, type, m, tags, text, kwl] of EXTRA_TOKENS) {
+  for (const [name, type, m, tags, text, kwl, img] of EXTRA_TOKENS) {
     if (CARDS.some(c => c.sup === 'Token' && normName(c.name) === normName(name))) continue;
-    const c = { i: CARDS.length, name, type, sup: 'Token', dom: [], e: 0, p: 0, m, tags, text, kwl, banned: false, img: '' };
+    const c = { i: CARDS.length, name, type, sup: 'Token', dom: [], e: 0, p: 0, m, tags, text, kwl, banned: false, img };
     c.kw = parseKeywords(text); c.fx = parseCard({ type, text: '' });
     // a Bomb's death: 2 damage to an enemy unit where it was, then your other Bombs there die too (each of those goes off in turn)
     if (name === 'Bomb') c.fx.death = [{ op: 'dmg', n: 2, gearAb: true, t: { side: 'enemy', where: 'here', kinds: ['U'], all: false, n: 1, upTo: false } }, { op: 'killBombs' }];
@@ -111,6 +110,23 @@ const TG = (side, kinds, more) => Object.assign({ side, where: 'any', kinds, all
 const GOLD = n => ({ op: 'gearToken', n: n || 1, name: 'Gold', ready: false });
 const unman = (fx, re) => { fx.manual = fx.manual.filter(x => !re.test(x)); };
 const CFX = {
+  'Ruined Monastery': { when: /you may discard 1 and channel 1 rune exhausted/i, f: fx => {
+    fx.bfConquer = [{ op: 'mayDo', label: 'Discard 1 to channel 1 rune exhausted?', yes: 'Discard 1 and channel', cond: 'handAny', ops: [{ op: 'discard', n: 1 }, { op: 'channel', n: 1, exh: true }] }];
+    fx.manual = [];
+  } },
+  'Bellows Breath': { when: /three units at the same location/i, f: fx => {
+    fx.play = [{ op: 'dmg', n: 1, t: TG('any', ['U'], { n: 3, upTo: true, sameLocation: true }), label: 'Choose up to 3 units at one location' }];
+  } },
+  'Star-Crossed': { when: /a friendly unit and an enemy unit/i, f: fx => {
+    fx.play = ['friend', 'enemy'].map(side => ({ op: 'bounce', t: TG(side, ['U']), label: side === 'friend' ? 'Return a friendly unit' : 'Return an enemy unit' }));
+  } },
+  'Akali, Deadly Weapon': { when: /battlefield I moved to or from/i, f: fx => {
+    fx.move = [{ op: 'dmg', n: 1, empN: 2, t: TG('any', ['U'], { where: 'bf', movedThrough: true, upTo: true }), label: 'Choose a unit at the battlefield Akali left or entered' }];
+  } },
+  'Satchel Charge': { when: /play a Bomb gear token to a battlefield/i, f: fx => {
+    fx.play = [{ op: 'moveU', t: TG('friend', ['U']), dest: 'any' },
+      { op: 'bfPick', f: 'any', label: 'a battlefield for the Bomb', ops: [{ op: 'gearToken', name: 'Bomb', n: 1, ready: true, where: 'here' }] }];
+  } },
   'Pickpocket': { when: /kill a gear with Energy cost no more than \{1\}/i, f: fx => { fx.play = [{ op: 'kill', t: TG('any', ['G'], { upTo: true, maxE: 1 }), meGold: 1 }]; fx.manual = []; } },
   'Blood Money': { when: /If it was an enemy unit/i, f: fx => { fx.play[0].goldEnemy = 1; fx.play[0].goldFriend = 2; fx.manual = []; } },
   "An Offer You Can't Refuse": { when: /Its controller plays a Gold/i, f: fx => { fx.play[0].ctlGold = true; fx.manual = []; } },
@@ -271,7 +287,7 @@ const CFX = {
   'Lucian, Merciless': { when: /The first time I conquer each turn, ready me/i, f: fx => { fx.conquer = (fx.conquer || []).concat([{ op: 'ready', t: { self: true }, cond: 'firstConq' }]); unman(fx, /first time I conquer/); } },
   'Show of Strength': { when: /Draw 1 for each of your \[Mighty\] units/i, f: fx => { fx.play = [{ op: 'drawMighty' }]; unman(fx, /Mighty/); } },
   'Kinkou Initiate': { when: /draw 1 if your other units have total Might 5 or more/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'draw', n: 1, cond: 'others5' }]); unman(fx, /total Might/); } },
-  'Patched Porobot': { when: /if you control 3 or more other gear, draw 1/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'draw', n: 1, cond: 'gear3' }]); unman(fx, /3 or more other gear/); } },
+  'Patched Porobot': { when: /if you control 3 or more other gear, draw 1/i, f: (fx, c) => { c.types = ['U', 'G']; fx.play = (fx.play || []).concat([{ op: 'draw', n: 1, cond: 'gear3' }]); unman(fx, /3 or more other gear/); } },
   'Dropboarder': { when: /if you control two or more gear, ready me/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'ready', t: { self: true }, cond: 'gear2' }]); unman(fx, /two or more gear/); } },
   'Buhru Captain': { when: /you may draw 1 or buff me/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'modal', pick: 1, modes: [{ label: 'Draw 1', ops: [{ op: 'draw', n: 1 }] }, { label: 'Buff me', ops: [{ op: 'buff', t: { self: true } }] }] }]); unman(fx, /draw 1 or buff me/); } },
   'Aspiring Engineer': { when: /return a gear from your trash to your hand/i, f: fx => { fx.play = (fx.play || []).concat([{ op: 'trashToHand', kind: 'G' }]); unman(fx, /from your trash/); } },
@@ -715,7 +731,7 @@ function applyBfx(c) {
   c.fx.manual = c.fx.manual.filter(m => x.keep && x.keep.some(r => r.test(m)));
   c.fx.auto = !c.fx.manual.length;
 }
-function imgUrl(c, w) { return c && c.img ? IMG + c.img + (w ? '?w=' + w + '&auto=format' : '') : ''; }
+function imgUrl(c, w) { return c && c.img ? c.img[0] === '/' ? c.img : IMG + c.img + (w ? '?w=' + w + '&auto=format' : '') : ''; }
 const card = i => CARDS[i];
 function findCard(name) {
   const k = normName(name);
@@ -1670,6 +1686,6 @@ function shuffle(G, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math
 const API = { DOMAINS, WIN, loadDB, card, cards: () => CARDS.slice(0, HIDDEN < 0 ? CARDS.length : HIDDEN), hiddenIdx: () => HIDDEN, imgUrl, codes: () => CODES, dbVersion: () => DBV, findCard, normName,
   parseCard, parseOps, decodeDeckCode, encodeDeckCode, importDeck, exportDeckCode, exportDeckText, validateDeck, buildStarter, deckEntries, sideSwap, SIDE_MAX };
 /*__EXPORTS__*/
-Object.assign(API, { opponents, allies, isEnemy, nextSeat, teamScore });
+Object.assign(API, { opponents, allies, isEnemy, nextSeat, teamScore, sameLocation });
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RB = API;
 })(typeof window !== 'undefined' ? window : globalThis);
