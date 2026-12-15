@@ -829,10 +829,10 @@ button.pool .pe{font-weight:800;color:var(--acc)}
   grid-template-rows:minmax(calc(var(--ch) + 16px),1fr) auto minmax(calc(var(--ch) + 16px),1fr);
   background:repeating-linear-gradient(0deg,transparent 0 22px,rgba(255,255,255,.025) 22px 23px),linear-gradient(180deg,#123033,#0c2225 50%,#123033)}
 .lanes .bf.hasart{background:linear-gradient(180deg,rgba(4,14,16,.6),rgba(4,14,16,.18) 30%,rgba(4,14,16,.18) 70%,rgba(4,14,16,.6)),var(--bfimg) center/cover no-repeat #0b1013}
-.lanes .bf .half{flex-direction:column;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:6px;padding:8px 6px;overflow:hidden}
-.lanes .bf .half.my-side{justify-content:flex-start}
+.lanes .bf .half{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:8px 6px}
 .lanes .bf .half>.cd,.lanes .bf .half>.grp{flex:none}
-.lanes .bf .half .grp{display:flex;flex-direction:column;align-items:center;gap:4px}
+.lanes .bf .half .grp{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px;width:100%}
+.lanes .bf .half .grp .gl{flex-basis:100%;text-align:center}
 .lanes .bf .band{justify-content:center;flex-wrap:wrap;text-align:center;padding:6px 8px;background:linear-gradient(90deg,rgba(6,22,24,.25),rgba(6,22,24,.85) 20%,rgba(6,22,24,.85) 80%,rgba(6,22,24,.25))}
 .lanes .bf .band button{flex:1 1 100%;text-align:center;font-size:16px}
 .lanes .lslot{width:var(--cw);height:var(--ch);border-radius:9px;border:2px dashed rgba(220,245,240,.22);background:rgba(0,0,0,.12);flex:none}

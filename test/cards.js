@@ -2622,9 +2622,31 @@ function eqUnit(G, gear, opts) { opts = opts || {}; plainBf(G, 1); const u = giv
   RB.act(G, 0, { t: 'answer', choice: 1 });
   check(!G.pend && p.hand.length === hand && p.runes.length === runesBefore, 'Declining both effects skips both costs and benefits');
 }
-for (const name of ['Bomb', 'Mech', 'Sand Soldier', 'Shadow Clone', 'Tentacle']) {
+for (const name of ['Bomb', 'Mech', 'Shadow Clone', 'Tentacle']) {
   const url = RB.imgUrl(byName(name), 200);
   check(url.startsWith('/img/tokens/') && require('fs').existsSync(__dirname + '/..' + url), name + ' has local token art');
+}
+check(RB.imgUrl(byName('Sand Soldier'), 200).endsWith('/sfd-t02.webp'), 'Sand Soldier uses the Spiritforged printing');
+{
+  const G = setup('Azir, Emperor of the Sands'), azir = G.O[G.P[0].legend];
+  const gear = give(G, 0, 'Long Sword');
+  payFor(G, 0, gear, 4);
+  const available = () => RB.abilityOptions(G, 0, azir.uid).includes(0);
+  check(!available(), 'Azir legend requires Equipment played this turn');
+  cast(G, 0, gear); drainT(G);
+  check(available(), 'Playing Equipment enables the Azir legend');
+  G.tn++;
+  check(!available(), 'Last turn’s Equipment does not enable the Azir legend');
+}
+{
+  const G = setup(), azir = atBf(give(G, 0, 'Azir, Sovereign', 'base'), 0);
+  const soldiers = Array.from({ length: 12 }, () => give(G, 0, 'Sand Soldier', 'base'));
+  soldiers.forEach(soldier => { soldier.tok = true; });
+  G.q.push(...RB.card(azir.c).fx.attack.map(op => ({ ...op, ctl: 0, here: 0, src: azir.uid })));
+  RB.settle(G);
+  check(G.pend?.n === soldiers.length, 'Sovereign can select more than nine token units');
+  RB.act(G, 0, { t: 'answer', uids: soldiers.map(soldier => soldier.uid) });
+  check(soldiers.every(soldier => soldier.bf === 0), 'Sovereign moves every chosen token');
 }
 {
   const G = setup(), spell = give(G, 0, 'Bellows Breath');

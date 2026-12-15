@@ -84,7 +84,7 @@ function addEqText(c) {
 const EXTRA_TOKENS = [
   ['Bomb', 'G', 0, ['Bomb'], '[Deploy] When this dies, deal 2 to an enemy unit here and kill your other Bombs here.', ['Deploy'], '/img/tokens/bomb.svg'],
   ['Mech', 'U', 3, ['Mech'], '', [], '/img/tokens/mech.svg'],
-  ['Sand Soldier', 'U', 2, ['Sand Soldier'], '', [], '/img/tokens/sand-soldier.svg'],
+  ['Sand Soldier', 'U', 2, ['Sand Soldier'], '', [], 'https://riftbound.org/storage/cards/sfd/sfd-t02.webp'],
   ['Shadow Clone', 'U', 0, [], 'When I attack, you may banish a unit from your trash. If you do, give me [Assault 4] this turn.', [], '/img/tokens/shadow-clone.svg'],
   ['Tentacle', 'U', 1, ['Tentacle'], '', [], '/img/tokens/tentacle.svg'],
 ];
@@ -300,7 +300,7 @@ const CFX = {
   'Eclipse Dragon': { when: /When I move, if you control 4 or fewer runes, draw 1/i, f: fx => { fx.move = (fx.move || []).concat([{ op: 'draw', n: 1, cond: 'runesLe4' }]); unman(fx, /4 or fewer runes/); } },
   'Forsaken Baccai': { when: /fewer runes than an opponent at the start of your Beginning Phase, give me \+1 \{M\}/i, f: fx => { fx.begin = (fx.begin || []).concat([{ op: 'might', n: 1, t: { self: true }, cond: 'fewerRunes' }]); unman(fx, /fewer runes/); } },
   'Oasis Raider': { when: /fewer runes than an opponent at the start of your Beginning Phase, give me \+2 \{M\} and \[Ganking\]/i, f: fx => { fx.begin = (fx.begin || []).concat([{ op: 'might', n: 2, t: { self: true }, cond: 'fewerRunes' }, { op: 'grant', k: 'ganking', n: 1, t: { self: true }, cond: 'fewerRunes' }]); unman(fx, /fewer runes/); } },
-  'Azir, Sovereign': { when: /move any number of your token units to this battlefield/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'moveToHere', t: TG('friend', ['U'], { tok: true, n: 9, upTo: true, notHere: true }) }]); unman(fx, /token units/); } },
+  'Azir, Sovereign': { when: /move any number of your token units to this battlefield/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'moveToHere', t: TG('own', ['U'], { tok: true, anyNumber: true, upTo: true, notHere: true }) }]); unman(fx, /token units/); } },
   // round 8
   'Gemcraft Seer': { when: /Other friendly units have \[Vision\]/i, f: fx => { fx.statics.push({ k: 'allKw', kw: 'vision', n: 1, other: true }); unman(fx, /Other friendly units/); } },
   'Forecaster': { when: /Your Mechs have \[Vision\]/i, f: fx => { fx.statics.push({ k: 'tagKw', tag: 'Mech', kw: 'vision' }); unman(fx, /Mechs have/); } },
@@ -732,7 +732,7 @@ function applyBfx(c) {
   c.fx.manual = c.fx.manual.filter(m => x.keep && x.keep.some(r => r.test(m)));
   c.fx.auto = !c.fx.manual.length;
 }
-function imgUrl(c, w) { return c && c.img ? c.img[0] === '/' ? c.img : IMG + c.img + (w ? '?w=' + w + '&auto=format' : '') : ''; }
+function imgUrl(c, w) { return c && c.img ? /^(\/|https:\/\/)/.test(c.img) ? c.img : IMG + c.img + (w ? '?w=' + w + '&auto=format' : '') : ''; }
 const card = i => CARDS[i];
 function findCard(name) {
   const k = normName(name);
@@ -2575,6 +2575,8 @@ function abilityOptions(G, pi, uid) {
     if (a.cost.xp && p.xp < a.cost.xp) return;
     if (!gearCostOk(G, pi, o, a.cost)) return;
     if (a.legion && !p.played) return;
+    if (/only if you've played an Equipment this turn/i.test(a.restrict || '') && p.equipmentPlayTn !== G.tn &&
+        !(G.plays || []).some(play => !play.so && !play.hand && play.pi === pi && play.tn === G.tn && isEquip({ c: play.c }))) return;
     if (a.minXp && p.xp < a.minXp) return;
     if (a.restrict && /Legion|played (?:a|another) card/i.test(a.restrict + a.text) && !p.played) return;
     if (a.restrict && /only during showdowns/i.test(a.restrict) && !G.sd) return;
@@ -2919,6 +2921,7 @@ function play(G, pi, a) {
 /* round 6: Darius Trifarian (second card in a turn), Pit Crew (a gear), Cithria (another unit), Hold 'Em (played to a battlefield) */
 function playedHooks(G, pi, o, dest) {
   const p = G.P[pi], c = C(o);
+  if (dest != null && isEquip(o)) p.equipmentPlayTn = G.tn;
   if ((c.type === 'U' || c.type === 'G') && dest !== null && dest !== undefined && dest !== 'base') p.bfPlayTn = G.tn;
   for (const x of friendlySrcs(G, pi)) if (x.uid !== o.uid) for (const s of C(x).fx.statics) {
     if (s.k === 'secondCard' && p.played === 2) { log(G, `${nm(x)}: ${G.names[pi]} played a second card this turn.`, pi); queueOps(G, s.ops, x, pi); }
@@ -4097,6 +4100,7 @@ function cands(G, op) {
     if (t.side === 'enemy' && !isEnemy(G, o.ctl, op.ctl)) return false;
     if (t.buffed && !o.buff) return false;
     if (t.side === 'friend' && isEnemy(G, o.ctl, op.ctl)) return false;
+    if (t.side === 'own' && o.ctl !== op.ctl) return false;
     if (t.notSelf && o.uid === op.src) return false;
     // round 11: Dragon's Rage ("another enemy unit at its destination"), Resonating Strike ("a unit at a different location")
     if (t.atKey) { const k = G.O[pkGet(G, op, t.atKey)]; if (!k || k.zone !== o.zone || (k.zone === 'bf' && k.bf !== o.bf) || (k.zone === 'base' && k.ctl !== o.ctl)) return false; }
@@ -4190,7 +4194,7 @@ function processQ(G) {
         if (!cs.length) { op.tg = []; }
         else if (op.t.all && !op.t.upTo) op.tg = cs;
         else {
-          const n = op.t.n || 1;
+          const n = op.t.anyNumber ? cs.length : op.t.n || 1;
           const pi = op.ctl;
           if (cs.length <= n && !op.t.upTo && (G.bots[pi] || G.auto[pi] || cs.length === 1)) op.tg = cs;
           else if (G.bots[pi]) { op.tg = botTargets(G, pi, { op, cands: cs, n, upTo: op.t.upTo }); if (!noDeflect(G, op)) payDeflect(G, pi, op.tg); }
@@ -5515,6 +5519,7 @@ function freePut(G, pi, u, op) {
   if (op.free !== 'all') { const plan = planPay(G, pi, { e: op.free === 'full' ? (c.e || 0) : 0, reqs: costReqs(c) }); if (!plan) { log(G, `${G.names[pi]} can't pay ${op.free === 'full' ? '' : 'the Power '}for ${c.name}.`, pi); return; } doPay(G, pi, plan); }
   for (const k of ['hand', 'trash', 'banish', 'deck']) { const a = G.P[o.own][k] || [], j = a.indexOf(u); if (j >= 0) a.splice(j, 1); }
   resetObj(o); o.zone = 'base'; o.bf = -1; o.ctl = pi;
+  if (isEquip(o)) p.equipmentPlayTn = G.tn;
   if (op.dest !== undefined && op.dest !== 'base' && op.dest >= 0) { o.zone = 'bf'; o.bf = +op.dest; } // round 10: Thrill of the Hunt, Temporal Breach
   if (c.type === 'U') o.exh = !(selfEntersReady(G, pi, o)); else o.exh = !!c.fx.entersExh;
   G.plays = G.plays || []; G.plays.push({ id: (G.playN = (G.playN || 0) + 1), c: o.c, pi, tn: G.tn }); if (G.plays.length > 24) G.plays.shift();

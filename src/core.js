@@ -83,7 +83,7 @@ function addEqText(c) {
 const EXTRA_TOKENS = [
   ['Bomb', 'G', 0, ['Bomb'], '[Deploy] When this dies, deal 2 to an enemy unit here and kill your other Bombs here.', ['Deploy'], '/img/tokens/bomb.svg'],
   ['Mech', 'U', 3, ['Mech'], '', [], '/img/tokens/mech.svg'],
-  ['Sand Soldier', 'U', 2, ['Sand Soldier'], '', [], '/img/tokens/sand-soldier.svg'],
+  ['Sand Soldier', 'U', 2, ['Sand Soldier'], '', [], 'https://riftbound.org/storage/cards/sfd/sfd-t02.webp'],
   ['Shadow Clone', 'U', 0, [], 'When I attack, you may banish a unit from your trash. If you do, give me [Assault 4] this turn.', [], '/img/tokens/shadow-clone.svg'],
   ['Tentacle', 'U', 1, ['Tentacle'], '', [], '/img/tokens/tentacle.svg'],
 ];
@@ -299,7 +299,7 @@ const CFX = {
   'Eclipse Dragon': { when: /When I move, if you control 4 or fewer runes, draw 1/i, f: fx => { fx.move = (fx.move || []).concat([{ op: 'draw', n: 1, cond: 'runesLe4' }]); unman(fx, /4 or fewer runes/); } },
   'Forsaken Baccai': { when: /fewer runes than an opponent at the start of your Beginning Phase, give me \+1 \{M\}/i, f: fx => { fx.begin = (fx.begin || []).concat([{ op: 'might', n: 1, t: { self: true }, cond: 'fewerRunes' }]); unman(fx, /fewer runes/); } },
   'Oasis Raider': { when: /fewer runes than an opponent at the start of your Beginning Phase, give me \+2 \{M\} and \[Ganking\]/i, f: fx => { fx.begin = (fx.begin || []).concat([{ op: 'might', n: 2, t: { self: true }, cond: 'fewerRunes' }, { op: 'grant', k: 'ganking', n: 1, t: { self: true }, cond: 'fewerRunes' }]); unman(fx, /fewer runes/); } },
-  'Azir, Sovereign': { when: /move any number of your token units to this battlefield/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'moveToHere', t: TG('friend', ['U'], { tok: true, n: 9, upTo: true, notHere: true }) }]); unman(fx, /token units/); } },
+  'Azir, Sovereign': { when: /move any number of your token units to this battlefield/i, f: fx => { fx.attack = (fx.attack || []).concat([{ op: 'moveToHere', t: TG('own', ['U'], { tok: true, anyNumber: true, upTo: true, notHere: true }) }]); unman(fx, /token units/); } },
   // round 8
   'Gemcraft Seer': { when: /Other friendly units have \[Vision\]/i, f: fx => { fx.statics.push({ k: 'allKw', kw: 'vision', n: 1, other: true }); unman(fx, /Other friendly units/); } },
   'Forecaster': { when: /Your Mechs have \[Vision\]/i, f: fx => { fx.statics.push({ k: 'tagKw', tag: 'Mech', kw: 'vision' }); unman(fx, /Mechs have/); } },
@@ -731,7 +731,7 @@ function applyBfx(c) {
   c.fx.manual = c.fx.manual.filter(m => x.keep && x.keep.some(r => r.test(m)));
   c.fx.auto = !c.fx.manual.length;
 }
-function imgUrl(c, w) { return c && c.img ? c.img[0] === '/' ? c.img : IMG + c.img + (w ? '?w=' + w + '&auto=format' : '') : ''; }
+function imgUrl(c, w) { return c && c.img ? /^(\/|https:\/\/)/.test(c.img) ? c.img : IMG + c.img + (w ? '?w=' + w + '&auto=format' : '') : ''; }
 const card = i => CARDS[i];
 function findCard(name) {
   const k = normName(name);
