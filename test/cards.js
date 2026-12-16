@@ -2683,8 +2683,10 @@ for (const empowered of [false, true]) {
   const target = atBf(give(G, 1, 'Mega-Mech', 'base'), 0);
   const other = atBf(give(G, 1, 'Mega-Mech', 'base'), 1);
   a.emp = empowered;
-  G.q.push({ op: 'moveU', dest: 'base', ctl: 0, tg: [a.uid] }); RB.settle(G);
-  check(G.pend?.upTo && G.pend.cands.includes(target.uid) && !G.pend.cands.includes(other.uid), 'Akali can choose only the battlefield she left when moving to base');
+  if (empowered) {
+    G.q.push({ op: 'moveU', dest: 'base', ctl: 0, tg: [a.uid] }); RB.settle(G);
+  } else RB.act(G, 0, { t: 'move', uids: [a.uid], dest: 'base' });
+  check(a.zone === 'base' && G.pend?.moveDamage && G.pend.upTo && G.pend.cands.includes(target.uid) && !G.pend.cands.includes(other.uid), 'Akali can choose a unit she left behind when moving to base');
   RB.act(G, 0, { t: 'answer', uids: [target.uid] });
   check(target.dmg === (empowered ? 2 : 1), 'Akali damage with Empowered ' + empowered);
 }

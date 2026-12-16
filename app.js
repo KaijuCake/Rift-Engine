@@ -3657,6 +3657,7 @@ function barHtml() {
   else if (!isMine) { msg = a >= 0 ? `${esc(G.names[a])} ${G.names[a] === 'You' ? 'are' : 'is'} ${P ? 'choosing' : G.prio ? 'responding' : G.sd ? 'in the showdown' : 'playing'}…` : ''; }
   else if (P && P.kind === 'mull') msg = 'Choose up to 2 cards to send back';
   else if (P && P.kind === 'target' && P.what === 'settPick') { msg = `${esc(P.label)} <small>${S.picks.length}/1</small>`; btns.push(P.cands.length > 1 ? ['confirm', 'Save this one', 'pri'] : ['settyes', 'Save it', 'pri'], ['settno', 'Don\u2019t save']); }
+  else if (P && P.kind === 'target' && P.moveDamage) { msg = esc(P.label); if (S.picks.some(u => P.cands.includes(u))) btns.push(['confirm', 'Deal damage', 'pri']); btns.push(['declinemovedamage', 'Skip damage']); }
   else if (P && P.kind === 'target') { msg = `${esc(P.label || 'Choose a target')} <small>${S.picks.length}/${P.n}</small>`; btns.push(['confirm', 'Confirm', 'pri'], ['botpick', 'Let the bot pick'], ['skip', 'Skip effect']); }
   else if (P && P.kind === 'discard') { msg = `${P.label ? esc(P.label) : `Discard ${P.n}${P.only ? ' ' + TYPE_NAME[P.only] + (P.n > 1 ? 's' : '') : ''}`} <small>${S.picks.length}/${P.n} chosen</small>`; btns.push(['confirm', 'Discard', 'pri']); if (P.only) btns.push(['botpick', 'Pick for me']); }
   else if (P && P.kind === 'dmg') {
@@ -4470,6 +4471,7 @@ document.addEventListener('click', async e => {
     case 'end': if (S.selMode) { S.selMode = false; S.sel = []; } doAct({ t: 'end' }); return;
     case 'pass': doAct({ t: 'pass' }); return;
     case 'confirm': doAct({ t: 'answer', uids: S.picks.slice() }); return;
+    case 'declinemovedamage': doAct({ t: 'answer', uids: [] }); return;
     case 'botpick': doAct({ t: 'answer', auto: true }); return;
     case 'skip': doAct({ t: 'manual', op: 'skip' }); return;
     case 'settno': doAct({ t: 'answer', uids: [] }); return;

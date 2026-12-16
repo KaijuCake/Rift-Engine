@@ -3315,7 +3315,7 @@ function queueMoveText(G, o, from) {
   const start = G.q.length;
   queueOps(G, ops, o, o.ctl);
   for (const op of G.q.splice(start)) {
-    op.from = from;
+    if (op.t?.movedThrough) op.moveFrom = from;
     // A standalone movement resource ability resolves immediately.
     if (ops.length === 1 && op.op === 'add' && !op.cond && !op.t) runOp(G, op);
     else G.q.push(op);
@@ -4115,7 +4115,7 @@ function cands(G, op) {
     if (t.notUid && o.uid === t.notUid) return false;
     if (t.hasKw && !C(o).kw[t.hasKw]) return false;
     if (t.where === 'bf' && o.zone !== 'bf') return false;
-    if (t.movedThrough && o.bf !== op.from && o.bf !== op.here) return false;
+    if (t.movedThrough && o.bf !== (op.moveFrom ?? op.from) && o.bf !== op.here) return false;
     if (t.where === 'base' && o.zone !== 'base') return false;
     if (t.where === 'here') { if (op.here >= 0) { if (!(o.zone === 'bf' && o.bf === op.here)) return false; } else if (o.zone !== 'base' || o.ctl !== op.ctl) return false; }
     if (t.loc) { if (t.loc.bf >= 0) { if (!(o.zone === 'bf' && o.bf === t.loc.bf)) return false; } else if (!(o.zone === 'base' && o.ctl === t.loc.base)) return false; }
@@ -4204,7 +4204,7 @@ function processQ(G) {
           const pi = op.ctl;
           if (cs.length <= n && !op.t.upTo && (G.bots[pi] || G.auto[pi] || cs.length === 1)) op.tg = cs;
           else if (G.bots[pi]) { op.tg = botTargets(G, pi, { op, cands: cs, n, upTo: op.t.upTo }); if (!noDeflect(G, op)) payDeflect(G, pi, op.tg); }
-          else { G.pend = { pi, kind: 'target', cands: cs, n, upTo: !!op.t.upTo, sameLocation: !!op.t.sameLocation, deflect: !noDeflect(G, op), label: opLabel(op) }; return; }
+          else { G.pend = { pi, kind: 'target', cands: cs, n, upTo: !!op.t.upTo, sameLocation: !!op.t.sameLocation, deflect: !noDeflect(G, op), label: opLabel(op), ...(op.t.movedThrough && { moveDamage: true }) }; return; }
         }
       }
     }
