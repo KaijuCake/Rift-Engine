@@ -1625,11 +1625,17 @@ function detach(G, gid) {
 /* moving units by card effects (Charm, Irresistible Faefolk, Shadow Dash...): any location but where it is, unless the
    card names one. A battlefield that ends up with units from opposing sides gets a showdown once the chain settles. */
 function queueMoveText(G, o, from) {
+  if (o.fd) return;
   const ops = C(o).fx.move;
   if (!ops) return;
   const start = G.q.length;
   queueOps(G, ops, o, o.ctl);
-  for (let j = start; j < G.q.length; j++) G.q[j].from = from;
+  for (const op of G.q.splice(start)) {
+    op.from = from;
+    // A standalone movement resource ability resolves immediately.
+    if (ops.length === 1 && op.op === 'add' && !op.cond && !op.t) runOp(G, op);
+    else G.q.push(op);
+  }
 }
 function relocate(G, o, dest, triggersHandled = false) {
   const from = o.zone === 'bf' ? o.bf : -1;
@@ -4407,7 +4413,7 @@ function manual(G, pi, a) {
     case 'discard': if (o && o.zone === 'hand') discardCard(G, o.own, o.uid); break;
     case 'banish': if (o && (o.zone === 'trash' || o.zone === 'hand') && !o.tok) { resetObj(o); log(G, `✎ ${who} banishes ${nm(o)} from the ${o.zone}.`, pi); banishCard(G, o); } else if (o && inPlay(o) && !o.tok) { log(G, `✎ ${who} banishes ${nm(o)}.`, pi); trashObj(G, o); banishCard(G, o); } break;
     case 'unbanish': if (o && o.zone === 'banish') { const pp = G.P[o.own]; pp.banish.splice(pp.banish.indexOf(o.uid), 1); o.zone = 'trash'; pp.trash.push(o.uid); log(G, `✎ ${who}: ${nm(o)} back to the trash.`, pi); } break;
-    case 'base': if (o && inPlay(o)) { o.zone = 'base'; o.bf = -1; log(G, `✎ ${who}: ${nm(o)} to base.`, pi); } break;
+    case 'base': if (o && inPlay(o)) { relocate(G, o, 'base'); log(G, `✎ ${who}: ${nm(o)} to base.`, pi); } break;
     case 'draw': draw(G, pi, a.n || 1); log(G, `✎ manual draw`, pi); break;
     case 'point': { meta(G); const d = Math.max(0, p.pts + (a.n || 1)) - p.pts; p.pts += d; G.teamPts[teamOf(G, pi)] = Math.max(0, G.teamPts[teamOf(G, pi)] + d); log(G, `✎ ${who} adjusts score to ${teamScore(G, pi)}.`, pi); checkWin(G, pi, false); break; }
     case 'channel': channel(G, pi, a.n || 1, false, true); log(G, `✎ ${who} channels ${a.n || 1}.`, pi); break;

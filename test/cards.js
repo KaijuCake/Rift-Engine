@@ -2731,4 +2731,15 @@ for (const change of [true, false]) {
   settleChain(G);
   check((change ? b : a).dmg === 3 && !(change ? a : b).dmg, 'Rebuttal resolves with ' + (change ? 'new' : 'original') + ' targets');
 }
+{
+  const G = setup(), jhin = give(G, 0, 'Jhin, Murderous Artist', 'base');
+  G.bfs[0].ctrl = 0;
+  RB.act(G, 0, { t: 'move', uids: [jhin.uid], dest: 0 });
+  const pool = G.P[0].pool;
+  check(jhin.bf === 0 && pool.e === 1 && pool.any === 1, 'Jhin adds Energy and Power after a standard move');
+  G.q.push({ op: 'recall', ctl: 1, tg: [jhin.uid] }, { op: 'discard', ctl: 0, n: 1 });
+  RB.settle(G);
+  check(jhin.zone === 'base' && pool.e === 2 && pool.any === 2 && G.pend?.kind === 'discard',
+    'Jhin immediately adds resources on an enemy recall before the next choice');
+}
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
