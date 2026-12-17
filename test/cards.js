@@ -2745,4 +2745,18 @@ for (const change of [true, false]) {
   check(jhin.zone === 'base' && pool.e === 2 && pool.any === 2 && G.pend?.kind === 'discard',
     'Jhin immediately adds resources on an enemy recall before the next choice');
 }
+for (const dest of [0, 'base']) {
+  const G = setup(), ferryman = give(G, 0, 'Stoic Ferryman');
+  G.bfs[0].ctrl = 0;
+  const unit = give(G, 0, 'Mega-Mech', 'base');
+  if (dest === 0) atBf(unit, 0);
+  payFor(G, 0, ferryman);
+  check(cast(G, 0, ferryman, option => option.dest === dest), 'Stoic Ferryman can be played to ' + dest);
+  settleChain(G);
+  if (dest === 0) {
+    check(G.pend?.kind === 'target' && G.pend.cands.length === 1 && G.pend.cands.includes(unit.uid), 'Ferryman offers the other unit at its battlefield');
+    RB.act(G, 0, { t: 'answer', uids: [unit.uid] });
+    check(unit.zone === 'base' && !G.pend, 'Ferryman sends the chosen unit directly to base with no other destination');
+  } else check(!G.pend, 'Ferryman played to base has no movement prompt');
+}
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

@@ -2431,6 +2431,7 @@ function cands(G, op) {
     if (t.notUid && o.uid === t.notUid) return false;
     if (t.hasKw && !C(o).kw[t.hasKw]) return false;
     if (t.where === 'bf' && o.zone !== 'bf') return false;
+    if (t.where === 'hereBf' && (op.here < 0 || o.zone !== 'bf' || o.bf !== op.here)) return false;
     if (t.movedThrough && o.bf !== (op.moveFrom ?? op.from) && o.bf !== op.here) return false;
     if (t.where === 'base' && o.zone !== 'base') return false;
     if (t.where === 'here') { if (op.here >= 0) { if (!(o.zone === 'bf' && o.bf === op.here)) return false; } else if (o.zone !== 'base' || o.ctl !== op.ctl) return false; }

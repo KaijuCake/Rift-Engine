@@ -111,6 +111,11 @@ const TG = (side, kinds, more) => Object.assign({ side, where: 'any', kinds, all
 const GOLD = n => ({ op: 'gearToken', n: n || 1, name: 'Gold', ready: false });
 const unman = (fx, re) => { fx.manual = fx.manual.filter(x => !re.test(x)); };
 const CFX = {
+  'Stoic Ferryman': { when: /move another unit you control here to your base/i, f: fx => {
+    fx.play = [{ op: 'moveU', dest: 'base', cond: 'selfAtBf',
+      t: TG('own', ['U'], { where: 'hereBf', upTo: true, notSelf: true }),
+      label: 'Choose another unit you control here to move to your base' }];
+  } },
   'Ruined Monastery': { when: /you may discard 1 and channel 1 rune exhausted/i, f: fx => {
     fx.bfConquer = [{ op: 'mayDo', label: 'Discard 1 to channel 1 rune exhausted?', yes: 'Discard 1 and channel', cond: 'handAny', ops: [{ op: 'discard', n: 1 }, { op: 'channel', n: 1, exh: true }] }];
     fx.manual = [];
@@ -4115,6 +4120,7 @@ function cands(G, op) {
     if (t.notUid && o.uid === t.notUid) return false;
     if (t.hasKw && !C(o).kw[t.hasKw]) return false;
     if (t.where === 'bf' && o.zone !== 'bf') return false;
+    if (t.where === 'hereBf' && (op.here < 0 || o.zone !== 'bf' || o.bf !== op.here)) return false;
     if (t.movedThrough && o.bf !== (op.moveFrom ?? op.from) && o.bf !== op.here) return false;
     if (t.where === 'base' && o.zone !== 'base') return false;
     if (t.where === 'here') { if (op.here >= 0) { if (!(o.zone === 'bf' && o.bf === op.here)) return false; } else if (o.zone !== 'base' || o.ctl !== op.ctl) return false; }
