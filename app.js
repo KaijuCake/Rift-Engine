@@ -1334,6 +1334,15 @@ function seatColor(G, pi, me) {
 }
 function scoreOf(G, pi) { return RB.teamScore ? RB.teamScore(G, pi) : G.P[pi].pts; }
 const scoreTeam = (G, pi, me) => pi === me || isAlly(G, pi, me) ? 'blue' : 'red';
+function revealedHand(pi) {
+  if (S.cover || S.net?.role === 'spec' || (S.mode === 'watch' && !S.net)) return;
+  return S.G.P[S.me]?.revealedHands?.[pi];
+}
+function revealedHandHtml(pi, shown) {
+  const cards = S.G.P[pi].hand.filter(uid => Object.hasOwn(shown, uid)).map(uid => card(shown[uid]));
+  return `<h2>${esc(poss(S.G.names[pi]))} revealed hand</h2>
+    ${cards.length ? `<div class="ptiles revealed-hand">${cards.map(c => `<div class="ptile" aria-label="${esc(c.name)}">${bigCardHtml(c)}</div>`).join('')}</div>` : '<p>No revealed cards remain in hand.</p>'}`;
+}
 function hudHtml(pi, side) {
   const G = S.G, p = G.P[pi], name = G.names[pi], me = S.me, tgt = G.target || RB.WIN, sc = scoreOf(G, pi);
   const pts = Array.from({ length: tgt }, (_, i) => {
@@ -1350,9 +1359,10 @@ function hudHtml(pi, side) {
   const pool = canAdj ? `<button class="pool padj" data-act="pooladj" title="Resources in the pool, spent first. Tap to adjust.">${hasPool ? poolIn : 'Pool <small>empty</small>'} <span class="pe">±</span></button>` : hasPool ? `<span class="pool" title="Resources in the pool, spent first">${poolIn}</span>` : '';
   const hand = side === 'op' && !(S.mode === 'watch' && !S.net) ? `<span class="backs" data-pile="hand${pi}" title="${p.hand.length} cards in hand">${'<i></i>'.repeat(Math.min(p.hand.length, 10))}</span><span class="stat">Hand <b>${p.hand.length}</b></span>` : '';
   const team = G.format === '2v2' ? `<span class="stat">${isAlly(G, pi, me) || pi === me ? 'Your team' : 'Opponents'}</span>` : '';
+  const revealed = side === 'op' && revealedHand(pi) ? `<button class="btn sm" data-act="revealedhand" data-p="${pi}">Revealed hand</button>` : '';
   return `<div class="hud" style="--sc:${seatColor(G, pi, me)}"><span class="who"><span class="av" style="--c:${seatColor(G, pi, me)}">${esc(String(name)[0] || '?')}</span>${esc(name)}${G.turn === pi && G.phase === 'main' && G.win === null ? `<span class="turnmark">${pi === me && !(S.mode === 'watch' && !S.net) && !(S.net && S.net.role === 'spec') ? 'Your turn' : 'Their turn'}</span>` : ''}${RB.actor(G) === pi && G.turn !== pi && G.win === null && G.phase === 'main' ? '<span class="turnmark resp">Responding</span>' : ''}</span>
     <span class="score" aria-label="${sc} of ${tgt} points"><span class="big" data-score="${pi}">${sc}<small>/${tgt}</small></span><span class="pts${S.score !== 'simple' ? ' rift' : ''}">${pts}</span></span>
-    ${team}${hand}${p.xp ? `<span class="stat" data-xp="${pi}">XP <b>${p.xp}</b></span>` : ''}<span class="poolw" data-pool="${pi}">${pool}</span></div>`;
+    ${team}${hand}${revealed}${p.xp ? `<span class="stat" data-xp="${pi}">XP <b>${p.xp}</b></span>` : ''}<span class="poolw" data-pool="${pi}">${pool}</span></div>`;
 }
 function runeRowHtml(pi) {
   const p = S.G.P[pi];
@@ -1478,6 +1488,11 @@ function renderGame() {
   cardReveals();
   clockUI();
   if (S.sheet && S.sheetKind === 'pool') $('#sheetPn').innerHTML = poolSheetHtml();
+  if (S.sheetKind === 'revealedhand') {
+    const shown = S.revealedHandTurn === G.tn && S.revealedHandGame === G.gid && revealedHand(S.revealedHandSeat);
+    if (shown) $('#sheetPn').innerHTML = revealedHandHtml(S.revealedHandSeat, shown);
+    else closeSheet();
+  }
   empowerPrompt();
   undoNote();
   notifyAct();
@@ -4412,6 +4427,16 @@ document.addEventListener('click', async e => {
   const act = t.dataset.act;
   switch (act) {
     case 'close': closeSheet(); return;
+    case 'revealedhand': {
+      const pi = +t.dataset.p, shown = revealedHand(pi);
+      if (!shown) return;
+      openSheet(revealedHandHtml(pi, shown));
+      S.sheetKind = 'revealedhand';
+      S.revealedHandSeat = pi;
+      S.revealedHandTurn = G.tn;
+      S.revealedHandGame = G.gid;
+      return;
+    }
     case 'toolsx': closeTools(); return;
     case 'bfuse': doAct({ t: 'bfAbility', bf: +t.dataset.v, uid: t.dataset.uid || undefined }); return;
     case 'lrnsheet': openLearn(null); return;

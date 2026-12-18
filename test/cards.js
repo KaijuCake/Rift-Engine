@@ -2774,4 +2774,18 @@ for (const dest of [0, 'base']) {
   nextBeginning();
   check(axe.zone === 'trash', 'Detached Spinning Axe expires at its controller’s next Beginning Phase');
 }
+{
+  const G = setup();
+  const shown = G.P[1].hand.slice();
+  runOps(G, [{ op: 'handPick', opp: 1, act: 'discard' }]);
+  RB.act(G, 0, { t: 'answer', uids: [shown[0]] });
+  const later = give(G, 1, 'Mega-Mech');
+  const remembered = RB.redact(G, 0).P[0].revealedHands[1];
+  check(shown.every(uid => remembered[uid] === G.O[uid].c) && !Object.hasOwn(remembered, later.uid),
+    'Revealed hand remembers the cards shown and excludes later draws');
+  check(!RB.redact(G, 1).P[0].revealedHands && !RB.redact(G, -1).P[0].revealedHands,
+    'Revealed hand memory is private to its viewer');
+  RB.act(G, G.turn, { t: 'end' }); drainT(G);
+  check(!G.P[0].revealedHands, 'Revealed hand memory expires on turn change');
+}
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

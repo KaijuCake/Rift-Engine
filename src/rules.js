@@ -399,7 +399,12 @@ function draw(G, pi, n, silent) {
       addPoints(G, to, 1, 'burn out');
       if (!p.deck.length) return;
     }
-    const u = p.deck.shift(); G.O[u].zone = 'hand'; p.hand.push(u);
+    const u = p.deck.shift();
+    for (const viewer of G.P) {
+      const shown = viewer.revealedHands?.[pi];
+      if (shown) delete shown[u];
+    }
+    G.O[u].zone = 'hand'; p.hand.push(u);
     // round 9: Frigid Jewel ("When you draw your second card each turn, give a friendly unit +2 {M} this turn.")
     if (!p.drN || p.drN.tn !== G.tn) p.drN = { tn: G.tn, n: 0 };
     if (++p.drN.n === 2 && G.O) for (const x of all(G, y => inPlay(y) && !y.fd && y.ctl === pi && C(y).fx.statics.some(st => st.k === 'draw2Might'))) { log(G, `${nm(x)}: ${G.names[pi]} drew a second card this turn.`, pi); G.q.push({ op: 'might', n: 2, t: TG('friend', ['U']), src: x.uid, ctl: pi, here: -1, label: `${nm(x)}: give a friendly unit +2 might this turn` }); }
@@ -2801,6 +2806,7 @@ function runOp(G, op0) {
       // Scuttle Crab: an opponent reveals their hand (the one with the most cards when there's a choice)
       const opp = seatsAfter(G, pi).filter(q => isEnemy(G, q, pi)).sort((a, b) => G.P[b].hand.length - G.P[a].hand.length)[0];
       if (opp === undefined) break;
+      rememberRevealedHand(G, pi, opp);
       const h = G.P[opp].hand.map(u => C(G.O[u]).name);
       log(G, `${G.names[opp]} reveals their hand${h.length ? ': ' + h.join(', ') : ' (it\'s empty)'}.`, pi); showCards(G, opp, G.P[opp].hand, sn);
       // "You can look at their facedown cards this turn."
@@ -3884,8 +3890,13 @@ function hpOk(G, P, u) {
   if (f.startsWith('dom:')) return (c.dom || []).includes(f.slice(4));
   return true;
 }
+function rememberRevealedHand(G, pi, opp) {
+  const shown = G.P[pi].revealedHands ||= {};
+  shown[opp] = Object.fromEntries(G.P[opp].hand.map(uid => [uid, G.O[uid].c]));
+}
 function startHandPick(G, pi, opp, op, sn) {
   const hand = G.P[opp].hand.slice();
+  rememberRevealedHand(G, pi, opp);
   log(G, `${G.names[opp]} reveals their hand to ${G.names[pi]}${hand.length ? ` (${hand.length} card${hand.length > 1 ? 's' : ''})` : ' (it\'s empty)'}.`, pi);
   const P = { pi, kind: 'handpick', opp, cards: hand, act: op.act, filter: op.filter || '', may: !!op.may, xp: op.xp || 0, n: op.n || 0, src: op.src, here: op.here, from: sn };
   P.ok = hand.filter(u => hpOk(G, P, u));
@@ -4327,6 +4338,7 @@ function finishTurn(G, pi) {
   // round 10: Time Warp ("Take a turn after this one.")
   const xt = G.xt && G.xt.pi === pi && G.xt.tn === G.tn; if (xt) { G.xt = null; log(G, `${G.names[pi]} takes another turn (Time Warp).`, pi); }
   G.tn++;
+  for (const p of G.P) delete p.revealedHands;
   startTurn(G, xt ? pi : nextSeat(G, pi));
 }
 /* round 17: Fiora, Worthy ("When a unit you control becomes [Mighty], you may pay {Order} to ready it.") */
@@ -4692,7 +4704,10 @@ function redact(G, seat, logN) {
   }
   if (G.pend && G.pend.kind === 'predict' && G.pend.pi === seat) for (const u of G.pend.cards) if (V.O[u]) V.O[u].c = G.O[u].c;
   if (G.pend && G.pend.kind === 'handpick' && G.pend.pi === seat) for (const u of G.pend.cards) if (V.O[u]) V.O[u].c = G.O[u].c;
-  for (const p of V.P) p.runeDeck = p.runeDeck.map(() => 0);
+  for (const [pi, p] of V.P.entries()) {
+    p.runeDeck = p.runeDeck.map(() => 0);
+    if (pi !== seat) delete p.revealedHands;
+  }
   if (V.pend && V.pend.pi !== seat) V.pend = { pi: V.pend.pi, kind: V.pend.kind, n: V.pend.n, cands: [], label: V.pend.label };
   if (logN) V.log = V.log.slice(-logN);
   delete V.rs;
