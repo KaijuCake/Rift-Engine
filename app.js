@@ -1548,7 +1548,7 @@ function cardReveals() {
   const lastId = revs.length ? revs[revs.length - 1].id : 0;
   if (!S.revSeen || S.revSeen.gid !== G.gid) { S.revSeen = { gid: G.gid, id: lastId }; return; }
   const viewer = (S.net && S.net.role === 'spec') || (S.mode === 'watch' && !S.net);
-  const fresh = revs.filter(r => r.id > S.revSeen.id && (viewer || r.pi !== me));
+  const fresh = revs.filter(r => r.id > S.revSeen.id && (viewer || r.pi !== me || r.showToRevealer));
   S.revSeen.id = Math.max(S.revSeen.id, lastId);
   if (!fresh.length || S.cover) return;
   const r = fresh[fresh.length - 1];
@@ -3806,8 +3806,19 @@ function mullOrder(G, me) {
   const ord = ['first', 'second', 'third', 'fourth'][pos] || (pos + 1) + 'th';
   return pos === n - 1 ? `You go ${ord} and channel an extra rune on turn 1.` : `You go ${ord}.`;
 }
+function ivernRevealOverlay(P) {
+  const tiles = P.top.map(uid => {
+    const c = card(S.G.O[uid].c), choice = P.uids.indexOf(uid);
+    return `<article class="ivern-card">${S.art && c.img ? img(c, 260) : ''}<h3>${esc(c.name)}</h3>
+      <div class="rt">${rt(c.text)}</div>
+      ${choice >= 0 ? `<button class="btn sm pri" data-act="choice" data-v="${choice}">Reveal and draw</button>` : ''}</article>`;
+  }).join('');
+  return `<div class="cover pred"><div><h2>${esc(P.label)}</h2><div class="ptiles">${tiles}</div>
+    <button class="btn" data-act="choice" data-v="${P.uids.length}">Draw none</button></div></div>`;
+}
 function overlayHtml() {
   const G = S.G, me = humanSeat(), P = G.pend;
+  if (P?.what === 'dig' && P.op?.f?.pet && P.pi === me && myTurnUI(G, me) && !S.cover) return ivernRevealOverlay(P);
   if (P && P.kind === 'predict' && P.pi === me && myTurnUI(G, me) && P.cards && !S.cover) return predictOverlay();
   if (P && P.kind === 'showoff' && P.pi === me && myTurnUI(G, me) && !S.cover) return showOffOverlay();
   if (P && P.kind === 'handpick' && P.pi === me && myTurnUI(G, me) && !S.cover) return handPickOverlay();

@@ -1427,9 +1427,9 @@ function payAddl(G, pi, o) {
 const REVEAL_OPS = ['revealSpell', 'revealDraw', 'revealMighty', 'revealIf', 'revealPlay', 'teemoS', 'reksai'];
 /* cards revealed to every player (Trifarian Captain's pick, "reveal the top card", a revealed hand): G.revs keeps the
    card ids, which redact() leaves alone, so every screen, online too, can show them to the players who didn't reveal them */
-function showCards(G, pi, uids, why) {
+function showCards(G, pi, uids, why, showToRevealer = false) {
   const cs = uids.map(u => G.O[u] && G.O[u].c).filter(c => c !== undefined && c !== HIDDEN); if (!cs.length) return;
-  G.revs = G.revs || []; G.revs.push({ id: (G.revN = (G.revN || 0) + 1), cs: cs.slice(0, 12), pi, tn: G.tn, why: why || '' }); if (G.revs.length > 12) G.revs.shift();
+  G.revs = G.revs || []; G.revs.push({ id: (G.revN = (G.revN || 0) + 1), cs: cs.slice(0, 12), pi, tn: G.tn, why: why || '', showToRevealer }); if (G.revs.length > 12) G.revs.shift();
 }
 function seenTop(G, uids, look) {
   if (!look) { const last = G.log.length ? G.log[G.log.length - 1].t : '', lw = /^([^:]{2,40}):/.exec(last), why = seenTop.sn ? [0, seenTop.sn] : lw; const by = {};
@@ -3017,8 +3017,9 @@ function runOp(G, op0) {
         if (f.maxP !== undefined && costReqs(c).reduce((a, r) => a + r.n, 0) > f.maxP) return false;
         return true; };
       const ok = top.filter(fit);
-      const P = { pi, kind: 'choice', label: `${sn}: the top ${top.length}: ${top.map(u => C(G.O[u]).name).join(', ')}. ${ok.length ? 'Draw which?' : 'Nothing you can draw.'}`, options: ok.map(u => `Draw ${C(G.O[u]).name}`).concat(f.must && ok.length ? [] : ['Draw none']), what: 'dig', uids: ok, top, op };
-      if (G.bots[pi] || !ok.length) { const best = ok.slice().sort((a, b) => (C(G.O[b]).e || 0) - (C(G.O[a]).e || 0))[0]; resolveChoice(G, pi, P, best === undefined ? ok.length : ok.indexOf(best)); break; }
+      const label = f.pet ? `${sn}: reveal and draw a unit` : `${sn}: the top ${top.length}: ${top.map(u => C(G.O[u]).name).join(', ')}. ${ok.length ? 'Draw which?' : 'Nothing you can draw.'}`;
+      const P = { pi, kind: 'choice', label, options: ok.map(u => `Draw ${C(G.O[u]).name}`).concat(f.must && ok.length ? [] : ['Draw none']), what: 'dig', uids: ok, top, op };
+      if (G.bots[pi] || (!ok.length && !f.pet)) { const best = ok.slice().sort((a, b) => (C(G.O[b]).e || 0) - (C(G.O[a]).e || 0))[0]; resolveChoice(G, pi, P, best === undefined ? ok.length : ok.indexOf(best)); break; }
       G.pend = P; break;
     }
     case 'empower': for (const o of T) empower(G, o, pi); break;
@@ -4016,7 +4017,7 @@ function resolveChoice(G, pi, P, i) {
     const u = P.uids[i], top = P.top.filter(x => p.deck.slice(0, P.top.length).includes(x));
     for (const x of top) p.deck.splice(p.deck.indexOf(x), 1);
     if (u !== undefined) { const o = G.O[u]; o.zone = 'hand'; p.hand.push(u); log(G, `${G.names[pi]} ${op.f && (op.f.any || op.f.must) ? 'draws a card' : 'reveals and draws ' + C(o).name}.`, pi);
-      if (!(op.f && (op.f.any || op.f.must))) showCards(G, pi, [u], op.src && G.O[op.src] ? C(G.O[op.src]).name.split(',')[0] : ''); // Trifarian Captain: the other players see the revealed card
+      if (!(op.f && (op.f.any || op.f.must))) showCards(G, pi, [u], op.src && G.O[op.src] ? C(G.O[op.src]).name.split(',')[0] : '', !!op.f?.pet);
       if (op.f && op.f.pet && ['Bird', 'Cat', 'Dog', 'Poro'].some(t => (C(o).tags || []).includes(t))) G.q.unshift({ op: 'buff', t: { side: 'friend', where: 'any', kinds: ['U'], all: false, n: 1, upTo: false }, src: op.src, ctl: op.ctl, here: op.here }); }
     const rest = top.filter(x => x !== u);
     if (op.f && op.f.trash) for (const x of rest) { G.O[x].zone = 'trash'; p.trash.push(x); }
@@ -4704,11 +4705,12 @@ function redact(G, seat, logN) {
   }
   if (G.pend && G.pend.kind === 'predict' && G.pend.pi === seat) for (const u of G.pend.cards) if (V.O[u]) V.O[u].c = G.O[u].c;
   if (G.pend && G.pend.kind === 'handpick' && G.pend.pi === seat) for (const u of G.pend.cards) if (V.O[u]) V.O[u].c = G.O[u].c;
+  if (G.pend?.what === 'dig' && G.pend.pi === seat && G.pend.op?.f?.pet) for (const u of G.pend.top) if (V.O[u]) V.O[u].c = G.O[u].c;
   for (const [pi, p] of V.P.entries()) {
     p.runeDeck = p.runeDeck.map(() => 0);
     if (pi !== seat) delete p.revealedHands;
   }
-  if (V.pend && V.pend.pi !== seat) V.pend = { pi: V.pend.pi, kind: V.pend.kind, n: V.pend.n, cands: [], label: V.pend.label };
+  if (V.pend && V.pend.pi !== seat) V.pend = { pi: V.pend.pi, kind: V.pend.kind, n: V.pend.n, cands: [], label: V.pend.what === 'dig' ? 'Looking at cards from the deck' : V.pend.label };
   if (logN) V.log = V.log.slice(-logN);
   delete V.rs;
   return V;

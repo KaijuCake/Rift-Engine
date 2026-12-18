@@ -2788,4 +2788,18 @@ for (const dest of [0, 'base']) {
   RB.act(G, G.turn, { t: 'end' }); drainT(G);
   check(!G.P[0].revealedHands, 'Revealed hand memory expires on turn change');
 }
+{
+  const G = setup(), ivern = give(G, 0, 'Ivern, Nurturer', 'base');
+  const unit = give(G, 0, 'Mega-Mech', 'deck'), spell = give(G, 0, 'Hextech Ray', 'deck');
+  G.P[0].deck.unshift(unit.uid, spell.uid);
+  G.q.push({ ...RB.card(ivern.c).fx.play[0], src: ivern.uid, ctl: 0, here: -1 });
+  RB.settle(G);
+  check(G.pend?.top.length === 3 && G.pend.uids.includes(unit.uid) && !G.pend.uids.includes(spell.uid),
+    'Ivern shows all three cards and only offers units to draw');
+  check(RB.redact(G, 0).O[spell.uid].c === spell.c && RB.redact(G, 1).O[spell.uid].c !== spell.c
+    && !RB.redact(G, 1).pend.top, 'Only Ivern’s controller can inspect the three cards');
+  RB.act(G, 0, { t: 'answer', choice: G.pend.uids.indexOf(unit.uid) });
+  check(unit.zone === 'hand' && G.revs.at(-1).showToRevealer && G.revs.at(-1).cs.join() === String(unit.c),
+    'Only Ivern’s chosen card is publicly revealed and is also shown to its controller');
+}
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }
