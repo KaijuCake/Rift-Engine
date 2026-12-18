@@ -2759,4 +2759,19 @@ for (const dest of [0, 'base']) {
     check(unit.zone === 'base' && !G.pend, 'Ferryman sends the chosen unit directly to base with no other destination');
   } else check(!G.pend, 'Ferryman played to base has no movement prompt');
 }
+{
+  const G = setup(), axe = give(G, 0, 'Spinning Axe', 'base');
+  equip(G, axe, give(G, 0, 'Mega-Mech', 'base'));
+  const nextBeginning = () => {
+    RB.act(G, 0, { t: 'end' }); drainT(G);
+    RB.act(G, 1, { t: 'end' }); drainT(G);
+  };
+  check(!RB.kwOf(G, axe, 'temporary'), 'Attached Spinning Axe has no effective Temporary');
+  nextBeginning();
+  check(axe.zone === 'base' && axe.att, 'Attached Spinning Axe survives its controller’s Beginning Phase');
+  RB.act(G, 0, { t: 'manual', op: 'detach', uid: axe.uid });
+  check(RB.kwOf(G, axe, 'temporary'), 'Detached Spinning Axe has Temporary again');
+  nextBeginning();
+  check(axe.zone === 'trash', 'Detached Spinning Axe expires at its controller’s next Beginning Phase');
+}
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

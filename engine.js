@@ -1946,6 +1946,7 @@ function kwOf(G, o, k) {
   if (k === 'deflect') return deflectOf(G, o);
   if (STACK_KW.includes(k)) return kwSum(G, o, k);
   const c = C(o);
+  if (k === 'temporary' && o.att && c.name === 'Spinning Axe') return 0;
   // round 9: Watchful Curator ("Your gear have [Deflect].")
   if (k === 'deflect' && G && G.bfs && o.zone === 'bf' && bfStat(G, o.bf, 'noDeflectHere').length) return 0; // round 13: Heisho, Shell of the World
   if (k === 'deflect' && c.type === 'G' && G && G.O && inPlay(o) && !o.fd && friendlySrcs(G, o.ctl).some(x => C(x).fx.statics.some(s => s.k === 'gearDeflect'))) return Math.max(1, c.kw.deflect || 0);
@@ -4133,7 +4134,7 @@ function cands(G, op) {
     if (t.maxM !== undefined && might(G, o) > t.maxM) return false;
     if (t.lessKey) { const me = G.O[pkGet(G, op, t.lessKey)]; if (!me || might(G, o) >= might(G, me)) return false; } // Public Execution
     if (t.unitBf && isUnit(o) && o.zone !== 'bf') return false; // Fading Memories: a unit at a battlefield, or a gear
-    if (t.notTemp && (C(o).kw.temporary || o.temp)) return false; // Shadow's Call
+    if (t.notTemp && hasTemporary(o)) return false; // Shadow's Call
     if (t.lessSrc) { const me = G.O[op.src]; if (!me || might(G, o, 'def') >= might(G, me, 'att')) return false; }
     if (t.minM !== undefined && might(G, o) < t.minM) return false;
     if (t.tok && !o.tok) return false;
@@ -5914,8 +5915,11 @@ function hiddenReady(G, j) {
   const sv = G.prio; G.prio = { pi: j, top: j, passes: 0 };
   try { return fds.some(o => playOptions(G, j, o.uid).length); } finally { G.prio = sv; }
 }
+function hasTemporary(o) {
+  return (C(o).kw.temporary || o.temp) && !(o.att && C(o).name === 'Spinning Axe');
+}
 function tempDies(G, x, pi) {
-  return inPlay(x) && x.ctl === pi && (C(x).kw.temporary || x.temp) && !(x.zone === 'bf' && all(G, y => inPlay(y) && !y.fd && y.ctl === pi && y.zone === 'bf' && y.bf === x.bf && C(y).fx.statics.some(s => s.k === 'leblanc')).length);
+  return inPlay(x) && x.ctl === pi && hasTemporary(x) && !(x.zone === 'bf' && all(G, y => inPlay(y) && !y.fd && y.ctl === pi && y.zone === 'bf' && y.bf === x.bf && C(y).fx.statics.some(s => s.k === 'leblanc')).length);
 }
 function beginRest(G, pi) {
   const p = G.P[pi];
