@@ -211,26 +211,6 @@ const ICONS = {
   hot: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="14" height="26" rx="3"/><path d="M4 12h4M24 20h4M6 10l-2 2 2 2M26 18l2 2-2 2"/></svg>',
   watch: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 16s5-9 13-9 13 9 13 9-5 9-13 9S3 16 3 16z"/><circle cx="16" cy="16" r="4"/></svg>',
 };
-function heroSvg() {
-  const fan = [['Fury', -18], ['Order', -9], ['Calm', 0], ['Mind', 9], ['Chaos', 18]];
-  return `<svg class="mat" viewBox="0 0 600 360" role="img" aria-label="A Riftbound playmat with two battlefields and a fanned hand of cards">
-  <defs><linearGradient id="hf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14373a"/><stop offset="1" stop-color="#0a2023"/></linearGradient>
-  <radialGradient id="hg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#35d0c1" stop-opacity=".55"/><stop offset="1" stop-color="#35d0c1" stop-opacity="0"/></radialGradient>
-  <radialGradient id="hr" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#e0483e" stop-opacity=".45"/><stop offset="1" stop-color="#e0483e" stop-opacity="0"/></radialGradient>
-  <pattern id="hx" width="28" height="24" patternUnits="userSpaceOnUse"><path d="M7 .5h14l7 11.5-7 11.5H7L0 12z" fill="none" stroke="#35d0c1" stroke-opacity=".09"/></pattern>
-  <linearGradient id="cs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
-  <rect x="10" y="10" width="580" height="340" rx="26" fill="url(#hf)" stroke="#2a5355" stroke-width="2"/>
-  <rect x="10" y="10" width="580" height="340" rx="26" fill="url(#hx)"/>
-  <line x1="40" y1="180" x2="560" y2="180" stroke="#2f5d5f" stroke-dasharray="6 8"/>
-  ${[[180, 'hg', '#35d0c1'], [420, 'hr', '#e0483e']].map(([x, g, s]) => `<circle cx="${x}" cy="180" r="92" fill="url(#${g})"/><path d="M${x} 116 l55 32 v64 l-55 32 l-55 -32 v-64z" fill="#0d2a2d" stroke="${s}" stroke-width="2.5"/><path d="M${x} 136 l38 22 v44 l-38 22 l-38 -22 v-44z" fill="none" stroke="${s}" stroke-opacity=".35"/>`).join('')}
-  <g transform="translate(180 180)"><rect x="-38" y="-6" width="30" height="42" rx="4" fill="#3fae6a" transform="rotate(-6)"/><rect x="-38" y="-6" width="30" height="42" rx="4" fill="url(#cs)" transform="rotate(-6)"/><rect x="6" y="-4" width="30" height="42" rx="4" fill="#3b82d6" transform="rotate(5)"/><rect x="6" y="-4" width="30" height="42" rx="4" fill="url(#cs)" transform="rotate(5)"/></g>
-  <g transform="translate(420 150)"><rect x="-15" y="-30" width="30" height="42" rx="4" fill="#e0483e" transform="rotate(4)"/><rect x="-15" y="-30" width="30" height="42" rx="4" fill="url(#cs)" transform="rotate(4)"/></g>
-  ${[0, 1, 2, 3, 4].map(i => `<rect x="${238 + i * 26}" y="26" width="22" height="31" rx="3" fill="#163a3c" stroke="#3a6a68"/>`).join('')}
-  <g transform="translate(300 392)">${fan.map(([d, a]) => `<g transform="rotate(${a}) translate(0 -150)"><rect x="-27" y="-38" width="54" height="76" rx="6" fill="#102a2c" stroke="var(--${d})" stroke-width="2"/><rect x="-27" y="-38" width="54" height="18" rx="6" fill="var(--${d})"/><rect x="-21" y="-12" width="42" height="26" rx="3" fill="var(--${d})" opacity=".35"/><rect x="-27" y="-38" width="54" height="76" rx="6" fill="url(#cs)"/></g>`).join('')}</g>
-  ${['Fury', 'Fury', 'Order', 'Order', 'Fury', 'Order'].map((d, i) => `<circle cx="${48 + i * 18}" cy="322" r="6.5" fill="var(--${d})" opacity="${i < 4 ? 1 : .35}"/>`).join('')}
-  ${Array.from({ length: 8 }, (_, i) => `<path d="M${520 + (i % 2) * 0} ${40 + i * 15} l6 -4 h8 l6 4 l-6 4 h-8z" fill="${i < 5 ? '#35d0c1' : '#2a4f51'}" transform="translate(${i % 2 ? 6 : 0} 0)"/>`).join('')}
-  </svg>`;
-}
 function viewPlay() {
   defaultSeats();
   const saved = store.get('game', null);
@@ -239,12 +219,10 @@ function viewPlay() {
   const some = c => c.fx.auto || ['play', 'conquer', 'hold', 'death', 'attack', 'defend', 'move', 'begin', 'end'].some(k => c.fx[k] && c.fx[k].length) || c.fx.abilities.some(a => a.ops.length) || c.fx.statics.length || ['assault', 'shield', 'tank', 'ganking', 'accelerate', 'action', 'reaction', 'hidden', 'temporary', 'deflect', 'backline', 'ambush', 'deploy', 'hunt', 'legion'].some(k => c.kw[k]);
   const part = Math.round(100 * pc.filter(some).length / pc.length);
   const modes = [['bot', 'Vs bot', 'Practice against the engine'], ['online', 'Online room', 'Play friends with a room code, up to 4'], ['hot', 'Same device', 'Pass and play'], ['watch', 'Watch bots', 'Bots play, hands up']];
-  return `<section class="hero"><div class="in">
-    <div><h1>Riftbound, with the bookkeeping handled</h1>
-    <p>Bring any deck — yours, a community list, or an auto-built starter. The engine pays your runes, runs showdowns and combat, keeps score and enforces the final point rule, so you only make the decisions.</p>
-    <div class="row"><a class="btn pri" href="#setup" data-act="toSetup">Set up a game</a><button class="btn" data-nav="community">Browse community decks</button></div>
-    <p class="newhere">New to Riftbound? <button class="linkb" data-nav="learn">Learn how to play</button>, whenever you like.</p></div>
-    ${heroSvg()}
+  return `<section class="hero arena-hero"><div class="in">
+    <div><h1>Rift Arena</h1>
+    <p>Play a full Riftbound match against the bot with starter decks.</p>
+    <div class="row"><button class="btn pri" data-act="arenastart">Play vs Bot</button><a class="btn" href="#setup" data-act="toSetup">Match setup</a></div></div>
   </div></section>
   <div class="wrap" id="setup"><div class="setup">
     <div>
@@ -1433,7 +1411,8 @@ function renderGame() {
     const top = opps.map(q => { const u = atBf(q, i); if (!u.length) return ''; const t = tot(q, i);
       return duel ? u.map(withGear).join('') : `<div class="grp" style="--sc:${seatColor(G, q, me)}"><span class="gl">${esc(G.names[q])}${t ? ' · ' + t : ''}</span>${u.map(withGear).join('')}</div>`; }).join('');
     const t1 = duel ? tot(op, i) : 0, t2 = tot(me, i);
-    return `<section class="bf ${cls} ${sd} ${terr ? 'terrain ' + terrClass(bc) : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}${terrTheme(bc).gold ? ' goldbf' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">${terr ? terrainFx(bc) : ''}
+    const floor = terr && (duel || bc.name === 'Baron Pit') ? ` data-arena-floor="${i === 1 || bc.name === 'Baron Pit' ? 'pit' : 'court'}"` : '';
+    return `<section class="bf ${cls} ${sd} ${terr ? 'terrain ' + terrClass(bc) : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}${terrTheme(bc).gold ? ' goldbf' : ''}" data-bfi="${i}" data-drop="${i}"${bg}${floor} aria-label="${esc(bc.name)}">${terr ? terrainFx(bc) : ''}
       <div class="half op-side">${top || LS}${t1 ? `<span class="tot t1">${t1} might</span>` : ''}</div>
       <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${bfUse.includes(i) ? `<button class="pill use" data-bf="${i}" aria-label="Use ${esc(bc.name)}">Use</button>` : ''}${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
       <div class="half my-side">${atBf(me, i).map(withGear).join('') || LS}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
@@ -3687,7 +3666,7 @@ function barHtml() {
   else if (P && P.kind === 'target' && P.what === 'settPick') { msg = `${esc(P.label)} <small>${S.picks.length}/1</small>`; btns.push(P.cands.length > 1 ? ['confirm', 'Save this one', 'pri'] : ['settyes', 'Save it', 'pri'], ['settno', 'Don\u2019t save']); }
   else if (P && P.kind === 'target' && P.moveDamage) { msg = esc(P.label); if (S.picks.some(u => P.cands.includes(u))) btns.push(['confirm', 'Deal damage', 'pri']); btns.push(['declinemovedamage', 'Skip damage']); }
   else if (P && P.kind === 'target') { msg = `${esc(P.label || 'Choose a target')} <small>${S.picks.length}/${P.n}</small>`; btns.push(['confirm', 'Confirm', 'pri'], ['botpick', 'Let the bot pick'], ['skip', 'Skip effect']); }
-  else if (P && P.kind === 'discard') { msg = `${P.label ? esc(P.label) : `Discard ${P.n}${P.only ? ' ' + TYPE_NAME[P.only] + (P.n > 1 ? 's' : '') : ''}`} <small>${S.picks.length}/${P.n} chosen</small>`; btns.push(['confirm', 'Discard', 'pri']); if (P.only) btns.push(['botpick', 'Pick for me']); }
+  else if (P && P.kind === 'discard') { msg = `${P.label ? esc(P.label) : `Discard ${P.n}${P.only ? ' ' + TYPE_NAME[P.only] + (P.n > 1 ? 's' : '') : ''}`} <small>${S.picks.length}/${P.n} chosen</small>`; btns.push(['confirm', 'Confirm Discard', 'pri discard-action']); if (P.only) btns.push(['botpick', 'Pick for me']); }
   else if (P && P.kind === 'dmg') {
     const picked = S.picks.filter(u => P.cands.includes(u)), r = RB.dmgSplit(P, picked);
     msg = `${esc(P.label)} <small>Tap ${P.role === 'att' ? 'attackers' : 'defenders'} in the order to deal damage. Each one takes lethal before the next${picked.length ? ` · ${r.left > 0 ? r.left + ' left to assign' : 'all assigned'}` : ''}${Object.values(P.tier).includes(0) ? ' · Tank units first' : ''}${Object.values(P.tier).includes(2) ? ' · Backline units last' : ''}</small>`;
@@ -3700,8 +3679,8 @@ function barHtml() {
   else if (P && P.kind === 'equip') { msg = esc(P.label); btns.push(['confirm', 'Attach', 'pri']); }
   else if (P && P.kind === 'choice') { msg = esc(P.label); (P.options || []).forEach((o, i) => btns.push(['choice', esc(o), i ? '' : 'pri', false, i])); }
   else if (P && P.kind === 'bfpick') msg = 'Choose your battlefield';
-  else if (G.prio) { const ch = chainTargets(G); msg = `Respond to ${esc(top)}?${ch.length ? ` <small>It chose ${esc(ch.map(u => card(G.O[u].c).name.split(',')[0]).join(', '))}</small>` : ''} <small>Reactions only</small>`; btns.push(['pass', 'Pass', 'pri']); }
-  else if (G.sd) { msg = `${G.sd.combat ? 'Combat' : 'Showdown'} at ${esc(card(G.bfs[G.sd.bf].c).name)} <small>play an Action or Reaction, or pass</small>`; btns.push(['pass', 'Pass', 'pri']); }
+  else if (G.prio) { const ch = chainTargets(G); msg = `Respond to ${esc(top)}?${ch.length ? ` <small>It chose ${esc(ch.map(u => card(G.O[u].c).name.split(',')[0]).join(', '))}</small>` : ''} <small>Reactions only</small>`; btns.push(['pass', 'Pass Priority', 'pri']); }
+  else if (G.sd) { msg = `${G.sd.combat ? 'Combat' : 'Showdown'} at ${esc(card(G.bfs[G.sd.bf].c).name)} <small>play an Action or Reaction, or pass</small>`; btns.push(['pass', 'Pass Priority', 'pri']); }
   else { msg = S.selMode ? `Select units to move together <small>${S.sel.length} selected</small>` : 'Your turn'; btns.push(['end', 'End turn', 'pri'], ['selmode', S.selMode ? 'Done selecting' : 'Move units']); }
   if (G.win === null && !spec && P && P.pi === me && myCanCancel()) btns.unshift(['cancelc', 'Cancel', '', false, undefined, 'Back out of this choice. Nothing is paid.']);
   else if (G.win === null && !spec && S.selMode) btns.push(['cancelc', 'Cancel']);
@@ -4008,10 +3987,10 @@ function openLearn(page) {
 }
 function seeChapter(i) { const c = RiftLearn.CH[i]; if (c && !S.lrn.done.includes(c.id)) { S.lrn.done = S.lrn.done.concat(c.id); store.set('lrndone', S.lrn.done); } }
 // a practice game: 1v1 against the bot with starter decks, tips on, no turn timer, no battlefield pick
-function startPractice() {
+function startPractice(withTips = true) {
   const L = RB.cards().filter(c => c.type === 'L'), by = n => L.find(c => c.name.startsWith(n));
   const a = by('Jinx') || L[0], b = by('Leona') || L.find(c => c !== a);
-  S.coach = true; store.set('coach', true); S.tipSeen = []; store.set('tipseen', []);
+  if (withTips) { S.coach = true; store.set('coach', true); S.tipSeen = []; store.set('tipseen', []); }
   S.mode = 'bot'; S.format = 'duel'; S.match = null;
   const decks = [RB.buildStarter(a.i, 1), RB.buildStarter(b.i, 2)], names = seatNames(2), bots = [false, true];
   S.lastDecks = { decks, names, bots, format: 'duel', target: 8 };
@@ -4090,7 +4069,7 @@ function openCard(uid) {
       const label = (op.reveal ? `Reveal and play${where ? ' at ' + where : ''} (free)` : op.hide ? `Hide face down at ${where}` : c.type === 'S' ? (op.flow ? 'Cast with Flow (then it’s banished)' : 'Cast') : `Play to ${where}${op.accel ? ' · Accelerate (enters ready)' : ''}`) + extra;
       const cost = op.reveal ? '' : RB.planPay(G, me, RB.playCost(G, me, o, op.accel, op.hide, op.addl, op.repeat, op));
       S.sheetOpts.push({ t: 'play', uid, ...op });
-      opts.push(`<button class="btn ${opts.length ? '' : 'pri'}" data-act="sopt" data-i="${S.sheetOpts.length - 1}">${esc(label)}${cost ? ` <span class="muted" style="font-weight:400">— ${cost.exhaust.length} exhaust${cost.recycle.length ? ', recycle ' + recycleNames(G, me, cost.recycle) : ''}</span>` : ''}</button>`);
+      opts.push(`<button class="btn play-action ${opts.length ? '' : 'pri'}" data-act="sopt" data-i="${S.sheetOpts.length - 1}">${esc(label)}${cost ? ` <span class="muted" style="font-weight:400">— ${cost.exhaust.length} exhaust${cost.recycle.length ? ', recycle ' + recycleNames(G, me, cost.recycle) : ''}</span>` : ''}</button>`);
     }
     const mv = RB.moveOptions(G, me, uid);
     for (const d of mv) { S.sheetOpts.push({ t: 'move', uids: [uid], dest: d }); opts.push(`<button class="btn" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Move to ${esc(d === 'base' ? 'base' : card(G.bfs[d].c).name)}</button>`); }
@@ -4469,6 +4448,7 @@ document.addEventListener('click', async e => {
       seeChapter(i); S.lrn.page = i; S.lrn.quick = false; closeSheet(); render(); window.scrollTo(0, 0); return; }
     case 'lrngloss': if (t.dataset.in || S.view === 'game') { openLearn('gloss'); return; } S.lrn.page = 'gloss'; render(); window.scrollTo(0, 0); return;
     case 'lrnquick': { S.lrn.quick = !S.lrn.quick; render(); const q = $('#lrnquick'); if (q && S.lrn.quick) q.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    case 'arenastart': if (S.net) { toast('Leave the room first.'); return; } startPractice(false); return;
     case 'lrnpractice': if (S.net) { toast('Leave the room first.'); return; } startPractice(); return;
     case 'lrnkw': if (window.RiftLearn) { openSheet(RiftLearn.kwSheet(t.dataset.k)); S.sheetKind = 'learn'; } return;
     case 'kwtip': if (window.RiftLearn) toast(`${t.dataset.k}: ${RiftLearn.kwDef(t.dataset.k)}`, 5000); return;

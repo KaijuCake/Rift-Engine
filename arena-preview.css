@@ -1,0 +1,94 @@
+/* Arena preview skin. Layout and turn controls are still owned by the match UI. */
+:root {
+  color-scheme: dark;
+  --bg: #131110; --felt: #1c1916; --felt2: #151311;
+  --panel: #23201b; --panel2: #30281f; --line: #65503a;
+  --ink: #fff0d5; --mute: #c8b69c; --acc: #8ad9c0; --accInk: #13251e;
+  --glow: #8ad9c044; --arena-gold: #ffd28a; --arena-brass: #a87946;
+  --arena-coal: #0d0c0b; --arena-shadow: #0009; --arena-glass: #18120de8;
+  --arena-shade: #100d0b66; --arena-clear: #0000;
+  --arena-amber: #8e491d; --arena-green: #23694e; --arena-red: #a33932;
+  --arena-red-ink: #ffb2a5;
+  --arena-title: Georgia, serif;
+  --arena-art: url(img/arena-terrain.jpg);
+}
+.arena-hero {
+  background:
+    linear-gradient(90deg, var(--arena-coal), var(--arena-glass) 34%, var(--arena-shade) 66%),
+    var(--arena-art) center 38% / cover;
+  border-bottom: 1px solid var(--arena-brass);
+}
+.arena-hero .in { display: block; padding-block: clamp(35px, 8vw, 105px); }
+.arena-hero h1 { font: 500 clamp(38px, 6vw, 76px)/1 var(--arena-title); overflow-wrap: break-word; }
+.arena-hero p { color: var(--ink); }
+body:has(.arena-hero) .top { border-color: var(--line); }
+.game, .game .table {
+  background: radial-gradient(ellipse at 50% 24%, var(--panel2), var(--arena-coal) 90%);
+}
+.game .table::before {
+  box-shadow: inset 0 0 0 1px var(--line), inset 0 0 0 4px var(--arena-coal);
+}
+.game .turnbar, .game .hud, .game .side-log {
+  background: linear-gradient(var(--panel2), var(--felt2));
+  border-color: var(--line);
+}
+.game .arena::before { opacity: .24; }
+.game .bf {
+  border: 1px solid var(--arena-brass);
+  box-shadow: 0 5px 0 var(--arena-shadow);
+}
+.game .bf.terrain[data-arena-floor] {
+  background:
+    linear-gradient(var(--arena-shade), var(--arena-clear) 34%, var(--arena-clear) 64%, var(--arena-shade)),
+    var(--arena-art) 0% 50% / 200% 100%;
+}
+.game .bf.terrain[data-arena-floor="pit"] { background-position: center, right center; }
+.game .bf[data-arena-floor] .tfx :is(.tliq,.tglow,.trune,.tbrush,.trays) { display: none; }
+.game .bf .band {
+  background: linear-gradient(90deg, var(--arena-glass), var(--arena-shade));
+  border-block: 1px solid var(--line);
+}
+.game .bf .band button:not(.use) {
+  color: var(--ink);
+  font: 500 clamp(14px, 1.5vw, 21px)/1.15 var(--arena-title);
+}
+.game .bf.sd {
+  border-color: var(--arena-gold);
+  box-shadow: 0 0 0 1px var(--arena-gold), 0 0 18px var(--arena-amber);
+  animation: none;
+}
+.game .bf.sd .pill:not(.ctl):not(.use) {
+  background: var(--arena-amber);
+  color: var(--arena-gold);
+}
+.game .handbar {
+  background: linear-gradient(var(--panel2), var(--arena-coal));
+  border: 1px solid var(--line);
+  border-top-color: var(--arena-brass);
+  border-radius: 9px;
+}
+.bar {
+  background: linear-gradient(var(--panel2), var(--arena-coal));
+  border-color: var(--arena-brass);
+  box-shadow: 0 -7px 22px var(--arena-shadow);
+}
+.bar .btn, .arena-hero .btn, #sheet .btn { border-radius: 6px; }
+.bar .btn.pri, .arena-hero .btn.pri, .cover .btn.pri, #sheet .btn.pri {
+  --action-ink: var(--arena-gold);
+  --action-face: var(--arena-amber);
+  background: linear-gradient(var(--action-face), var(--arena-coal));
+  border: 1px solid var(--action-ink);
+  box-shadow: inset 0 0 0 2px var(--arena-coal), inset 0 0 0 3px var(--arena-brass), 0 3px 0 var(--arena-shadow);
+  color: var(--action-ink);
+  font-weight: 700;
+}
+#sheet .btn.pri.play-action {
+  --action-ink: var(--acc);
+  --action-face: var(--arena-green);
+}
+.bar .btn.pri.discard-action {
+  --action-ink: var(--arena-red-ink);
+  --action-face: var(--arena-red);
+}
+.bar .btn.pri:hover:enabled, .arena-hero .btn.pri:hover:enabled, #sheet .btn.pri:hover:enabled { filter: brightness(1.18); }
+.bar .btn.pri:active:enabled, .arena-hero .btn.pri:active:enabled, #sheet .btn.pri:active:enabled { transform: translateY(2px); }
