@@ -423,3 +423,15 @@
   }
   #sheet:has(.match-menu) .bg { background: var(--arena-shade); }
 }
+
+
+/* One opposing player mat on phones; the shared battlefield still shows every seat. */
+.opponent-switch { display: none; }
+@media (max-width: 720px) {
+  .opps { gap: 3px; }
+  .opps > .side[data-opponent-selected="false"] { display: none; }
+  .opps > .side[data-opponent-selected="true"] { opacity: 1; filter: none; }
+  .opponent-switch { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 4px; }
+  .opponent-caption { color: var(--mute); font-size: 13px; }
+  .opponent-switch .btn { min-height: 44px; }
+}

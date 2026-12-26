@@ -10,7 +10,7 @@ const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading
   mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), pts: store.get('pts', 'std'), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
-  preview: null, previewName: '', importText: '', tempDeck: null, deckTab: store.get('decktab', 'build'), bd: null, gl: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
+  opponentView: null, preview: null, previewName: '', importText: '', tempDeck: null, deckTab: store.get('decktab', 'build'), bd: null, gl: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
 /* an Equipment's might bonus right now: its printed bonus, plus Brutalizer's +2 on the turn it was attached */
 const eqBon = g => (g.eqB || 0) + (card(g.c).name === 'Brutalizer' && S.G && g.attTn === S.G.tn ? 2 : 0);
 const sgn = n => (n >= 0 ? '+' : '') + n;
@@ -1396,6 +1396,35 @@ function laneRow(pi, objs, withGear, side) {
   const hero = `<div class="ln-hero">${hudHtml(pi, side)}<div class="ln-cards">${m.lc}${m.piles}</div>${runeRowHtml(pi)}</div>`;
   return `<div class="ln-row ${side}">${side === 'op' ? m.base + hero : hero + m.base}</div>`;
 }
+// The selected player is local UI state. Follow turn changes, not priority
+// passes or ordinary renders, so manual inspection does not immediately snap back.
+function opponentView(G, me, seats, live) {
+  let view = S.opponentView;
+  if (!view || view.gid !== G.gid || view.me !== me || !seats.includes(view.seat)) {
+    view = S.opponentView = { gid: G.gid, me, seat: seats[0], turn: null };
+  }
+  const turn = live ? G.tn + ':' + G.turn : null;
+  if (turn !== view.turn && live && seats.includes(G.turn)) view.seat = G.turn;
+  view.turn = turn;
+  return view;
+}
+function opponentCaption(G, me, seats, q) {
+  const n = seats.indexOf(q);
+  const ally = isAlly(G, q, me) ? ' · Teammate' : '';
+  const active = G.phase === 'main' && G.win === null && G.turn === q ? ' · Active turn' : '';
+  return (n + 1) + '/' + seats.length + ally + active;
+}
+function cycleOpponent(button, G, me) {
+  if (!G || G.P.length < 3) return;
+  const seats = others(G, me), view = opponentView(G, me, seats, G.win === null && G.phase === 'main');
+  view.seat = seats[(seats.indexOf(view.seat) + 1) % seats.length];
+  button.closest('.opps').querySelectorAll('[data-opponent-seat]').forEach(panel => {
+    panel.dataset.opponentSelected = String(+panel.dataset.opponentSeat === view.seat);
+  });
+  const label = button.parentElement.querySelector('.opponent-caption');
+  label.textContent = opponentCaption(G, me, seats, view.seat);
+  label.setAttribute('aria-label', G.names[view.seat] + ', ' + label.textContent);
+}
 function renderGame() {
   const G = S.G; if (!G) { nav('play'); return; }
   const me = humanSeat(); S.me = me; const opps = others(G, me), duel = G.P.length === 2, op = opps[0];
@@ -1403,6 +1432,7 @@ function renderGame() {
   const animate = S.view === 'game' && document.querySelector('#app .table') && !RM();
   const before = animate ? snapAnim() : null;
   const scrolls = saveScrolls();
+  const cycleFocused = document.activeElement?.matches('[data-act="cycleopponent"]');
   const objs = Object.values(G.O);
   const P0 = G.pend;
   S.dmgPrev = P0 && P0.kind === 'dmg' && P0.pi === me && myTurnUI(G, me) && P0.need ? RB.dmgSplit(P0, S.picks.filter(u => P0.cands.includes(u))).res : null;
@@ -1438,22 +1468,27 @@ function renderGame() {
   const handHtml = hand.map((u, k) => cardHtml(G.O[u], cardState(G.O[u]), `--r:${n > 1 ? ((k - (n - 1) / 2) * Math.min(3.5, 20 / n)).toFixed(2) : 0}deg;--lift:${n > 1 ? (Math.pow((k - (n - 1) / 2) / ((n - 1) / 2 || 1), 2) * 0.05).toFixed(3) : 0}`)).join('');
   const live = G.win === null && G.phase === 'main', act = RB.actor(G);
   const sideCls = q => live ? (G.turn === q ? ' act' : act === q ? ' acting' : G.P.length > 2 ? ' idle' : '') : '';
-  const oppSide = q => `<section class="side op${sideCls(q)}" style="--sc:${seatColor(G, q, me)}">${hudHtml(q, 'op')}${runeRowHtml(q)}${matHtml(q, objs, withGear)}
+  const shownOpponent = duel ? op : opponentView(G, me, opps, live).seat;
+  const oppSide = q => `<section class="side op${sideCls(q)}"${duel ? '' : ` data-opponent-seat="${q}" data-opponent-selected="${q === shownOpponent}"`} style="--sc:${seatColor(G, q, me)}">${hudHtml(q, 'op')}${runeRowHtml(q)}${matHtml(q, objs, withGear)}
       ${showOpHand ? `<div class="ophand">${G.P[q].hand.map(u => cardHtml(G.O[u], '')).join('')}</div>` : ''}</section>`;
+  const opponentPanels = duel ? '' : `<div class="opps" style="--k:${opps.length}">
+    <div class="opponent-switch"><span class="opponent-caption" role="status" aria-label="${esc(G.names[shownOpponent] + ', ' + opponentCaption(G, me, opps, shownOpponent))}">${esc(opponentCaption(G, me, opps, shownOpponent))}</span>
+    <button type="button" class="btn sm" data-act="cycleopponent">Next player <span aria-hidden="true">→</span></button></div>
+    ${opps.map(oppSide).join('')}</div>`;
   const match = S.match ? `<div class="matchbar">Game ${S.match.game} of 3 · ${esc(G.names[0])} ${S.match.wins[0]} – ${S.match.wins[1]} ${esc(G.names[1])}</div>` : '';
   const nb = G.bfs.length, cols = lanes ? nb : nb <= 3 ? nb : 2;
   const moveBase = canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : '';
   const tableCls = `table ${duel ? 'duel' : 'multi'}${lanes ? ' lanes' + (S.tilt !== false ? ' tilt' : '') : ''}`;
   const tableStyle = S.csz && S.csz !== 1 ? ` style="--csz:${S.csz}"` : '';
   if (lanes) $('#app').innerHTML = `<div class="game"><div class="${tableCls}"${tableStyle}>
-    ${turnbarHtml()}${match}${duel ? `<section class="side op${sideCls(op)}" style="--sc:${seatColor(G, op, me)}">${laneRow(op, objs, withGear, 'op')}${showOpHand ? `<div class="ophand">${G.P[op].hand.map(u => cardHtml(G.O[u], '')).join('')}</div>` : ''}</section>` : `<div class="opps" style="--k:${opps.length}">${opps.map(oppSide).join('')}</div>`}
+    ${turnbarHtml()}${match}${duel ? `<section class="side op${sideCls(op)}" style="--sc:${seatColor(G, op, me)}">${laneRow(op, objs, withGear, 'op')}${showOpHand ? `<div class="ophand">${G.P[op].hand.map(u => cardHtml(G.O[u], '')).join('')}</div>` : ''}</section>` : opponentPanels}
     <div class="ln-stage"><section class="arena ln-arena n${cols}" style="--nb:${cols}">${bfs}</section></div>
     <section class="side me${sideCls(me)}" style="--sc:var(--acc)">${moveBase}${laneRow(me, objs, withGear, 'me')}</section>
     <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
   </div><aside class="side-log" aria-label="Card history and game log">${sideHtml()}</aside></div>
   ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   else $('#app').innerHTML = `<div class="game"><div class="${tableCls}"${tableStyle}>
-    ${turnbarHtml()}${match}${duel ? oppSide(op) : `<div class="opps" style="--k:${opps.length}">${opps.map(oppSide).join('')}</div>`}
+    ${turnbarHtml()}${match}${duel ? oppSide(op) : opponentPanels}
     <section class="arena n${cols}" style="--nb:${cols}">${bfs}</section>
     <section class="side me${sideCls(me)}" style="--sc:var(--acc)">${matHtml(me, objs, withGear)}${canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : ''}${runeRowHtml(me)}${hudHtml(me, 'me')}</section>
     <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
@@ -1461,6 +1496,7 @@ function renderGame() {
   ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   const ph = performance.now(); document.documentElement.style.setProperty('--ph12', `-${(ph % 1200).toFixed(0)}ms`); document.documentElement.style.setProperty('--ph14', `-${(ph % 1400).toFixed(0)}ms`);
   restoreScrolls(scrolls);
+  if (cycleFocused) $('[data-act="cycleopponent"]')?.focus({ preventScroll: true });
   const dice = $('#app .dice');
   if (dice && typeof RiftDice !== 'undefined') RiftDice.mount(dice, S.rollUntil, diceImpact);
   fixBfArt();
@@ -4506,6 +4542,7 @@ document.addEventListener('click', async e => {
   const act = t.dataset.act;
   if (S.sheetKind === 'match-menu' && t.closest('.match-menu') && act !== 'close') closeSheet();
   switch (act) {
+    case 'cycleopponent': cycleOpponent(t, G, me); return;
     case 'matchmenu': {
       S.matchMenuMarkup = matchMenuHtml();
       openSheet(S.matchMenuMarkup); S.sheetKind = 'match-menu';
