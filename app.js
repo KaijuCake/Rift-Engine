@@ -1210,6 +1210,8 @@ function cardHtml(o, extra, xs) {
   if (o.exh && o.zone !== 'hand') cls.push('exh'); if (o.tok) cls.push('tok'); if (o.fd) cls.push('fd');
   if (S.elderHide && String(o.uid) === S.elderHide.uid && o.zone !== 'hand' && S.elderHide.until + 2500 > Date.now()) cls.push('landing'); // a dragon is still flying in to this card
   if (extra) cls.push(extra);
+  const burrow = S.baronReveal;
+  if (!RM() && burrow?.gid === G.gid && burrow.uid === String(o.uid) && burrow.cardUntil > Date.now()) cls.push('baron-burrowing');
   let mt = '', gear = [], role, mv = '';
   const live = o.zone === 'base' || o.zone === 'bf';
   if ((c.type === 'U' || o.oriU) && !o.fd) {
@@ -1426,7 +1428,7 @@ function renderGame() {
     const sd = G.sd && G.sd.bf === i ? 'sd' : '';
     const ctl = b.ctrl === null ? 'Open' : b.ctrl === me ? (G.names[me] === 'You' ? 'Yours' : poss(G.names[me])) : poss(G.names[b.ctrl]);
     const canGo = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).map(String).includes(String(i)));
-    const terr = S.terrain !== false && !b.token, sc = b.ctrl !== null ? ';--sc:' + seatColor(G, b.ctrl, me) : '';
+    const terr = S.terrain !== false && (!b.token || bc.name === 'Baron Pit'), sc = b.ctrl !== null ? ';--sc:' + seatColor(G, b.ctrl, me) : '';
     const bg = terr ? (sc ? ` style="${sc.slice(1)}"` : '') : S.art && bc.img ? ` style="--bfimg:url('${esc(RB.imgUrl(bc, 900))}')${sc}"` : b.ctrl !== null ? ` style="--sc:${seatColor(G, b.ctrl, me)}"` : '';
     const top = opps.map(q => { const u = atBf(q, i); if (!u.length) return ''; const t = tot(q, i);
       return duel ? u.map(withGear).join('') : `<div class="grp" style="--sc:${seatColor(G, q, me)}"><span class="gl">${esc(G.names[q])}${t ? ' · ' + t : ''}</span>${u.map(withGear).join('')}</div>`; }).join('');
@@ -1676,6 +1678,9 @@ function runAnim(before, skip, replayDeaths = new Set()) {
   let count = 0;
   for (const [u, el] of now) {
     if (count > 60) break;
+    const unit = G.O[u];
+    if (unit?.zone === 'bf' && C_(unit)?.fx.addBf &&
+        (el.classList.contains('baron-burrowing') || (S.bfSeen?.gid === G.gid && unit.bf >= S.bfSeen.n))) continue;
     const b = before.m.get(u), r = el.getBoundingClientRect(); if (!r.width) continue;
     const isBack = el.classList.contains('back');
     if (b) {
@@ -1778,6 +1783,7 @@ function reveal(o) {
    shows the real card. */
 const TERR = { pal: store.get('bfpal3', {}), tried: {}, svg: {} };
 const TERR_THEMES = [
+  [/^Baron Pit$/i, { g: '#2d193d', f: '#160e24', p: '#9b75b8', a: '#c977ff', k: 'dark' }],
   [/treasure|hoard/i, { g: '#b98f2c', f: '#6e4f12', p: '#f4d983', a: '#ffd23f', k: 'sand', gold: true }], // Treasure Hoard: a floor of gold
   [/sand|dune|desert|dais|shurima|tomb|emperor/i, { g: '#b08a52', f: '#7a6a3a', p: '#d9c08a', a: '#f2c94c', k: 'sand' }],
   [/frozen|frost|ice|snow|freljord|peak|targon|star spring/i, { g: '#7f98a8', f: '#4d6a7a', p: '#dfe9ee', a: '#9fe3ff', k: 'snow' }],
@@ -1905,6 +1911,7 @@ function terrPlant(R, C, kind, x, y, r) {
 }
 // the static floor picture
 function terrFloorSvg(c) {
+  if (c.name === 'Baron Pit') return craterSvg(TERR_W, TERR_H, 134, 72).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ');
   const G = terrGeo(c), C = terrCols(c), k = C.k, R = terrRng(c.i * 17 + 3), r = G.r, W = TERR_W, H = TERR_H;
   const reliefF = k === 'sand' ? '.008 .05' : k === 'snow' ? '.02' : k === 'lava' || k === 'dark' ? '.05' : '.035';
   let s = terrOpen(`<defs>${terrBlur('sb', 5)}${terrBlur('b2', 2)}${terrBlur('b10', 12)}`
@@ -2213,11 +2220,15 @@ function bfIntro(i, before) {
   if (!bfEl) return;
   const pi = baron.own, prev = before.m.get(String(baron.uid));
   const src = prev ? prev.r : before.piles['hand' + pi] || { left: innerWidth / 2 - 40, top: innerHeight - 140, width: 80, height: 112 };
-  const html = prev ? prev.html : cardEl ? cardEl.outerHTML : '';
+  const html = cardHtml(baron);
   const dst = bfEl.getBoundingClientRect(), D = center(dst);
   const layer = document.createElement('div'); layer.className = 'fxl'; document.body.appendChild(layer);
   const T_DIG = 700, T_RUN = 900, T_UP = T_DIG + T_RUN;
-  S.baronReveal = { uid: String(baron.uid), gid: G.gid, until: Date.now() + T_UP + 550 };
+  const entrance = S.baronReveal = { uid: String(baron.uid), gid: G.gid,
+    cardUntil: Date.now() + T_UP + 280, until: Date.now() + T_UP + 1180 };
+  setTimeout(() => {
+    if (S.baronReveal === entrance) document.querySelector(`#app .cd[data-u="${baron.uid}"]`)?.classList.remove('baron-burrowing');
+  }, T_UP + 280);
   setTimeout(() => layer.remove(), T_UP + 2900);
   S.rimHold = Date.now() + T_UP + 1500; S.fxHold = Math.max(S.fxHold || 0, Date.now() + T_UP + 1600); pitRims();
   for (const el of [bfEl, cardEl]) if (el && el.getAnimations) for (const a of el.getAnimations()) a.cancel();

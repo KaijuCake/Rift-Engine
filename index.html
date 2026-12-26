@@ -339,7 +339,9 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .cd.tok{outline:1.5px dashed var(--mute);outline-offset:-4px}
 .cd.fd,.cd.back{background:repeating-linear-gradient(45deg,#1b4547 0 6px,#133436 6px 12px);box-shadow:0 0 0 1px #3a6a68,0 4px 8px rgba(0,0,0,.35)}
 .cd.fd .nm,.cd.back .nm{color:#9cc}
-.cd.back::before{content:"";position:absolute;inset:32% 27%;background:var(--acc);opacity:.45;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.cd.back{background:#073854 url("img/main-deck-back.png") center/100% 100% no-repeat}
+.cd.back .nm{text-shadow:0 1px 3px #000}
+.cd.baron-burrowing{visibility:hidden}
 .cd.tgt{box-shadow:0 0 0 3px var(--acc),0 0 16px var(--acc);animation:pulse 1.2s infinite;animation-delay:var(--ph12,0s)}
 .cd.chosen{box-shadow:0 0 0 3px #e2483d,0 0 18px rgba(226,72,61,.85);animation:pulse 1.2s infinite}
 .cd.chosen::before{content:"";position:absolute;inset:50% auto auto 50%;width:46%;aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid #e2483d;border-radius:50%;box-shadow:inset 0 0 0 4px rgba(0,0,0,.25),0 0 10px rgba(226,72,61,.8);background:radial-gradient(circle,#e2483d 0 9%,transparent 10%);pointer-events:none;z-index:6;opacity:.9}
@@ -548,6 +550,7 @@ body:has(.endc) .sheet{z-index:70} /* sideboard and log sheets open over the end
 .bf.terrain .band{background:linear-gradient(90deg,rgba(6,22,24,.8),rgba(6,22,24,.35) 55%,rgba(6,22,24,.1));backdrop-filter:none;border-block-color:rgba(255,255,255,.14)}
 .lanes .bf.terrain{background:linear-gradient(180deg,rgba(4,14,16,.45),rgba(4,14,16,.1) 30%,rgba(4,14,16,.1) 70%,rgba(4,14,16,.45)),var(--terr) center/cover no-repeat #1b2622}
 .bf.terrain .tot,.bf.terrain .empty{text-shadow:0 1px 3px #000}
+.bf.terrain.voidpit{background:var(--terr) center/100% 100% no-repeat,radial-gradient(ellipse at center,#542573,#241433 60%,#110d1c)}
 /* terrain: moving layers over the floor picture (transform and opacity only) */
 .bf.terrain>.half,.bf.terrain>.band,.bf.terrain>.go{position:relative;z-index:1}.bf.terrain>.go{position:absolute;z-index:3}
 .tfx{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;border-radius:inherit;container-type:size}
