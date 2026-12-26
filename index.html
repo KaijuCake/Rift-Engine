@@ -129,7 +129,8 @@ body.ingame .top,body.ingame .foot{display:none}
 .foot{border-top:1px solid var(--line);padding:22px max(4vw,14px) 40px;font-size:13px;color:var(--mute);max-width:1180px;margin:0 auto}
 </style>
 <header class="top">
-  <a class="brand cn" href="#play" data-nav="play"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 29 9.5v13L16 30 3 22.5v-13z" fill="none" stroke="var(--acc)" stroke-width="2"/><path d="M16 9l6 3.5v7L16 23l-6-3.5v-7z" fill="var(--acc)"/></svg><span>Rift Engine</span></a>
+  <a class="brand cn" href="#play" data-nav="play" aria-label="Rift Engine"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 29 9.5v13L16 30 3 22.5v-13z" fill="none" stroke="var(--acc)" stroke-width="2"/><path d="M16 9l6 3.5v7L16 23l-6-3.5v-7z" fill="var(--acc)"/></svg><span>Rift Engine</span></a>
+  <span class="online-count" role="status" aria-label="Checking online count" title="Checking online count"><span id="online-total">–</span><span class="online-label">online</span></span>
   <nav class="nav" aria-label="Sections">
     <button data-nav="play" aria-current="true">Play</button>
     <button data-nav="decks">Decks</button>
@@ -976,9 +977,10 @@ button.pool .pe{font-weight:800;color:var(--acc)}
 .bdmsgs .msg{font-size:13px}
 @media(max-width:860px){.bdwrap{grid-template-columns:minmax(0,1fr)}.bdeck{order:-1;top:64px;z-index:5;max-height:34vh;box-shadow:0 8px 20px rgba(0,0,0,.25)}.glsel{grid-template-columns:1fr 1fr}.glsel label:first-child{grid-column:1/-1}.glgrid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}}
 </style>
-<link rel="stylesheet" href="arena-preview.css?v=table-d20">
+<link rel="stylesheet" href="arena-preview.css?v=presence">
 <script src="engine.js"></script>
-<script src="net.js"></script>
+<script src="net.js?v=presence"></script>
+<script src="presence.js"></script>
 <script src="learn.js"></script>
 <script src="dice.js"></script>
 <script src="app.js"></script>

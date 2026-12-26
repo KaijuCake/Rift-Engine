@@ -11,6 +11,39 @@
   --arena-red-ink: #ffb2a5;
   --arena-title: Georgia, serif;
 }
+.online-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border: 1px solid #88b69b33;
+  border-radius: 20px;
+  font: 600 13px/1.2 Barlow, sans-serif;
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.online-count::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: #84938e;
+}
+.online-count.live { color: var(--acc); background: #4dfdb30a; }
+.online-count.live::before { background: var(--acc); box-shadow: 0 0 7px #60ffaf88; }
+@media (max-width: 680px) {
+  .online-label { display: none; }
+  .top { gap: 8px; padding-inline: 10px; }
+  .online-count { padding: 4px 6px; }
+  .nav button { padding-inline: 7px; }
+}
+@media (max-width: 510px) {
+  .brand span { display: none; }
+  .nav button { padding-inline: 5px; font-size: 14px; }
+  .nav .gear { padding-inline: 6px; }
+}
 .game, .game .table {
   background: radial-gradient(ellipse at 50% 24%, var(--panel2), var(--arena-coal) 90%);
 }
