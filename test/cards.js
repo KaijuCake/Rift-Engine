@@ -2814,4 +2814,17 @@ for (const dest of [0, 'base']) {
   check(G.O[top[1]].zone === 'hand' && G.O[top[0]].zone === 'trash' && G.O[top[2]].zone === 'trash',
     'Lightning Rush draws the chosen card and trashes the rest');
 }
+{
+  const G = setup(), anthem = give(G, 0, 'Raucous Anthem');
+  const base = give(G, 0, 'Mega-Mech', 'base');
+  const field = atBf(give(G, 0, 'Mega-Mech', 'base'), 0);
+  const ready = give(G, 0, 'Mega-Mech', 'base');
+  const enemy = atBf(give(G, 1, 'Mega-Mech', 'base'), 0);
+  base.exh = field.exh = enemy.exh = true;
+  payFor(G, 0, anthem);
+  check(cast(G, 0, anthem), 'Raucous Anthem can be played'); settleChain(G);
+  check(!G.pend && [base, field, ready].every(o => !o.exh && o.tmp === 3),
+    'Raucous Anthem readies and buffs all controlled units, including ready units');
+  check(enemy.exh && !enemy.tmp, 'Raucous Anthem leaves opposing units alone');
+}
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

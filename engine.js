@@ -111,6 +111,10 @@ const TG = (side, kinds, more) => Object.assign({ side, where: 'any', kinds, all
 const GOLD = n => ({ op: 'gearToken', n: n || 1, name: 'Gold', ready: false });
 const unman = (fx, re) => { fx.manual = fx.manual.filter(x => !re.test(x)); };
 const CFX = {
+  'Raucous Anthem': { when: /ready your units and give them/i, f: fx => {
+    const units = TG('own', ['U'], { all: true });
+    fx.play = [{ op: 'ready', t: units }, { op: 'might', n: 3, t: units }];
+  } },
   'Stoic Ferryman': { when: /move another unit you control here to your base/i, f: fx => {
     fx.play = [{ op: 'moveU', dest: 'base', cond: 'selfAtBf',
       t: TG('own', ['U'], { where: 'hereBf', upTo: true, notSelf: true }),
