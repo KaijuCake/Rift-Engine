@@ -1255,7 +1255,7 @@ function cardState(o) {
   }
   if (P && P.pi === me && myTurnUI(G, me)) {
     if ((P.kind === 'target' || P.kind === 'equip' || P.kind === 'dmg') && (P.cands || []).includes(o.uid)) return S.picks.includes(o.uid) ? 'pick' : P.sameLocation && S.picks.length && !RB.sameLocation(o, G.O[S.picks[0]]) ? '' : 'tgt';
-    if (P.kind === 'discard' && o.zone === 'hand' && o.own === me && discardOk(P, o)) return S.picks.includes(o.uid) ? 'pick' : 'tgt';
+    if (P.kind === 'discard' && o.zone === 'hand' && o.own === me && discardOk(P, o)) return S.picks.includes(o.uid) ? 'pick discard-pick' : 'tgt';
     if (P.kind === 'dest' && o.uid === P.uid) return 'pick';
     return '';
   }
