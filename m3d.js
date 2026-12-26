@@ -162,7 +162,13 @@ function pick(clips, want, fallback) {
 
 function build(inst, g) {
   const obj = T.cloneSkinned(g.scene);
-  obj.traverse(o => { o.frustumCulled = false; if (o.material) o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); });
+  const materialFor = m => inst.spec.shadow
+    ? new T.MeshBasicMaterial({ color: 0x000000, opacity: .86, transparent: true, side: m.side })
+    : m.clone();
+  obj.traverse(o => {
+    o.frustumCulled = false;
+    if (o.material) o.material = Array.isArray(o.material) ? o.material.map(materialFor) : materialFor(o.material);
+  });
   obj.position.set(-g.fit.x, -g.fit.y, -g.fit.z);
   const root = new T.Group(), view = new T.Group(), facing = new T.Group();
   root.visible = false;
@@ -269,7 +275,7 @@ export function sync(list, animate = true) {
   }
   for (const x of list) {
     const uid = String(x.uid); let inst = st.insts.get(uid);
-    if (inst && (inst.url !== x.url || inst.leaving || inst.dying)) { drop(inst); inst = null; }
+    if (inst && (inst.url !== x.url || inst.spec.shadow !== x.spec.shadow || inst.leaving || inst.dying)) { drop(inst); inst = null; }
     if (inst) {
       if (inst.marker && x.friendly !== inst.friendly) inst.marker.classList.toggle('friendly', x.friendly);
       if (inst.blade) inst.blade.visible = !!x.reforged;
