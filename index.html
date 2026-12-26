@@ -353,17 +353,6 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 @keyframes pulse{50%{box-shadow:0 0 0 3px var(--acc),0 0 24px var(--acc)}}
 .cd.attached{width:calc(var(--cw) * .7);height:calc(var(--ch) * .7);margin-left:calc(var(--cw) * -.32);z-index:-1}
 .slot .cd.small{width:calc(var(--cw) * .92);height:calc(var(--ch) * .92)}
-/* roll for turn */
-.dice{display:flex;gap:clamp(18px,6vw,60px);justify-content:center;align-items:flex-end;margin:18px 0 8px}
-.die{display:grid;justify-items:center;gap:8px}
-.die svg{width:clamp(92px,22vw,130px);height:auto;filter:drop-shadow(0 10px 18px rgba(0,0,0,.45))}
-.die .num{font:800 46px "Barlow Condensed","Arial Narrow",sans-serif}
-.die.win svg path.face{fill:var(--acc)}
-.die.win .num{fill:var(--accInk)}
-.die b{font:700 20px "Barlow Condensed","Arial Narrow",sans-serif}
-.die small{color:var(--mute)}
-.die.rolling svg{animation:tumble .18s linear infinite}
-@keyframes tumble{0%{transform:rotate(0)}50%{transform:rotate(14deg) translateY(-6px)}100%{transform:rotate(0)}}
 /* hand fan: gentle arc, cards rise on hover */
 .hand .cd{transform:rotate(var(--r,0deg)) translateY(calc(var(--hh) * var(--lift,0)));transform-origin:50% 130%}
 .hand .cd:hover,.hand .cd.pick,.hand .cd.tgt{transform:translateY(-12px) rotate(0) scale(1.06);z-index:5}
@@ -635,14 +624,12 @@ body:has(.endc) .sheet{z-index:70} /* sideboard and log sheets open over the end
 .dragghost .cd{width:100%!important;height:100%!important;margin:0!important;transform:none!important}
 [data-drop].droppable{outline:2px dashed color-mix(in srgb,var(--acc) 80%,transparent);outline-offset:-4px}
 [data-drop].dropover{outline:3px solid var(--acc);box-shadow:0 0 0 2px var(--acc),0 0 30px var(--glow)}
-/* battlefield choice and multi-player dice */
+/* battlefield choice */
 .bftiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;text-align:left}
 .bftile{display:grid;gap:6px;align-content:start;padding:8px;border-radius:14px;border:1px solid var(--line);background:var(--panel);transition:transform .15s,border-color .15s}
 .bftile img{width:100%;aspect-ratio:1.82;object-fit:cover;object-position:50% 86%;border-radius:10px;display:block}
 .bftile span{font-size:22px}.bftile small{color:var(--mute);font-size:13px;line-height:1.35}
 .bftile:hover{border-color:var(--acc);transform:translateY(-3px)}
-.dice{flex-wrap:wrap}
-.dice.n3 .die svg,.dice.n4 .die svg{width:clamp(72px,15vw,112px)}
 
 /* this round: whose turn, the clock, recent plays, damage order, empower, gear, trash, undo votes, pool, predict */
 .turnbar{position:sticky;top:0;z-index:25;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 12px;border-radius:12px;background:color-mix(in srgb,var(--felt) 82%,transparent);backdrop-filter:blur(8px);box-shadow:0 0 0 2px var(--sc),0 6px 18px rgba(0,0,0,.35)}
@@ -989,10 +976,11 @@ button.pool .pe{font-weight:800;color:var(--acc)}
 .bdmsgs .msg{font-size:13px}
 @media(max-width:860px){.bdwrap{grid-template-columns:minmax(0,1fr)}.bdeck{order:-1;top:64px;z-index:5;max-height:34vh;box-shadow:0 8px 20px rgba(0,0,0,.25)}.glsel{grid-template-columns:1fr 1fr}.glsel label:first-child{grid-column:1/-1}.glgrid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}}
 </style>
-<link rel="stylesheet" href="arena-preview.css?v=deck-crop">
+<link rel="stylesheet" href="arena-preview.css?v=table-d20">
 <script src="engine.js"></script>
 <script src="net.js"></script>
 <script src="learn.js"></script>
+<script src="dice.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

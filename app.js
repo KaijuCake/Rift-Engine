@@ -1400,7 +1400,6 @@ function renderGame() {
   const G = S.G; if (!G) { nav('play'); return; }
   const me = humanSeat(); S.me = me; const opps = others(G, me), duel = G.P.length === 2, op = opps[0];
   if (!S.net && S.mode === 'hot' && !G.bots[me] && S.coverFor !== me && G.win === null && RB.actor(G) === me) { S.cover = true; S.coverFor = me; }
-  if (G.roll && !G.roll.chosen && S.rollKey !== rollKey()) startRoll(); // before drawing, so the dice show rolling from the first frame
   const animate = S.view === 'game' && document.querySelector('#app .table') && !RM();
   const before = animate ? snapAnim() : null;
   const scrolls = saveScrolls();
@@ -1420,13 +1419,12 @@ function renderGame() {
     const sd = G.sd && G.sd.bf === i ? 'sd' : '';
     const ctl = b.ctrl === null ? 'Open' : b.ctrl === me ? (G.names[me] === 'You' ? 'Yours' : poss(G.names[me])) : poss(G.names[b.ctrl]);
     const canGo = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).map(String).includes(String(i)));
-    const terr = S.terrain !== false && (!b.token || bc.name === 'Baron Pit'), sc = b.ctrl !== null ? ';--sc:' + seatColor(G, b.ctrl, me) : '';
+    const terr = S.terrain !== false, sc = b.ctrl !== null ? ';--sc:' + seatColor(G, b.ctrl, me) : '';
     const bg = terr ? (sc ? ` style="${sc.slice(1)}"` : '') : S.art && bc.img ? ` style="--bfimg:url('${esc(RB.imgUrl(bc, 900))}')${sc}"` : b.ctrl !== null ? ` style="--sc:${seatColor(G, b.ctrl, me)}"` : '';
     const top = opps.map(q => { const u = atBf(q, i); if (!u.length) return ''; const t = tot(q, i);
       return duel ? u.map(withGear).join('') : `<div class="grp" style="--sc:${seatColor(G, q, me)}"><span class="gl">${esc(G.names[q])}${t ? ' · ' + t : ''}</span>${u.map(withGear).join('')}</div>`; }).join('');
     const t1 = duel ? tot(op, i) : 0, t2 = tot(me, i);
-    const floor = terr && (duel || bc.name === 'Baron Pit') ? ` data-arena-floor="${i === 1 || bc.name === 'Baron Pit' ? 'pit' : 'court'}"` : '';
-    return `<section class="bf ${cls} ${sd} ${terr ? 'terrain ' + terrClass(bc) : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}${terrTheme(bc).gold ? ' goldbf' : ''}" data-bfi="${i}" data-drop="${i}"${bg}${floor} aria-label="${esc(bc.name)}">${terr ? terrainFx(bc) : ''}
+    return `<section class="bf ${cls} ${sd} ${terr ? 'terrain ' + terrClass(bc) : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}${terrTheme(bc).gold ? ' goldbf' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">${terr ? terrainFx(bc) : ''}
       <div class="half op-side">${top || LS}${t1 ? `<span class="tot t1">${t1} might</span>` : ''}</div>
       <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${bfUse.includes(i) ? `<button class="pill use" data-bf="${i}" aria-label="Use ${esc(bc.name)}">Use</button>` : ''}${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
       <div class="half my-side">${atBf(me, i).map(withGear).join('') || LS}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
@@ -1463,6 +1461,8 @@ function renderGame() {
   ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   const ph = performance.now(); document.documentElement.style.setProperty('--ph12', `-${(ph % 1200).toFixed(0)}ms`); document.documentElement.style.setProperty('--ph14', `-${(ph % 1400).toFixed(0)}ms`);
   restoreScrolls(scrolls);
+  const dice = $('#app .dice');
+  if (dice && typeof RiftDice !== 'undefined') RiftDice.mount(dice, S.rollUntil, diceImpact);
   fixBfArt();
   logBottom();
   refreshMatchMenu();
@@ -1771,10 +1771,8 @@ function reveal(o) {
   g.animate([{ opacity: 0, transform: 'translate(-50%,-50%) perspective(800px) rotateY(90deg) scale(.7)' }, { opacity: 1, transform: 'translate(-50%,-50%) perspective(800px) rotateY(0) scale(1)', offset: 0.25 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.8 }, { opacity: 0, transform: 'translate(-50%,-60%) scale(.9)' }], { duration: 1700, easing: EASE, fill: 'forwards' }).onfinish = () => g.remove();
 }
 /* ------------------------------------------------------------ battlefield terrain
-   Each battlefield on the board is drawn as an original top-down arena floor (ground, a stone lane, brush, rocks, water)
-   instead of its card art. The colors come from the card's own art when the browser can read it, and otherwise from a
-   theme guessed from the battlefield's name, so each floor stays on theme with its card. Tapping the battlefield still
-   shows the real card. */
+   Frame the card's illustration with a playing surface and effects in its own colors.
+   The procedural floor remains underneath for image-free play and failed loads. */
 const TERR = { pal: store.get('bfpal3', {}), tried: {}, svg: {} };
 const TERR_THEMES = [
   [/^Baron Pit$/i, { g: '#2d193d', f: '#160e24', p: '#9b75b8', a: '#c977ff', k: 'dark' }],
@@ -2089,7 +2087,8 @@ function terrainFx(c) {
     TERR_FX[c.i] = { k, pt, h };
   }
   const f = TERR_FX[c.i];
-  return `<div class="tfx k-${f.k} p-${f.pt}" style="--t0:${(-(performance.now() / 1000) % 3600).toFixed(2)}s" aria-hidden="true">${f.h}</div>`;
+  const scene = S.art && c.img ? `<div class="terrain-scene">${img(c, 1039)}</div>` : '';
+  return `<div class="tfx k-${f.k} p-${f.pt}" style="--gleam:${mixC(bfPalette(c).a, '#fff', .42)};--t0:${(-(performance.now() / 1000) % 3600).toFixed(2)}s" aria-hidden="true">${scene}${f.h}</div>`;
 }
 // kept for anything that still asks for the floor picture by itself
 function terrainSvg(c) { return terrSvgUrl(terrFloorSvg(c)); }
@@ -3746,31 +3745,54 @@ function refreshMatchMenu() {
   $('#sheetPn').innerHTML = markup;
   ($(`.match-menu [data-act="${action}"]:not(:disabled)`) || $('#match-menu-title')).focus({ preventScroll: true });
 }
-const DIE = (n, cls, id) => `<svg viewBox="0 0 100 100" aria-hidden="true"><path class="face" d="M50 3 93 27.5v45L50 97 7 72.5v-45z" fill="#163f42" stroke="#5fe0d3" stroke-width="3"/><path d="M50 3 27 40h46zM27 40 7 72.5M73 40l20 32.5M27 40 50 97l23-57" fill="none" stroke="#5fe0d3" stroke-opacity=".35" stroke-width="2"/><text class="num" ${id ? `id="${id}"` : ''} x="50" y="66" text-anchor="middle" fill="#fff">${n}</text></svg>`;
-function rollKey() { const G = S.G; return G && G.roll ? G.roll.r.join('-') + '|' + G.names.join('|') + '|' + (G.log[0] ? G.log[0].t : '') : ''; }
-function startRoll() {
-  const G = S.G; S.rollKey = rollKey(); S.rollUntil = RM() ? 0 : Date.now() + 1400;
-  if (!S.rollUntil) return;
-  clearInterval(S.rollIv);
-  S.rollIv = setInterval(() => {
-    const ds = document.querySelectorAll('[id^="die"]');
-    if (Date.now() >= S.rollUntil || S.view !== 'game') { clearInterval(S.rollIv); if (S.view === 'game') renderGame(); return; }
-    ds.forEach(d => { d.textContent = 1 + Math.floor(Math.random() * 20); });
-  }, 70);
+// The engine has already resolved all ties. Animate only the public, final roll.
+function startRoll(G) {
+  const key = G.gid + '|' + G.roll.r.join('-');
+  if (S.rollKey === key) return;
+  S.rollKey = key;
+  clearTimeout(S.rollTimer);
+  S.rollUntil = 0;
+  if (RM() || typeof RiftDice === 'undefined') return;
+  const duration = RiftDice.duration(G.P.length);
+  S.rollUntil = Date.now() + duration;
+  S.rollTimer = setTimeout(() => {
+    S.rollUntil = 0;
+    if (S.view === 'game' && S.G?.phase === 'roll') renderGame();
+  }, duration);
+}
+function diceImpact(bounce, slot) {
+  const ctx = audio();
+  if (!ctx || ctx.state !== 'running') return;
+  const time = ctx.currentTime, gain = ctx.createGain();
+  const click = ctx.createBufferSource(), filter = ctx.createBiquadFilter();
+  click.buffer = noiseBuf(ctx, .055, false);
+  filter.type = 'bandpass';
+  filter.frequency.value = 1100 + slot * 270 + bounce * 170;
+  filter.Q.value = 2;
+  gain.gain.setValueAtTime(.42 / bounce, time);
+  gain.gain.exponentialRampToValueAtTime(.001, time + .05);
+  click.connect(filter).connect(gain).connect(bus('fx'));
+  click.start(time);
 }
 function rollOverlay() {
   const G = S.G, me = humanSeat(), P = G.pend, R = G.roll, n = G.P.length;
+  if (!R.chosen) startRoll(G);
   const rolling = !R.chosen && S.rollUntil && Date.now() < S.rollUntil;
   const order = [me].concat(others(G, me));
-  const dice = R.chosen ? '' : `<div class="dice n${n}">${order.map((pi, k) => `<div class="die ${!rolling && R.w === pi ? 'win' : ''} ${rolling ? 'rolling' : ''}">${DIE(rolling ? '?' : R.r[pi], '', rolling ? 'die' + k : '')}<b>${esc(G.names[pi])}</b><small>${rolling ? 'Rolling…' : 'rolled ' + R.r[pi]}</small></div>`).join('')}</div>`;
+  const dice = R.chosen ? '' : `<div class="dice n${n}">${order.map(pi => {
+    const won = !rolling && R.w === pi;
+    return `<div class="die${won ? ' win' : ''}" style="--seat:${seatColor(G, pi, me)}">
+      <div class="die-well" aria-hidden="true"><canvas data-d20="${R.r[pi]}"></canvas></div>
+      <b>${esc(G.names[pi])}</b><small>${rolling ? 'Rolling…' : 'Rolled ' + R.r[pi]}</small>
+    </div>`;
+  }).join('')}</div>`;
   const chooser = P && P.kind === 'first' && P.pi === me && myTurnUI(G, me);
   const why = R.chosen ? 'lost the last game' : `rolled higher${R.rerolls ? ' after a tie' : ''}`;
   let foot;
-  if (rolling) foot = '<p class="muted">Rolling for turn order…</p>';
-  else if (chooser && n === 2) foot = `<p>${G.names[me] === 'You' ? 'You' : esc(G.names[me])} ${why}. Go first or second?</p><p class="muted" style="font-size:14px;margin-top:-6px">Going second, you channel an extra rune on your first turn.</p><div class="row" style="justify-content:center"><button class="btn pri" data-act="gofirst" data-first="1">Go first</button><button class="btn" data-act="gofirst" data-first="0">Go second</button></div>`;
+  if (chooser && n === 2) foot = `<p>${G.names[me] === 'You' ? 'You' : esc(G.names[me])} ${why}. Go first or second?</p><p class="muted" style="font-size:14px;margin-top:-6px">Going second, you channel an extra rune on your first turn.</p><div class="row" style="justify-content:center"><button class="btn pri" data-act="gofirst" data-first="1">Go first</button><button class="btn" data-act="gofirst" data-first="0">Go second</button></div>`;
   else if (chooser) foot = `<p>${G.names[me] === 'You' ? 'You' : esc(G.names[me])} ${why}. Who goes first?</p><p class="muted" style="font-size:14px;margin-top:-6px">Play goes around the table in seat order. ${G.P.length === 4 ? 'The first player’s battlefield is removed. ' : ''}The last player channels an extra rune.</p><div class="row" style="justify-content:center">${order.map((pi, k) => `<button class="btn ${k ? '' : 'pri'}" data-act="gofirst" data-seat="${pi}">${pi === me ? (G.names[me] === 'You' ? 'Me' : esc(G.names[me])) : esc(G.names[pi])}</button>`).join('')}</div>`;
   else foot = `<p class="muted">${esc(G.names[R.w])} ${why} and is choosing…</p>`;
-  return `<div class="cover roll"><div><h2 class="cn">${R.chosen ? 'Who goes first?' : 'Roll for turn order'}</h2><p class="muted" style="margin:0">${R.chosen ? `Game ${S.match ? S.match.game : 2} of the match.` : 'Each player rolls a d20. High roll picks who goes first.'}</p>${dice}${foot}</div></div>`;
+  return `<div class="cover roll"><div class="roll-panel"><h2 class="cn">${R.chosen ? 'Who goes first?' : 'Roll for turn order'}</h2><p class="muted" style="margin:0">${R.chosen ? `Game ${S.match ? S.match.game : 2} of the match.` : 'Highest roll chooses who goes first.'}</p>${dice}<div class="roll-choice" ${rolling ? 'inert style="visibility:hidden"' : ''}>${foot}</div></div></div>`;
 }
 function bfPickOverlay() {
   const G = S.G, me = humanSeat(), P = G.pend;
@@ -4239,7 +4261,7 @@ function settingsHtml() {
   <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
   <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
   <div class="setrow"><span>Score display <small class="muted">${S.score === 'lane' ? 'In 1v1 on a wide screen, each side sends a minion down a lane in the space beside the board, taking a tower, inhibitor or the nexus for every point. Elsewhere it shows inhibitors.' : S.score === 'simple' ? 'A plain row of points.' : 'Each point is an inhibitor, and the last one is the nexus.'}</small></span><span class="chips" role="group" aria-label="Score display">${[['rift', 'Inhibitors'], ['simple', 'Simple'], ['lane', 'Minion lane']].map(([v, t]) => `<button class="chip" data-act="score" data-v="${v}" aria-pressed="${S.score === v}">${t}</button>`).join('')}</span></div>
-  <div class="setrow"><span>Battlefield look <small class="muted">Terrain draws each battlefield as an arena floor in the colors of its card. Tap a battlefield to see its card either way.</small></span><span class="chips" role="group" aria-label="Battlefield look">${[[true, 'Terrain'], [false, 'Card art']].map(([v, t]) => `<button class="chip" data-act="terrain" data-v="${v ? 1 : 0}" aria-pressed="${(S.terrain !== false) === v}">${t}</button>`).join('')}</span></div>
+  <div class="setrow"><span>Battlefield look <small class="muted">Terrain adds arena markings and weather to the illustration. Tap a battlefield to read its card.</small></span><span class="chips" role="group" aria-label="Battlefield look">${[[true, 'Terrain'], [false, 'Card art']].map(([v, t]) => `<button class="chip" data-act="terrain" data-v="${v ? 1 : 0}" aria-pressed="${(S.terrain !== false) === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>3D unit models${M3DX.nogl ? '<small class="muted">3D is unavailable in this browser.</small>' : ''}</span><span class="chips" role="group" aria-label="3D unit models">${[[true, 'On'], [false, 'Off']].map(([v, t]) => `<button class="chip" data-act="m3d" data-v="${v ? 1 : 0}" aria-pressed="${(S.m3d !== false) === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>Cards others play pop up <small class="muted">${S.revpos === 'side' ? 'Shown above the buttons, under the log on wide screens.' : 'Shown big in the middle of the screen.'}</small></span><span class="chips" role="group" aria-label="Where played cards pop up">${[['middle', 'In the middle'], ['side', 'Above the buttons']].map(([v, t]) => `<button class="chip" data-act="revpos" data-v="${v}" aria-pressed="${(S.revpos || 'middle') === v}">${t}</button>`).join('')}</span></div>
   <h3 class="set-h">Gameplay</h3>
@@ -4752,7 +4774,9 @@ document.addEventListener('error', e => {
 /* Baron Pit and other token battlefields are stored portrait: the card turned a quarter turn. Wherever a battlefield card
    is shown whole (the hover zoom, the card sheet, the battlefield picker), draw it turned back so it reads upright. */
 function uprightLand(im) {
-  if (!(im instanceof HTMLImageElement) || !im.naturalWidth || im.naturalHeight <= im.naturalWidth || !im.closest('.zoom.land,.ci.land,.bftile')) return;
+  if (!(im instanceof HTMLImageElement) || !im.naturalWidth || im.naturalHeight <= im.naturalWidth) return;
+  if (im.closest('.terrain-scene')) { im.classList.add('portrait'); return; }
+  if (!im.closest('.zoom.land,.ci.land,.bftile')) return;
   const cv = document.createElement('canvas'); cv.width = im.naturalHeight; cv.height = im.naturalWidth;
   const x = cv.getContext('2d'); x.translate(cv.width, 0); x.rotate(Math.PI / 2); x.drawImage(im, 0, 0); // a quarter turn clockwise
   cv.className = (im.className + ' upr').trim(); cv.setAttribute('role', 'img'); if (im.alt) cv.setAttribute('aria-label', im.alt);
