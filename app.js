@@ -3806,19 +3806,19 @@ function mullOrder(G, me) {
   const ord = ['first', 'second', 'third', 'fourth'][pos] || (pos + 1) + 'th';
   return pos === n - 1 ? `You go ${ord} and channel an extra rune on turn 1.` : `You go ${ord}.`;
 }
-function ivernRevealOverlay(P) {
-  const tiles = P.top.map(uid => {
+function deckLookOverlay(P) {
+  const tiles = (P.top || P.seen).map(uid => {
     const c = card(S.G.O[uid].c), choice = P.uids.indexOf(uid);
-    return `<article class="ivern-card">${S.art && c.img ? img(c, 260) : ''}<h3>${esc(c.name)}</h3>
+    return `<article class="deck-look-card">${S.art && c.img ? img(c, 260) : ''}<h3>${esc(c.name)}</h3>
       <div class="rt">${rt(c.text)}</div>
-      ${choice >= 0 ? `<button class="btn sm pri" data-act="choice" data-v="${choice}">Reveal and draw</button>` : ''}</article>`;
+      ${choice >= 0 ? `<button class="btn sm pri" data-act="choice" data-v="${choice}">${P.what === 'revealPlay' ? 'Play' : P.op.f?.any ? 'Draw' : 'Reveal and draw'}</button>` : ''}</article>`;
   }).join('');
   return `<div class="cover pred"><div><h2>${esc(P.label)}</h2><div class="ptiles">${tiles}</div>
-    <button class="btn" data-act="choice" data-v="${P.uids.length}">Draw none</button></div></div>`;
+    ${P.options.length > P.uids.length ? `<button class="btn" data-act="choice" data-v="${P.uids.length}">${P.uids.length ? esc(P.options[P.uids.length]) : 'Continue'}</button>` : ''}</div></div>`;
 }
 function overlayHtml() {
   const G = S.G, me = humanSeat(), P = G.pend;
-  if (P?.what === 'dig' && P.op?.f?.pet && P.pi === me && myTurnUI(G, me) && !S.cover) return ivernRevealOverlay(P);
+  if ((P?.what === 'dig' || P?.what === 'revealPlay') && P.pi === me && myTurnUI(G, me) && !S.cover) return deckLookOverlay(P);
   if (P && P.kind === 'predict' && P.pi === me && myTurnUI(G, me) && P.cards && !S.cover) return predictOverlay();
   if (P && P.kind === 'showoff' && P.pi === me && myTurnUI(G, me) && !S.cover) return showOffOverlay();
   if (P && P.kind === 'handpick' && P.pi === me && myTurnUI(G, me) && !S.cover) return handPickOverlay();

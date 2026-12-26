@@ -450,6 +450,8 @@ const pickBf = (G, pi, i) => { if (G.pend && G.pend.what === 'bfPick') RB.act(G,
   RB.act(G, 0, { t: 'answer', choice: 1 }); settleChain(G);
   check(G.pend && G.pend.what === 'modal' && G.pend.options.length === 3, 'then for a second, different mode');
   RB.act(G, 0, { t: 'answer', choice: 2 }); settleChain(G);
+  check(G.pend?.what === 'dig' && G.pend.top.length === 2, 'Encore presents both cards before drawing');
+  RB.act(G, 0, { t: 'answer', choice: 0 }); settleChain(G);
   check(tokens(G, 0, 'Recruit').length === 2 && G.P[0].hand.length === h + 1, 'Encore: two Recruits plus look at 2 and draw 1 (' + (G.P[0].hand.length - h) + ')');
   G = setup(); fund(G, 'Mirror Image'); const big = give(G, 1, 'Clockwork Keeper', 'base'); cast(G, 0, give(G, 0, 'Mirror Image')); settleChain(G);
   if (G.pend && G.pend.kind === 'target') RB.act(G, 0, { t: 'answer', uids: [big.uid] }); settleChain(G);
@@ -2801,5 +2803,16 @@ for (const dest of [0, 'base']) {
   RB.act(G, 0, { t: 'answer', choice: G.pend.uids.indexOf(unit.uid) });
   check(unit.zone === 'hand' && G.revs.at(-1).showToRevealer && G.revs.at(-1).cs.join() === String(unit.c),
     'Only Ivern’s chosen card is publicly revealed and is also shown to its controller');
+}
+{
+  const G = setup(), rush = give(G, 0, 'Lightning Rush');
+  const top = G.P[0].deck.slice(0, 3);
+  payFor(G, 0, rush); cast(G, 0, rush); settleChain(G);
+  check(G.pend?.what === 'dig' && G.pend.top.join() === top.join(), 'Lightning Rush presents the top three cards');
+  check(top.every(uid => RB.redact(G, 0).O[uid].c === G.O[uid].c && RB.redact(G, 1).O[uid].c !== G.O[uid].c),
+    'Only the Lightning Rush player sees the card faces during selection');
+  RB.act(G, 0, { t: 'answer', choice: 1 });
+  check(G.O[top[1]].zone === 'hand' && G.O[top[0]].zone === 'trash' && G.O[top[2]].zone === 'trash',
+    'Lightning Rush draws the chosen card and trashes the rest');
 }
 if (require.main === module) { console.log(`${n - fails}/${n} card checks passed`); if (fails) process.exitCode = 1; }

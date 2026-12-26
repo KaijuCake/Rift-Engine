@@ -2981,11 +2981,9 @@ function runOp(G, op0) {
     }
     // "Look at the top 2 cards of your Main Deck, draw 1 and recycle the other" (keeps the higher-cost card)
     case 'lookDraw': {
-      const top = p.deck.slice(0, op.n); if (!top.length) break;
-      const best = top.slice().sort((a, b) => (C(G.O[b]).e || 0) - (C(G.O[a]).e || 0))[0]; seenTop(G, top, true);
-      p.deck = p.deck.filter(u => !top.includes(u)).concat(top.filter(u => u !== best));
-      G.O[best].zone = 'hand'; p.hand.push(best);
-      log(G, `${sn}: ${G.names[pi]} looks at the top ${top.length}, draws 1 and recycles the rest.`, pi);
+      const queued = G.q.length;
+      seenTop(G, p.deck.slice(0, op.n), true);
+      G.q.splice(G.q.length - queued, 0, { ...op, op: 'dig', f: { any: true, must: true } });
       break;
     }
     // Azir, Sovereign: "move any number of your token units to this battlefield"
@@ -3017,9 +3015,9 @@ function runOp(G, op0) {
         if (f.maxP !== undefined && costReqs(c).reduce((a, r) => a + r.n, 0) > f.maxP) return false;
         return true; };
       const ok = top.filter(fit);
-      const label = f.pet ? `${sn}: reveal and draw a unit` : `${sn}: the top ${top.length}: ${top.map(u => C(G.O[u]).name).join(', ')}. ${ok.length ? 'Draw which?' : 'Nothing you can draw.'}`;
+      const label = `${sn}: ${ok.length ? (f.any ? 'choose a card to draw' : 'choose a card to reveal and draw') : 'no eligible cards to draw'}`;
       const P = { pi, kind: 'choice', label, options: ok.map(u => `Draw ${C(G.O[u]).name}`).concat(f.must && ok.length ? [] : ['Draw none']), what: 'dig', uids: ok, top, op };
-      if (G.bots[pi] || (!ok.length && !f.pet)) { const best = ok.slice().sort((a, b) => (C(G.O[b]).e || 0) - (C(G.O[a]).e || 0))[0]; resolveChoice(G, pi, P, best === undefined ? ok.length : ok.indexOf(best)); break; }
+      if (G.bots[pi]) { const best = ok.slice().sort((a, b) => (C(G.O[b]).e || 0) - (C(G.O[a]).e || 0))[0]; resolveChoice(G, pi, P, best === undefined ? ok.length : ok.indexOf(best)); break; }
       G.pend = P; break;
     }
     case 'empower': for (const o of T) empower(G, o, pi); break;
@@ -3390,7 +3388,7 @@ function runOp(G, op0) {
       else if (op.until) { for (const u of p.deck) { seen.push(u); if (C(G.O[u]).type === 'U') break; } }
       else seen = p.deck.slice(0, op.n || 1);
       if (!seen.length) { log(G, `${sn}: there are no cards to reveal.`, pi); break; }
-      log(G, `${sn}: ${G.names[pi]} ${op.look ? 'looks at' : 'reveals'} ${seen.map(u => C(G.O[u]).name).join(', ')}.`, pi); seenTop(G, seen, !!op.look);
+      log(G, `${sn}: ${G.names[pi]} ${op.look ? 'looks at ' + seen.length + ' cards' : 'reveals ' + seen.map(u => C(G.O[u]).name).join(', ')}.`, pi); seenTop(G, seen, !!op.look);
       let maxM = null; if (op.maxKill) { const k = (G.lastTg || []).map(u => G.O[u]).find(Boolean); maxM = (k ? C(k).m || 0 : 0) + 1; }
       const ok = seen.filter(u => { const c = C(G.O[u]);
         if (!['U', 'G', 'S'].includes(c.type)) return false;
@@ -3398,7 +3396,7 @@ function runOp(G, op0) {
         if (maxM !== null && (c.m || 0) > maxM) return false;
         return freePayable(G, pi, G.O[u], op.free); });
       const P = { pi, kind: 'choice', label: `${sn}: banish ${op.kind === 'U' ? 'a unit' : 'a card'} and play it${op.free === 'all' ? ', ignoring its cost' : /^cut\d+$/.test(op.free || '') ? ` for {${op.free.slice(3)}} less` : ' without paying its Energy cost'}?`, options: ok.map(u => `Play ${C(G.O[u]).name}`).concat(op.must && ok.length ? [] : ['Play none']), what: 'revealPlay', uids: ok, seen, op };
-      if (G.bots[pi] || !ok.length || (op.must && ok.length === 1)) { const best = ok.slice().sort((a, b) => (C(G.O[b]).e || 0) - (C(G.O[a]).e || 0))[0]; resolveChoice(G, pi, P, best === undefined ? ok.length : ok.indexOf(best)); break; }
+      if (G.bots[pi] || (!op.look && (!ok.length || (op.must && ok.length === 1)))) { const best = ok.slice().sort((a, b) => (C(G.O[b]).e || 0) - (C(G.O[a]).e || 0))[0]; resolveChoice(G, pi, P, best === undefined ? ok.length : ok.indexOf(best)); break; }
       G.pend = P; break;
     }
     case 'promising': {
@@ -4039,7 +4037,7 @@ function resolveChoice(G, pi, P, i) {
     if (op.restDraw) { for (const v of rest) { const q = G.P[G.O[v].own], j = q.deck.indexOf(v); if (j >= 0) { q.deck.splice(j, 1); q.hand.push(v); G.O[v].zone = 'hand'; } } if (rest.length) log(G, `${G.names[pi]} draws ${rest.map(v => C(G.O[v]).name).join(', ')}.`, pi); } // Void Rush
     else {
     for (const v of rest) { const q = G.P[G.O[v].own], j = q.deck.indexOf(v); if (j >= 0) { q.deck.splice(j, 1); q.deck.push(v); } }
-    if (rest.length) log(G, `${rest.map(v => C(G.O[v]).name).join(', ')} ${rest.length === 1 ? 'goes' : 'go'} to the bottom of the deck.`, pi);
+    if (rest.length) log(G, `${op.look ? rest.length + (rest.length === 1 ? ' card' : ' cards') : rest.map(v => C(G.O[v]).name).join(', ')} ${rest.length === 1 ? 'goes' : 'go'} to the bottom of the deck.`, pi);
     }
     if (u === undefined) { log(G, `${G.names[pi]} doesn't play anything.`, pi); return; }
     const b = G.O[u]; banishCard(G, b, op.via || 'to play it');
@@ -4705,7 +4703,10 @@ function redact(G, seat, logN) {
   }
   if (G.pend && G.pend.kind === 'predict' && G.pend.pi === seat) for (const u of G.pend.cards) if (V.O[u]) V.O[u].c = G.O[u].c;
   if (G.pend && G.pend.kind === 'handpick' && G.pend.pi === seat) for (const u of G.pend.cards) if (V.O[u]) V.O[u].c = G.O[u].c;
-  if (G.pend?.what === 'dig' && G.pend.pi === seat && G.pend.op?.f?.pet) for (const u of G.pend.top) if (V.O[u]) V.O[u].c = G.O[u].c;
+  if (G.pend?.pi === seat) {
+    const looked = G.pend.what === 'dig' ? G.pend.top : G.pend.what === 'revealPlay' ? G.pend.seen : [];
+    for (const u of looked) if (V.O[u]) V.O[u].c = G.O[u].c;
+  }
   for (const [pi, p] of V.P.entries()) {
     p.runeDeck = p.runeDeck.map(() => 0);
     if (pi !== seat) delete p.revealedHands;
