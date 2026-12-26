@@ -242,7 +242,7 @@ function lobbyDeckHtml() {
 
 function viewPlay() {
   defaultSeats();
-  const modes = [['bot', 'Vs Bot', 'Choose both decks'], ['online', 'Online Room', 'Host or join with a code'], ['hot', 'Same Device', 'Pass and play'], ['watch', 'Watch Bots', 'Spectate a bot match']];
+  const modes = [['bot', 'Vs Bot', 'Pick the decks'], ['online', 'Online Room', 'Host or join with a code'], ['hot', 'Same Device', 'Pass and play'], ['watch', 'Watch Bots', 'Spectate a bot match']];
   return `<section class="wrap arena-lobby" id="setup" aria-labelledby="setup-title">
     <div class="setup-head"><h1 id="setup-title">Match setup</h1>${savedMatchHtml()}</div>
     <div class="setup">
@@ -261,7 +261,8 @@ function matchTarget(F) { return baseTarget(F) + (PTS[S.pts] || 0); }
 function segBtns(act, cur, opts) { return `<div class="seg" role="group">${opts.map(([v, t]) => `<button class="chip" data-act="${act}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${t}</button>`).join('')}</div>`; }
 function suSec(title, body, hint) { return `<section class="su-sec"><div class="su-h"><h3>${title}</h3>${hint ? `<span class="muted">${hint}</span>` : ''}</div>${body}</section>`; }
 function formatPicker() {
-  return `<div class="seg" role="group" aria-label="Format">${Object.entries(FMT).map(([k, F]) => `<button class="chip" data-fmt="${k}" aria-pressed="${S.format === k}">${F.label}</button>`).join('')}</div><p class="muted su-note">${esc(fmt().note.replace(/first to \d+/i, 'first to ' + matchTarget()).replace(/score to \d+/i, 'score to ' + matchTarget()))}</p>`;
+  const note = fmt().note.replace(/((?:first|score) to )\d+/i, (_, prefix) => prefix + matchTarget());
+  return `<div class="seg" role="group" aria-label="Format">${Object.entries(FMT).map(([k, F]) => `<button class="chip" data-fmt="${k}" aria-pressed="${S.format === k}">${F.label}</button>`).join('')}</div><p class="muted su-note">${esc(note)}</p>`;
 }
 // the rules of the match: same controls for a local game and an online room's host
 function rulesSec(online) {
