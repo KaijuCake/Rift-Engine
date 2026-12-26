@@ -2624,9 +2624,8 @@ function eqUnit(G, gear, opts) { opts = opts || {}; plainBf(G, 1); const u = giv
   RB.act(G, 0, { t: 'answer', choice: 1 });
   check(!G.pend && p.hand.length === hand && p.runes.length === runesBefore, 'Declining both effects skips both costs and benefits');
 }
-for (const name of ['Bomb', 'Shadow Clone', 'Tentacle']) {
-  const url = RB.imgUrl(byName(name), 200);
-  check(url.startsWith('/img/tokens/') && require('fs').existsSync(__dirname + '/..' + url), name + ' has local token art');
+for (const [name, printing] of [['Bomb', 'rad/rad-t02'], ['Shadow Clone', 'ven/ven-t05'], ['Tentacle', 'ven/ven-t06']]) {
+  check(RB.imgUrl(byName(name), 200).endsWith('/' + printing + '.webp'), name + ' uses its printed card art');
 }
 check(RB.imgUrl(byName('Sand Soldier'), 200).endsWith('/sfd-t02.webp'), 'Sand Soldier uses the Spiritforged printing');
 check(RB.imgUrl(byName('Mech'), 200).endsWith('/sfd-t01.webp'), 'Mech uses the Spiritforged printing');

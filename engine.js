@@ -82,11 +82,11 @@ function addEqText(c) {
 }
 /* Token cards that cards.json doesn't list (it has Recruit, Sprite, Gold, Bird, Reflection, Baron Pit and Brush). */
 const EXTRA_TOKENS = [
-  ['Bomb', 'G', 0, ['Bomb'], '[Deploy] When this dies, deal 2 to an enemy unit here and kill your other Bombs here.', ['Deploy'], '/img/tokens/bomb.svg'],
+  ['Bomb', 'G', 0, ['Bomb'], '[Deploy] When this dies, deal 2 to an enemy unit here and kill your other Bombs here.', ['Deploy'], 'https://riftbound.org/storage/cards/rad/rad-t02.webp'],
   ['Mech', 'U', 3, ['Mech'], '', [], 'https://riftbound.org/storage/cards/sfd/sfd-t01.webp'],
   ['Sand Soldier', 'U', 2, ['Sand Soldier'], '', [], 'https://riftbound.org/storage/cards/sfd/sfd-t02.webp'],
-  ['Shadow Clone', 'U', 0, [], 'When I attack, you may banish a unit from your trash. If you do, give me [Assault 4] this turn.', [], '/img/tokens/shadow-clone.svg'],
-  ['Tentacle', 'U', 1, ['Tentacle'], '', [], '/img/tokens/tentacle.svg'],
+  ['Shadow Clone', 'U', 0, [], 'When I attack, you may banish a unit from your trash. If you do, give me [Assault 4] this turn.', [], 'https://riftbound.org/storage/cards/ven/ven-t05.webp'],
+  ['Tentacle', 'U', 1, ['Tentacle'], '', [], 'https://riftbound.org/storage/cards/ven/ven-t06.webp'],
 ];
 function addTokens() {
   for (const [name, type, m, tags, text, kwl, img] of EXTRA_TOKENS) {

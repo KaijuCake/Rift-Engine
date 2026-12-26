@@ -3335,6 +3335,7 @@ const m3dOn = () => S.m3d !== false && !M3DX.fail && !/jsdom/i.test(navigator.us
 const m3dMotion = () => m3dOn() && !RM();
 function m3dSpec(o) {
   const c = o && C_(o); if (!c || c.type !== 'U' || o.fd) return null;
+  if (c.sup === 'Token' && c.name === 'Tentacle') return { url: 'models/units/tentacle.glb', spec: { scale: .85 } };
   const model = JUNGLE_MODELS.get(c.name);
   if (model) {
     const spec = { w: 1.16, scale: JUNGLE_MODEL_SCALES[model] };
@@ -3370,7 +3371,7 @@ function m3dSync() {
     for (const o of units) add(o, i, units);
   }
   for (const o of Object.values(G.O)) {
-    if (o.zone === 'base' && C_(o)?.name === 'Elder Dragon') add(o, null, []);
+    if (o.zone === 'base' && ['Elder Dragon', 'Tentacle'].includes(C_(o)?.name)) add(o, null, []);
   }
   if (!list.length && !M3DX.mod) return;
   m3dLoad().then(m => { if (m && S.G === G && S.view === 'game' && m3dOn() && m.sync(list, !RM()) === false) m3dNoGL(); if (M3DX.test) setTimeout(() => { const st = m ? m.stat() : { fail: M3DX.fail }; const el = $('#m3ddbg') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'm3ddbg', role: 'status', style: 'position:fixed;left:4px;bottom:4px;z-index:99;font:11px monospace;background:#000a;color:#fff;padding:2px 6px;pointer-events:none' })); el.textContent = '3D ' + JSON.stringify(st) + ' want ' + list.length; }, 1500); });
