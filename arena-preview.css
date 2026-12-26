@@ -1,22 +1,25 @@
 /* Arena preview skin. Layout and turn controls are still owned by the match UI. */
 :root {
   color-scheme: dark;
-  --bg: #131110; --felt: #1c1916; --felt2: #151311;
-  --panel: #23201b; --panel2: #30281f; --line: #65503a;
-  --ink: #fff0d5; --mute: #c8b69c; --acc: #8ad9c0; --accInk: #13251e;
-  --glow: #8ad9c044; --arena-gold: #ffd28a; --arena-brass: #a87946;
-  --arena-coal: #0d0c0b; --arena-shadow: #0009; --arena-glass: #18120de8;
-  --arena-shade: #100d0b66; --arena-clear: #0000;
-  --arena-amber: #8e491d; --arena-green: #23694e; --arena-red: #a33932;
+  --bg: #081717; --felt: #102721; --felt2: #0b201d;
+  --panel: #102a23; --panel2: #1a382c; --line: #40644f;
+  --ink: #ecf7e8; --mute: #b3c9b8; --acc: #7becbe; --accInk: #09241a;
+  --glow: #58e5b650; --arena-highlight: #a5efbd; --arena-edge: #639474;
+  --arena-coal: #070f0c; --arena-shadow: #0009; --arena-glass: #0c241bea;
+  --arena-shade: #08211870; --arena-clear: #0000;
+  --arena-action: #285c40; --arena-green: #20835c; --arena-red: #a33932;
   --arena-red-ink: #ffb2a5;
   --arena-title: Georgia, serif;
   --arena-art: url(img/arena-terrain.jpg);
+  --arena-tint: #18724558;
 }
 .arena-hero {
   background:
     linear-gradient(90deg, var(--arena-coal), var(--arena-glass) 34%, var(--arena-shade) 66%),
+    linear-gradient(var(--arena-tint), var(--arena-tint)),
     var(--arena-art) center 38% / cover;
-  border-bottom: 1px solid var(--arena-brass);
+  background-blend-mode: normal, color, normal;
+  border-bottom: 1px solid var(--arena-edge);
 }
 .arena-hero .in { display: block; padding-block: clamp(35px, 8vw, 105px); }
 .arena-hero h1 { font: 500 clamp(38px, 6vw, 76px)/1 var(--arena-title); overflow-wrap: break-word; }
@@ -34,15 +37,17 @@ body:has(.arena-hero) .top { border-color: var(--line); }
 }
 .game .arena::before { opacity: .24; }
 .game .bf {
-  border: 1px solid var(--arena-brass);
+  border: 1px solid var(--arena-edge);
   box-shadow: 0 5px 0 var(--arena-shadow);
 }
 .game .bf.terrain[data-arena-floor] {
   background:
     linear-gradient(var(--arena-shade), var(--arena-clear) 34%, var(--arena-clear) 64%, var(--arena-shade)),
+    linear-gradient(var(--arena-tint), var(--arena-tint)),
     var(--arena-art) 0% 50% / 200% 100%;
+  background-blend-mode: normal, color, normal;
 }
-.game .bf.terrain[data-arena-floor="pit"] { background-position: center, right center; }
+.game .bf.terrain[data-arena-floor="pit"] { background-position: center, center, right center; }
 .game .bf[data-arena-floor] .tfx :is(.tliq,.tglow,.trune,.tbrush,.trays) { display: none; }
 .game .bf .band {
   background: linear-gradient(90deg, var(--arena-glass), var(--arena-shade));
@@ -53,32 +58,32 @@ body:has(.arena-hero) .top { border-color: var(--line); }
   font: 500 clamp(14px, 1.5vw, 21px)/1.15 var(--arena-title);
 }
 .game .bf.sd {
-  border-color: var(--arena-gold);
-  box-shadow: 0 0 0 1px var(--arena-gold), 0 0 18px var(--arena-amber);
+  border-color: var(--arena-highlight);
+  box-shadow: 0 0 0 1px var(--arena-highlight), 0 0 18px var(--arena-action);
   animation: none;
 }
 .game .bf.sd .pill:not(.ctl):not(.use) {
-  background: var(--arena-amber);
-  color: var(--arena-gold);
+  background: var(--arena-action);
+  color: var(--arena-highlight);
 }
 .game .handbar {
   background: linear-gradient(var(--panel2), var(--arena-coal));
   border: 1px solid var(--line);
-  border-top-color: var(--arena-brass);
+  border-top-color: var(--arena-edge);
   border-radius: 9px;
 }
 .bar {
   background: linear-gradient(var(--panel2), var(--arena-coal));
-  border-color: var(--arena-brass);
+  border-color: var(--arena-edge);
   box-shadow: 0 -7px 22px var(--arena-shadow);
 }
 .bar .btn, .arena-hero .btn, #sheet .btn { border-radius: 6px; }
 .bar .btn.pri, .arena-hero .btn.pri, .cover .btn.pri, #sheet .btn.pri {
-  --action-ink: var(--arena-gold);
-  --action-face: var(--arena-amber);
+  --action-ink: var(--arena-highlight);
+  --action-face: var(--arena-action);
   background: linear-gradient(var(--action-face), var(--arena-coal));
   border: 1px solid var(--action-ink);
-  box-shadow: inset 0 0 0 2px var(--arena-coal), inset 0 0 0 3px var(--arena-brass), 0 3px 0 var(--arena-shadow);
+  box-shadow: inset 0 0 0 2px var(--arena-coal), inset 0 0 0 3px var(--arena-edge), 0 3px 0 var(--arena-shadow);
   color: var(--action-ink);
   font-weight: 700;
 }
