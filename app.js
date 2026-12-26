@@ -214,30 +214,25 @@ const ICONS = {
 function viewPlay() {
   defaultSeats();
   const saved = store.get('game', null);
-  const pc = RB.cards().filter(c => ['U', 'S', 'G'].includes(c.type) && c.sup !== 'Token');
-  const full = Math.round(100 * pc.filter(c => c.fx.auto).length / pc.length);
-  const some = c => c.fx.auto || ['play', 'conquer', 'hold', 'death', 'attack', 'defend', 'move', 'begin', 'end'].some(k => c.fx[k] && c.fx[k].length) || c.fx.abilities.some(a => a.ops.length) || c.fx.statics.length || ['assault', 'shield', 'tank', 'ganking', 'accelerate', 'action', 'reaction', 'hidden', 'temporary', 'deflect', 'backline', 'ambush', 'deploy', 'hunt', 'legion'].some(k => c.kw[k]);
-  const part = Math.round(100 * pc.filter(some).length / pc.length);
-  const modes = [['bot', 'Vs bot', 'Practice against the engine'], ['online', 'Online room', 'Play friends with a room code, up to 4'], ['hot', 'Same device', 'Pass and play'], ['watch', 'Watch bots', 'Bots play, hands up']];
-  return `<section class="hero arena-hero"><div class="in">
-    <div><h1>Rift Arena</h1>
-    <p>Play a full Riftbound match against the bot with starter decks.</p>
-    <div class="row"><button class="btn pri" data-act="arenastart">Play vs Bot</button><a class="btn" href="#setup" data-act="toSetup">Match setup</a></div></div>
-  </div></section>
-  <div class="wrap" id="setup"><div class="setup">
-    <div>
-      <h2 class="cn" style="font-size:28px;margin-bottom:10px">How do you want to play?</h2>
-      <div class="modes" role="group" aria-label="Mode">${modes.map(([k, t, d]) => `<button class="mode" data-mode="${k}" aria-pressed="${S.mode === k}">${ICONS[k]}<b>${t}</b><small>${d}</small></button>`).join('')}</div>
+  const modes = [['bot', 'Vs Bot', 'Play a custom match against the engine'], ['online', 'Online Room', 'Host or join with a room code'], ['hot', 'Same Device', 'Pass the device between turns'], ['watch', 'Watch Bots', 'Watch a match from either side']];
+  return `<section class="hero arena-hero" aria-labelledby="arena-title"><div class="in">
+    <div class="arena-intro">
+      <h1 id="arena-title">Rift Arena</h1>
+      <p>Take on the bot in a full Riftbound duel, or bring your own deck and set the match rules.</p>
+      <div class="arena-launch">
+        ${saved ? '<button class="btn pri" data-act="resume">Resume match</button><button class="btn" data-act="arenastart">New bot match</button>' : '<button class="btn pri" data-act="arenastart">Play vs Bot</button>'}
+        <a class="arena-setup-link" href="#setup" data-act="toSetup">Customize match <span aria-hidden="true">↓</span></a>
+      </div>
     </div>
-    <div class="card-panel">${S.mode === 'online' ? onlinePanel() : localPanel(saved)}</div>
-  </div>
-      <ul class="feat">
-        <li><b>Auto-pay</b>Exhausts and recycles the right runes for every card, with Accelerate and Legion discounts.</li>
-        <li><b>Auto-combat</b>Totals might with Assault and Shield and assigns lethal damage, Tank first.</li>
-        <li><b>Card effects</b>${full}% of cards resolve fully on their own and ${part}% at least partly; the rest are flagged with hand tools.</li>
-        <li><b>Autopilot and hints</b>Let the bot take a turn, ask for a hint, or rewind to your last decision.</li>
-      </ul>
-  </div>`;
+    <div class="arena-keyart"><img src="img/arena-lobby.jpg" alt="" width="1536" height="1024" fetchpriority="high"></div>
+  </div></section>
+  <section class="wrap arena-lobby" id="setup" aria-labelledby="setup-title" tabindex="-1">
+    <h2 id="setup-title">Match setup</h2>
+    <div class="setup">
+      <div class="modes" role="group" aria-label="Match mode">${modes.map(([k, t, d]) => `<button class="mode" data-mode="${k}" aria-pressed="${S.mode === k}">${ICONS[k]}<span><b>${t}</b><small>${d}</small></span></button>`).join('')}</div>
+      <div class="card-panel">${S.mode === 'online' ? onlinePanel() : localPanel()}</div>
+    </div>
+  </section>`;
 }
 /* ------------------------------------------------------------ match and lobby setup (round 29): grouped sections, seat rows, a match summary */
 const PTS = { short: -2, std: 0, long: 2 };
@@ -278,23 +273,21 @@ function seatRow(i, ref, label, isBot) {
   else { const d = resolveSeat(ref); if (!d) warn = 'Pick a deck'; else if (d.legend < 0) warn = 'This deck has no legend'; else { const L = card(d.legend), v = RB.validateDeck(d); sum = `${dots(L.dom)} <b>${esc(L.name.split(',')[0])}</b> · ${v.autoPct}% automatic${v.errs && v.errs.length ? ' · <span class="warn">' + esc(v.errs[0]) + '</span>' : ''}`; } }
   return `<div class="seatrow${warn ? ' bad' : ''}"><span class="av" style="--c:${seatColorAt(i)}">${isBot ? '⚙' : esc(String(label)[0])}</span><div class="seat"><label for="s${i}">${esc(label)}</label><select id="s${i}" data-seat="${i}">${seatOptions(ref)}</select><small class="dsum">${warn ? `<span class="warn">${warn}</span>` : sum}</small></div></div>`;
 }
-function localPanel(saved) {
+function localPanel() {
   const F = fmt(), botAt = i => S.mode === 'watch' || (S.mode === 'bot' && i > 0);
   const anyFixedBot = Array.from({ length: F.n }, (x, i) => i).some(i => botAt(i) && !(seatRef(i) && seatRef(i).src === 'random'));
   const seats = Array.from({ length: F.n }, (x, i) => seatRow(i, seatRef(i), seatLabel(i), botAt(i))).join('');
   const bots = S.mode === 'bot' || S.mode === 'watch' ? suSec('Bots', `<label class="chk" for="speed">Speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>`) : '';
   return `${suSec('Players', formatPicker() + seats, anyFixedBot ? '<button class="linkb" data-act="botsrandom">Make every bot random</button>' : '')}
-    ${rulesSec(false)}${bots}${prefSec()}
+    <details class="arena-advanced" id="arena-advanced"${S.arenaAdvanced ? ' open' : ''}><summary>Rules and options</summary><div>${rulesSec(false)}${bots}${prefSec()}</div></details>
     <div class="su-go"><p class="su-sum">${localSummary().map(esc).join(' · ')}</p>
-    <div class="row"><button class="btn pri" data-act="start" style="flex:1">Start game</button>${saved ? '<button class="btn" data-act="resume">Resume last game</button>' : ''}</div></div>
-    ${dbNote()}`;
+    <button class="btn pri" data-act="start">Start match</button></div>`;
 }
 function prefSec() {
   return suSec('Your preferences', `<label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
     <p class="setlink"><button class="btn sm" data-act="settings">Settings</button> <span class="muted">Sound and volume, board layout, card images, animations and tips.</span></p>`);
 }
 function commonOpts() { return prefSec(); }
-function dbNote() { return `<p class="muted" style="font-size:13px;margin:12px 0 0">${RB.cards().length} cards through ${esc(RB.dbVersion())}.</p>`; }
 function onlinePanel() {
   const n = S.net;
   const nameIn = `<div class="seat"><label for="pname">Your name</label><input type="text" id="pname" maxlength="24" value="${esc(S.name)}" placeholder="Shown to the other players"></div>`;
@@ -1451,6 +1444,7 @@ function renderGame() {
   restoreScrolls(scrolls);
   fixBfArt();
   logBottom();
+  refreshMatchMenu();
   const fresh = freshVfx(G), burned = new Set(fresh.filter(e => e.k === 'burn').map(e => String(e.uid)));
   const clashes = fresh.filter(e => e.k === 'clash');
   const replayDeaths = new Set(clashes.flatMap(e => e.fighters.map(u => String(u.uid))));
@@ -1510,7 +1504,7 @@ function turnbarHtml() {
   const wait = a >= 0 && a !== t ? `<span class="tbw">${a === me && !viewer ? 'You’re responding' : `Waiting on ${esc(G.names[a])}`}</span>` : '';
   const clock = G.tsec ? `<span class="tclk" id="tclk"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5" class="tr0"/><circle cx="18" cy="18" r="15.5" class="tr1"/></svg><b></b></span>` : '';
   const recent = (G.plays || []).slice(-3).reverse().map(p => { const c = card(p.c); return `<button class="tbp" data-act="plays" style="${domStyle(c)};--sc:${seatColor(G, p.pi, me)}" title="${esc(c.name)}, ${p.so ? 'shown off' : 'played'} by ${esc(G.names[p.pi])}" aria-label="${p.so ? 'Shown off' : 'Recent play'}: ${esc(c.name)} by ${esc(G.names[p.pi])}">${S.art && c.img ? img(c, 120) : `<span>${esc(c.name)}</span>`}</button>`; }).join('');
-  return `<div class="turnbar${mine ? ' mine' : ''}" style="--sc:${seatColor(G, t, me)}"><span class="tbdot" aria-hidden="true"></span><span class="tbt">${who}</span>${wait}${clock}<span class="tbr">${recent ? `<button class="tbl" data-act="plays">Plays</button>${recent}` : ''}<button class="tbl" data-act="trash" data-p="${others(G, me)[0]}">Trash</button><button class="tbl" data-act="lrnsheet" title="How to play">Rules</button></span></div>`;
+  return `<div class="turnbar${mine ? ' mine' : ''}" style="--sc:${seatColor(G, t, me)}"><span class="tbdot" aria-hidden="true"></span><span class="tbt">${who}</span>${wait}${clock}<span class="tbr">${recent ? `<button class="tbl" data-act="plays">Plays</button>${recent}` : ''}<button class="tbl" data-act="lrnsheet" title="How to play">Rules</button></span></div>`;
 }
 /* a card someone else plays is shown large for a moment */
 function playReveals() {
@@ -3681,21 +3675,55 @@ function barHtml() {
   else if (P && P.kind === 'bfpick') msg = 'Choose your battlefield';
   else if (G.prio) { const ch = chainTargets(G); msg = `Respond to ${esc(top)}?${ch.length ? ` <small>It chose ${esc(ch.map(u => card(G.O[u].c).name.split(',')[0]).join(', '))}</small>` : ''} <small>Reactions only</small>`; btns.push(['pass', 'Pass Priority', 'pri']); }
   else if (G.sd) { msg = `${G.sd.combat ? 'Combat' : 'Showdown'} at ${esc(card(G.bfs[G.sd.bf].c).name)} <small>play an Action or Reaction, or pass</small>`; btns.push(['pass', 'Pass Priority', 'pri']); }
-  else { msg = S.selMode ? `Select units to move together <small>${S.sel.length} selected</small>` : 'Your turn'; btns.push(['end', 'End turn', 'pri'], ['selmode', S.selMode ? 'Done selecting' : 'Move units']); }
-  if (G.win === null && !spec && P && P.pi === me && myCanCancel()) btns.unshift(['cancelc', 'Cancel', '', false, undefined, 'Back out of this choice. Nothing is paid.']);
-  else if (G.win === null && !spec && S.selMode) btns.push(['cancelc', 'Cancel']);
-  if (G.win === null && !spec) {
-    if (isMine && !P) btns.push(['hint', 'Hint']);
-    if (S.mode !== 'watch' || S.net) btns.push(['auto', G.bots[me] ? 'Stop autopilot' : 'Autopilot', G.bots[me] ? 'pri' : '']);
-    if (!(S.mode === 'watch' && !S.net)) { const can = isGuest() ? !!(G.ucan && G.ucan[me]) : canUndo(me), k = isGuest() ? (G.uk ? G.uk[me] || 0 : 0) : undoCount(me);
-      btns.push(['undo', k >= UNDO_FREE && G.P.some((x, q) => q !== me && !G.bots[q]) ? 'Undo (ask)' : 'Undo', '', !can || !!G.uv]); }
-    btns.push(['trash', 'Trash']);
-    btns.push(['tools', 'Tools']);
+  else if (S.selMode) msg = `Select units to move together <small>${S.sel.length} selected</small>`;
+  else {
+    msg = 'Your turn';
+    btns.push(['end', 'End turn', 'pri']);
+    if (Object.values(G.O).some(o => o.own === me && (o.zone === 'base' || o.zone === 'bf') && RB.moveOptions(G, me, o.uid).length)) btns.push(['selmode', 'Move units']);
   }
-  if (S.net) btns.push(['chat', 'Chat']);
-  btns.push(['settings', 'Settings']);
-  if (G.win === null) btns.push(['logsheet', 'History'], ['leave', 'Leave']);
-  return `<div class="bar"><div class="msgl">${netp}${msg}</div><div class="row">${btns.map(([k, t, c, dis, v, tip]) => `<button class="btn sm ${c || ''}" data-act="${k}" ${v !== undefined ? `data-v="${v}"` : ''} ${tip ? `title="${esc(tip)}"` : ''} ${dis ? 'disabled' : ''}>${t}</button>`).join('')}</div></div>`;
+  if (G.win === null && !spec && P && P.pi === me && myCanCancel()) btns.unshift(['cancelc', 'Cancel', '', false, undefined, 'Back out of this choice. Nothing is paid.']);
+  else if (G.win === null && !spec && S.selMode) btns.push(['cancelc', 'Cancel move']);
+  const controls = [];
+  if (G.win === null && !spec && G.bots[me] && (S.mode !== 'watch' || S.net)) controls.push(['auto', 'Stop autopilot', 'pri']);
+  if (S.net) controls.push(['chat', 'Chat']);
+  controls.push(['matchmenu', 'More', 'match-more']);
+  const decision = btns.length ? `<div class="row bar-decisions">${btns.map(matchButtonHtml).join('')}</div>` : '';
+  return `<div class="bar"><div class="msgl">${netp}${msg}</div><div class="bar-controls">${decision}<div class="row bar-utilities">${controls.map(matchButtonHtml).join('')}</div></div></div>`;
+}
+
+function matchButtonHtml([action, label, cls, disabled, value, tip]) {
+  return `<button class="btn sm ${cls || ''}" data-act="${action}" ${action === 'matchmenu' ? 'aria-haspopup="dialog" aria-label="More match options"' : ''} ${value !== undefined ? `data-v="${value}"` : ''} ${tip ? `title="${esc(tip)}"` : ''} ${disabled ? 'disabled' : ''}>${label}</button>`;
+}
+
+function matchMenuHtml() {
+  const G = S.G, me = humanSeat();
+  const spec = S.net && S.net.role === 'spec';
+  const canAssist = G.win === null && !spec && (S.mode !== 'watch' || S.net);
+  const assist = [];
+  if (canAssist) {
+    const canHint = myTurnUI(G, me) && RB.actor(G) === me && !G.pend;
+    const canRewind = isGuest() ? !!G.ucan?.[me] : canUndo(me);
+    const undoRequests = isGuest() ? G.uk?.[me] || 0 : undoCount(me);
+    const needsVote = undoRequests >= UNDO_FREE && G.P.some((p, i) => i !== me && !G.bots[i]);
+    assist.push(['hint', 'Hint', '', !canHint], ['auto', G.bots[me] ? 'Stop autopilot' : 'Autopilot']);
+    assist.push(['undo', needsVote ? 'Undo (ask)' : 'Undo', '', !canRewind || !!G.uv]);
+  }
+  const table = [['logsheet', 'History'], ['trash', 'Trash']];
+  if (G.win === null && !spec) table.push(['tools', 'Hand tools']);
+  const game = [['settings', 'Settings']];
+  if (G.win === null) game.push(['leave', 'Leave match']);
+  const group = (title, actions) => actions.length ? `<section class="match-menu-group"><h3>${title}</h3><div class="match-menu-actions">${actions.map(matchButtonHtml).join('')}</div></section>` : '';
+  return `<div class="match-menu"><div class="match-menu-head"><h2 id="match-menu-title" class="cn" tabindex="-1">Match menu</h2><button class="btn sm" data-act="close">Close</button></div>${group('Assistance', assist)}${group('Table', table)}${group('Match', game)}</div>`;
+}
+
+function refreshMatchMenu() {
+  if (S.sheetKind !== 'match-menu') return;
+  const markup = matchMenuHtml();
+  if (markup === S.matchMenuMarkup) return;
+  const action = document.activeElement?.dataset.act;
+  S.matchMenuMarkup = markup;
+  $('#sheetPn').innerHTML = markup;
+  ($(`.match-menu [data-act="${action}"]:not(:disabled)`) || $('#match-menu-title')).focus({ preventScroll: true });
 }
 const DIE = (n, cls, id) => `<svg viewBox="0 0 100 100" aria-hidden="true"><path class="face" d="M50 3 93 27.5v45L50 97 7 72.5v-45z" fill="#163f42" stroke="#5fe0d3" stroke-width="3"/><path d="M50 3 27 40h46zM27 40 7 72.5M73 40l20 32.5M27 40 50 97l23-57" fill="none" stroke="#5fe0d3" stroke-opacity=".35" stroke-width="2"/><text class="num" ${id ? `id="${id}"` : ''} x="50" y="66" text-anchor="middle" fill="#fff">${n}</text></svg>`;
 function rollKey() { const G = S.G; return G && G.roll ? G.roll.r.join('-') + '|' + G.names.join('|') + '|' + (G.log[0] ? G.log[0].t : '') : ''; }
@@ -4010,7 +4038,11 @@ function leaveConfirm() {
     <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" data-act="close">Stay</button><button class="btn danger" data-act="leave" data-confirm="1">Leave match</button></div>`);
 }
 function openSheet(html) { hideZoom(); S.sheet = true; S.sheetKind = null; $('#sheetPn').innerHTML = html; uprightIn($('#sheetPn')); $('#sheet').classList.add('on'); }
-function closeSheet() { S.sheet = null; S.sheetKind = null; $('#sheet').classList.remove('on'); }
+function closeSheet() {
+  const menu = S.sheetKind === 'match-menu';
+  S.sheet = null; S.sheetKind = null; $('#sheet').classList.remove('on');
+  if (menu) $('.bar [data-act=matchmenu]')?.focus({ preventScroll: true });
+}
 function cardInfo(c) {
   const tl = [({ U: 'Unit', S: 'Spell', G: 'Gear', L: 'Legend', B: 'Battlefield', R: 'Rune' })[c.type], c.sup, c.dom.join(' / '), c.tags.filter(t => !c.name.startsWith(t)).join(', ')].filter(Boolean).join(' · ');
   const cost = ['U', 'S', 'G'].includes(c.type) ? `Cost <span class="en">${c.e}</span>${c.p ? ' + ' + `<span class="rn" style="--d:var(--${c.dom[0] || 'Colorless'})"></span>`.repeat(c.p) : ''}` : '';
@@ -4237,7 +4269,7 @@ function sideHtml(sheet) {
   const me = humanSeat(), list = (G.plays || []).slice().reverse(), last = list[0], lc = last && card(last.c);
   const who = p => `${esc(G.names[p.pi])}${p.so !== undefined && card(p.so) ? ' showed it off' : ''} · turn ${p.tn}`;
   const art = (c, w) => `<span class="pth" style="${domStyle(c)}">${S.art && c.img ? img(c, w) : `<b class="pth-n">${esc(c.name)}</b>`}</span>`;
-  const hero = lc ? `<button class="ch-last" data-act="pcard" data-ci="${last.c}" style="--sc:${seatColor(G, last.pi, me)}" title="Read ${esc(lc.name)}">${art(lc, 300)}<span><small>Last played</small><b>${esc(lc.name)}</b><small>${who(last)}</small><small class="ch-read">Tap to read</small></span></button>` : '<p class="ch-none">No cards played yet. Every card played shows up here, newest first.</p>';
+  const hero = lc ? `<button class="ch-last" data-act="pcard" data-ci="${last.c}" style="--sc:${seatColor(G, last.pi, me)}" title="Read ${esc(lc.name)}">${art(lc, 300)}<span><small>Last played</small><b>${esc(lc.name)}</b><small>${who(last)}</small><small class="ch-read">Tap to read</small></span></button>` : '<p class="ch-none">No cards played yet.</p>';
   const rows = list.slice(1, 60).map(p => { const c = card(p.c); return `<button class="prow" data-act="pcard" data-ci="${p.c}" style="--sc:${seatColor(G, p.pi, me)}">${art(c, 120)}<span><b>${esc(c.name)}</b><small>${who(p)}</small></span></button>`; }).join('');
   const tog = `<button class="btn sm ch-tog" data-act="logtog" aria-expanded="${!!S.logOpen}">Log ${S.logOpen ? '▴' : '▾'}</button>`;
   return `<div class="chist${sheet ? ' insheet' : ''}" aria-label="Card history"><div class="ch-top"><h3>Card history <b>${list.length}</b></h3>${tog}</div>${hero}${rows ? `<div class="ch-list">${rows}</div>` : ''}</div>`
@@ -4395,6 +4427,7 @@ document.addEventListener('pointerup', e => {
 document.addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('.cd')) e.preventDefault(); });
 
 /* ------------------------------------------------------------ events */
+document.addEventListener('toggle', e => { if (e.target.id === 'arena-advanced') S.arenaAdvanced = e.target.open; }, true);
 document.addEventListener('click', async e => {
   if (S.sheetKind === 'sideboard' && !e.target.closest('button')) { const nmEl = e.target.closest('.sheet .bdnm[data-ci]'); if (nmEl) { zoomFor = nmEl; showZoom(nmEl); return; } }
   if (S.view === 'decks' && !(S.dragEnd && Date.now() - S.dragEnd < 350) && !e.target.closest('button,input,select')) { const gc = e.target.closest('#app .gc[data-ci],#app .bdnm[data-ci]'); if (gc) { glCardSheet(+gc.dataset.ci); return; } }
@@ -4403,7 +4436,7 @@ document.addEventListener('click', async e => {
   if (!t) { if (S.view === 'game' && S.G && e.target.closest('.table') && !e.target.closest('.bar,.turnbar,button')) { if ((S.eqm && S.eqm.hand) || S.selMode || (S.eqm && S.eqm.gear)) cancelLocal(); } return; }
   if (S.dragEnd && Date.now() - S.dragEnd < 350) { e.preventDefault(); return; }
   if (t.dataset.nav) { e.preventDefault(); if (S.view === 'game') return; closeSheet(); nav(t.dataset.nav); return; }
-  if (t.dataset.mode) { if (S.net) { toast('Leave the room first.'); return; } S.mode = t.dataset.mode; store.set('mode', S.mode); render(); return; }
+  if (t.dataset.mode) { if (S.net) { toast('Leave the room first.'); return; } S.mode = t.dataset.mode; store.set('mode', S.mode); render(); $(`[data-mode="${S.mode}"]`)?.focus({ preventScroll: true }); return; }
   if (t.dataset.fmt) { if (S.net && S.net.role !== 'host') return; if (S.net && S.G) { toast('Finish the game first.'); return; } if (S.net && S.net.guests.length + 1 > FMT[t.dataset.fmt].n) { toast('Too many players in the room for that format.'); return; } S.format = t.dataset.fmt; store.set('format', S.format); if (S.net) { S.net.ep.send({ t: 'lobby', ...lobbyInfo() }); } render(); return; }
   if (t.dataset.ri !== undefined && S.G) { openRune(+t.dataset.ri); return; }
   if (t.dataset.dom !== undefined && S.view === 'community') { S.commFilter.dom = t.dataset.dom; render(); return; }
@@ -4428,7 +4461,13 @@ document.addEventListener('click', async e => {
     openCard(u); return;
   }
   const act = t.dataset.act;
+  if (S.sheetKind === 'match-menu' && t.closest('.match-menu') && act !== 'close') closeSheet();
   switch (act) {
+    case 'matchmenu': {
+      S.matchMenuMarkup = matchMenuHtml();
+      openSheet(S.matchMenuMarkup); S.sheetKind = 'match-menu';
+      $('#match-menu-title').focus({ preventScroll: true }); return;
+    }
     case 'close': closeSheet(); return;
     case 'revealedhand': {
       const pi = +t.dataset.p, shown = revealedHand(pi);
@@ -4453,8 +4492,8 @@ document.addEventListener('click', async e => {
     case 'lrnkw': if (window.RiftLearn) { openSheet(RiftLearn.kwSheet(t.dataset.k)); S.sheetKind = 'learn'; } return;
     case 'kwtip': if (window.RiftLearn) toast(`${t.dataset.k}: ${RiftLearn.kwDef(t.dataset.k)}`, 5000); return;
     case 'tipok': seeTip(S.tipNow); renderGame(); return;
-    case 'tipsoff': S.coach = false; store.set('coach', false); renderGame(); toast('Tips are off. You can turn them back on under Tools.', 3500); return;
-    case 'toSetup': e.preventDefault(); $('#setup').scrollIntoView({ behavior: 'smooth' }); return;
+    case 'tipsoff': S.coach = false; store.set('coach', false); renderGame(); toast('Tips are off. Turn them back on in Settings from the match menu.', 3500); return;
+    case 'toSetup': { e.preventDefault(); const setup = $('#setup'); setup.focus({ preventScroll: true }); setup.scrollIntoView({ behavior: RM() ? 'instant' : 'smooth' }); return; }
     case 'pts': if (S.net && S.net.role !== 'host') return; S.pts = PTS[t.dataset.v] !== undefined ? t.dataset.v : 'std'; store.set('pts', S.pts); hostRulesChanged(); return;
     case 'tsec': if (S.net && S.net.role !== 'host') return; S.turnSec = Math.max(0, +t.dataset.v || 0); store.set('turnsec', S.turnSec); hostRulesChanged(); return;
     case 'botsrandom': { for (let i = 0; i < fmt().n; i++) { const bot = S.mode === 'watch' || (S.mode === 'bot' && i > 0); if (!bot) continue; if (S.mode === 'watch' && i === 0) S.wseat0 = { src: 'random', id: 0 }; else S.seat[i] = { src: 'random', id: 0 }; } render(); toast('Every bot plays a random deck'); return; }

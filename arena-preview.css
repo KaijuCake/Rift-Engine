@@ -13,18 +13,6 @@
   --arena-art: url(img/arena-terrain.jpg);
   --arena-tint: #18724558;
 }
-.arena-hero {
-  background:
-    linear-gradient(90deg, var(--arena-coal), var(--arena-glass) 34%, var(--arena-shade) 66%),
-    linear-gradient(var(--arena-tint), var(--arena-tint)),
-    var(--arena-art) center 38% / cover;
-  background-blend-mode: normal, color, normal;
-  border-bottom: 1px solid var(--arena-edge);
-}
-.arena-hero .in { display: block; padding-block: clamp(35px, 8vw, 105px); }
-.arena-hero h1 { font: 500 clamp(38px, 6vw, 76px)/1 var(--arena-title); overflow-wrap: break-word; }
-.arena-hero p { color: var(--ink); }
-body:has(.arena-hero) .top { border-color: var(--line); }
 .game, .game .table {
   background: radial-gradient(ellipse at 50% 24%, var(--panel2), var(--arena-coal) 90%);
 }
@@ -104,6 +92,138 @@ body:has(.arena-hero) .top { border-color: var(--line); }
 }
 @media (min-width: 1100px) {
   .game .duel:not(.lanes) .bf {
+    width: 100%;
     max-height: max(calc(var(--ch) * 2 + 60px), 27dvh);
   }
+}
+/* Lobby */
+.arena-hero {
+  background: radial-gradient(ellipse at 77% 34%, var(--panel2), var(--arena-coal) 70%);
+  border-bottom-color: var(--line);
+}
+.arena-hero .in {
+  max-width: 1360px;
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.25fr);
+  gap: clamp(20px, 4vw, 62px);
+  padding-block: clamp(24px, 4vw, 60px);
+}
+.arena-intro { padding-block: 12px; }
+.arena-intro h1 { font: 500 clamp(54px, 7vw, 100px)/1 var(--arena-title); letter-spacing: -.045em; overflow-wrap: break-word; }
+.arena-intro p { max-width: 35ch; margin: 16px 0 24px; color: var(--mute); font-size: clamp(16px, 1.65vw, 21px); }
+.arena-launch { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 18px; }
+.arena-launch .btn { min-height: 53px; padding-inline: 22px; }
+.arena-setup-link { color: var(--ink); text-underline-offset: 5px; }
+.arena-setup-link span { color: var(--acc); }
+.arena-keyart {
+  position: relative;
+  border: 1px solid var(--arena-edge);
+  border-radius: 18px 5px;
+  overflow: clip;
+  box-shadow: 0 12px 30px var(--arena-shadow);
+}
+.arena-keyart::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 5px;
+  border: 1px solid color-mix(in srgb, var(--arena-edge) 64%, transparent);
+  border-radius: 13px 3px;
+}
+.arena-keyart img { display: block; width: 100%; height: auto; max-height: 435px; aspect-ratio: 3 / 2; object-fit: cover; object-position: 50% 48%; }
+.arena-lobby { max-width: 1360px; scroll-margin-top: 65px; padding-block-start: 26px; }
+.arena-lobby h2 { font: 500 clamp(26px, 4vw, 38px)/1.15 var(--arena-title); margin-block-end: 14px; }
+.arena-lobby .setup { grid-template-columns: minmax(0, .8fr) minmax(0, 1.25fr); align-items: start; }
+.arena-lobby .modes { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.arena-lobby .mode {
+  grid-template-columns: 31px minmax(0, 1fr);
+  align-items: center;
+  min-height: 68px;
+  padding: 10px 13px;
+  gap: 11px;
+  background: linear-gradient(120deg, var(--panel), var(--felt2));
+  border-radius: 8px;
+}
+.arena-lobby .mode b, .arena-lobby .mode small { display: block; }
+.arena-lobby .mode:hover { border-color: var(--arena-highlight); }
+.arena-lobby .mode[aria-pressed=true] {
+  background: linear-gradient(100deg, var(--arena-action), var(--panel));
+  border-color: var(--arena-highlight);
+  box-shadow: inset 3px 0 var(--acc);
+}
+.arena-lobby .card-panel { border-radius: 9px; padding: clamp(13px, 2vw, 22px); }
+.arena-lobby .su-go .btn { width: 100%; background: var(--arena-highlight); color: var(--accInk); }
+.arena-advanced { margin-top: 12px; border-block: 1px solid var(--line); }
+.arena-advanced summary { padding: 10px 0; cursor: pointer; font-weight: 600; }
+.arena-advanced > div { padding-block-end: 12px; }
+.arena-advanced .su-sec:first-child { margin-top: 0; }
+
+/* Match dock and utility sheet */
+.bar .bar-controls {
+  display: flex;
+  gap: 7px;
+  align-items: stretch;
+}
+.bar .bar-decisions {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 6px;
+  align-items: stretch;
+  padding: 2px;
+}
+.bar .bar-utilities {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+  align-items: stretch;
+  margin-inline-start: auto;
+  padding: 2px;
+  overflow: visible;
+}
+.bar .bar-utilities .btn, .bar .bar-decisions .btn {
+  width: auto;
+  min-height: 42px;
+  font-size: 14px;
+  padding-inline: 9px;
+}
+.bar .bar-decisions .btn.pri { flex: 1 0 auto; min-height: 44px; font-size: 16px; }
+.bar .bar-utilities .match-more { color: var(--mute); }
+.bar .bar-utilities .match-more:hover { border-color: var(--arena-highlight); color: var(--ink); }
+.bar .msgl:empty { display: none; }
+.match-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.match-menu-group { margin-top: 12px; padding-top: 9px; border-top: 1px solid var(--line); }
+.match-menu-group h3 { margin: 0 0 7px; color: var(--mute); font-size: 16px; }
+.match-menu-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.match-menu-actions .btn { min-height: 42px; }
+.match-menu-actions [data-act=leave] { color: var(--arena-red-ink); }
+@media (min-width: 1100px) {
+  .bar .bar-controls { flex-wrap: wrap; }
+  .bar .bar-decisions { flex-wrap: wrap; overflow: visible; }
+  .bar .msgl { margin-bottom: 6px; }
+}
+@media (max-width: 720px) {
+  .arena-hero .in, .arena-lobby .setup { grid-template-columns: minmax(0, 1fr); gap: 13px; }
+  .arena-hero .in { padding-block: 20px; }
+  .arena-intro { padding-top: 0; }
+  .arena-intro h1 { font-size: clamp(47px, 11vw, 66px); }
+  .arena-intro p { margin: 8px 0 15px; }
+  .arena-keyart img { max-height: 265px; }
+  .arena-lobby .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .arena-lobby .mode { grid-template-columns: 23px minmax(0, 1fr); gap: 7px; padding-inline: 8px; }
+  .arena-lobby .mode svg { width: 22px; height: 22px; }
+}
+
+@media (min-width: 1100px) {
+  #sheetPn:has(.match-menu) {
+    width: 304px;
+    left: auto;
+    right: 8px;
+    bottom: 8px;
+    max-height: calc(100dvh - 16px);
+    border: 1px solid var(--arena-edge);
+    border-radius: 10px;
+    padding: 13px;
+  }
+  #sheet:has(.match-menu) .bg { background: var(--arena-shade); }
 }
