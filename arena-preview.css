@@ -92,3 +92,8 @@ body:has(.arena-hero) .top { border-color: var(--line); }
 }
 .bar .btn.pri:hover:enabled, .arena-hero .btn.pri:hover:enabled, #sheet .btn.pri:hover:enabled { filter: brightness(1.18); }
 .bar .btn.pri:active:enabled, .arena-hero .btn.pri:active:enabled, #sheet .btn.pri:active:enabled { transform: translateY(2px); }
+@media (min-width: 1100px) {
+  .game .table {
+    --cw0: calc(clamp(58px, (100dvh - 345px) / 8, 114px) * var(--csz, 1));
+  }
+}
