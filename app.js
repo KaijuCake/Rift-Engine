@@ -5,9 +5,12 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const DOMS = ['Fury', 'Calm', 'Mind', 'Body', 'Chaos', 'Order'];
 const RB = window.RB, NET = window.RiftNet;
 const IN_CLAUDE = !!(window.claude && window.claude.use);
+const BOT_DELAY_DEFAULT = 1400, BOT_DELAY_MIN = 150, BOT_DELAY_MAX = 2800;
+const botDelay = ms => Number.isFinite(ms) ? Math.max(BOT_DELAY_MIN, Math.min(BOT_DELAY_MAX, ms)) : BOT_DELAY_DEFAULT;
+const botDelayLabel = ms => `${ms / 1000} s`;
 const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rift.' + k, JSON.stringify(v)); } catch (e) {} } };
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: botDelay(store.get('speed', BOT_DELAY_DEFAULT)), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), pts: store.get('pts', 'std'), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   opponentView: null, preview: null, previewName: '', importText: '', tempDeck: null, deckTab: store.get('decktab', 'build'), bd: null, gl: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
@@ -294,11 +297,15 @@ function seatRow(i, ref, label, isBot) {
   else { const d = resolveSeat(ref); if (!d) warn = 'Pick a deck'; else if (d.legend < 0) warn = 'This deck has no legend'; else { const L = card(d.legend), v = RB.validateDeck(d); sum = `${dots(L.dom)} <b>${esc(L.name.split(',')[0])}</b> · ${v.autoPct}% automatic${v.errs && v.errs.length ? ' · <span class="warn">' + esc(v.errs[0]) + '</span>' : ''}`; } }
   return `<div class="seatrow${warn ? ' bad' : ''}"><span class="av" style="--c:${seatColorAt(i)}">${isBot ? '⚙' : esc(String(label)[0])}</span><div class="seat"><label for="s${i}">${esc(label)}</label><select id="s${i}" data-seat="${i}">${seatOptions(ref)}</select><small class="dsum">${warn ? `<span class="warn">${warn}</span>` : sum}</small></div></div>`;
 }
+function botPaceControl() {
+  const delay = botDelay(S.speed);
+  return `<label class="setv" for="speed"><span>Bot pace <small>Move right for more time between actions.</small></span><input id="speed" type="range" min="${BOT_DELAY_MIN}" max="${BOT_DELAY_MAX}" step="50" value="${delay}" aria-valuetext="${botDelayLabel(delay)} between actions"><b data-out="speed">${botDelayLabel(delay)}</b></label>`;
+}
 function localPanel() {
   const F = fmt(), botAt = i => S.mode === 'watch' || (S.mode === 'bot' && i > 0);
   const anyFixedBot = Array.from({ length: F.n }, (x, i) => i).some(i => botAt(i) && !(seatRef(i) && seatRef(i).src === 'random'));
   const seats = Array.from({ length: F.n }, (x, i) => seatRow(i, seatRef(i), seatLabel(i), botAt(i))).join('');
-  const bots = S.mode === 'bot' || S.mode === 'watch' ? suSec('Bots', `<label class="chk" for="speed">Speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>`) : '';
+  const bots = S.mode === 'bot' || S.mode === 'watch' ? suSec('Bots', botPaceControl()) : '';
   return `${suSec('Players', formatPicker() + seats, anyFixedBot ? '<button class="linkb" data-act="botsrandom">Make every bot random</button>' : '')}
     <details class="arena-advanced" id="arena-advanced"${S.arenaAdvanced ? ' open' : ''}><summary>Rules and options</summary><div>${rulesSec(false)}${bots}${prefSec()}</div></details>
     <div class="su-go"><p class="su-sum">${localSummary().map(esc).join(' · ')}</p>
@@ -987,9 +994,24 @@ function loop() {
   const G = S.G; if (!G || S.view !== 'game' || isGuest()) return;
   if (!S.net) store.set('game', { G, mode: S.mode });
   if (G.win !== null) { if (S.match && !G.matchCounted) { G.matchCounted = true; S.match.wins[G.win]++; } render(); return; }
-  const a = RB.actor(G);
-  if (a >= 0 && G.bots[a]) S.timer = setTimeout(() => { const first = G.pend && G.pend.kind === 'first'; RB.botStep(G); if (first && G.first >= 0 && !(S.mode === 'watch')) toast(`${G.names[a]} chose to ${G.first === a ? 'go first' : 'go second'}`); afterChange(); }, G.pend && G.pend.kind === 'first' ? Math.max(2600, (S.rollUntil || 0) - Date.now() + 1400) : Math.max(S.speed, (S.fxHold || 0) - Date.now()));
+  scheduleBot();
   render();
+}
+function scheduleBot() {
+  clearTimeout(S.timer);
+  const G = S.G;
+  if (!G || S.view !== 'game' || isGuest() || G.win !== null) return;
+  const a = RB.actor(G);
+  if (a < 0 || !G.bots[a]) return;
+  const first = G.pend && G.pend.kind === 'first';
+  const now = Date.now();
+  const delay = first ? Math.max(2600, (S.rollUntil || 0) - now + 1400, S.speed) : Math.max(S.speed, (S.fxHold || 0) - now);
+  S.timer = setTimeout(() => {
+    if (S.G !== G || S.view !== 'game') return;
+    RB.botStep(G);
+    if (first && G.first >= 0 && S.mode !== 'watch') toast(`${G.names[a]} chose to ${G.first === a ? 'go first' : 'go second'}`);
+    afterChange();
+  }, delay);
 }
 function afterChange() {
   const G = S.G; if (!G) return;
@@ -4302,7 +4324,7 @@ function settingsHtml() {
   <div class="setrow"><span>Cards others play pop up <small class="muted">${S.revpos === 'side' ? 'Shown above the buttons, under the log on wide screens.' : 'Shown big in the middle of the screen.'}</small></span><span class="chips" role="group" aria-label="Where played cards pop up">${[['middle', 'In the middle'], ['side', 'Above the buttons']].map(([v, t]) => `<button class="chip" data-act="revpos" data-v="${v}" aria-pressed="${(S.revpos || 'middle') === v}">${t}</button>`).join('')}</span></div>
   <h3 class="set-h">Gameplay</h3>
   <label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
-  ${S.net ? '' : `<label class="chk" for="speed">Bot speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>`}
+  ${S.net ? '' : botPaceControl()}
   <label class="chk"><input type="checkbox" id="coachpref" ${S.coach ? 'checked' : ''}> Tips while I play <span class="muted">(good for your first games)</span></label>
   <h3 class="set-h">Help</h3>
   <div class="row"><button class="btn sm" data-act="lrnsheet">How to play</button><button class="btn sm" data-act="tipreset">Show all tips again</button><button class="btn sm" data-act="setreset">Restore default settings</button></div>
@@ -4693,10 +4715,10 @@ document.addEventListener('click', async e => {
     case 'logtog': { S.logOpen = !S.logOpen; store.set('logopen', S.logOpen); document.querySelectorAll('.side-log').forEach(x => { x.innerHTML = sideHtml(); }); if (S.sheet && S.sheetKind === 'log') openLog(); logBottom(); return; }
     case 'setreset': {
       if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
-      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: 650 });
+      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: BOT_DELAY_DEFAULT });
       S.art = S.artPref && S.artOk;
-      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', 650]].forEach(([k, v]) => store.set(k, v));
-      setVolumes(); render(); refreshSettings(); toast('Settings restored'); return;
+      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', BOT_DELAY_DEFAULT]].forEach(([k, v]) => store.set(k, v));
+      setVolumes(); scheduleBot(); render(); refreshSettings(); toast('Settings restored'); return;
     }
     case 'logsheet': openLog(t.dataset.v === 'log'); return;
     case 'copylog': copy(G.log.map(l => youFix(l.t)).join('\n')); return;
@@ -4770,6 +4792,7 @@ document.addEventListener('change', e => {
       $(`#s${k}`)?.focus({ preventScroll: true });
     }
   }
+  if (t.id === 'speed') { scheduleBot(); return; }
   if (t.id === 'autopass') { S.autoPass = t.checked; store.set('autopass', S.autoPass); if (S.G && S.net) { if (S.net.role === 'host') S.G.auto[0] = S.autoPass; else S.net.ep.send({ t: 'pref', autoPass: S.autoPass }, S.net.hostPeer); } }
   if (t.id === 'botfill' && S.net && S.net.role === 'host') { S.net.botFill = t.checked; hostRulesChanged(); }
   if (t.id === 'pickbfs') { S.pickBfs = t.checked; store.set('pickbfs2', S.pickBfs); hostRulesChanged(); }
@@ -4787,7 +4810,14 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.id === 'speed') { S.speed = 1550 - +t.value; store.set('speed', S.speed); }
+  if (t.id === 'speed') {
+    S.speed = botDelay(+t.value);
+    store.set('speed', S.speed);
+    const label = botDelayLabel(S.speed);
+    t.setAttribute('aria-valuetext', label + ' between actions');
+    const out = t.parentElement.querySelector('[data-out="speed"]');
+    if (out) out.textContent = label;
+  }
   if (t.id === 'vmaster' || t.id === 'vfx' || t.id === 'valert') { const k = { vmaster: 'master', vfx: 'fx', valert: 'alert' }[t.id]; S.vol[k] = (+t.value || 0) / 100; store.set('vol', S.vol); if (k === 'master' && S.vol.master > 0) audio(); setVolumes(); const o = document.querySelector(`[data-out="${t.id}"]`); if (o) o.textContent = t.value + '%'; }
   if (t.id === 'pname') { S.name = t.value.trim().slice(0, 24); store.set('name', S.name); }
   if (t.id === 'jcode') S.joinCode = t.value;
