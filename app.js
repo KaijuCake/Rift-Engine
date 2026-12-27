@@ -5,12 +5,20 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const DOMS = ['Fury', 'Calm', 'Mind', 'Body', 'Chaos', 'Order'];
 const RB = window.RB, NET = window.RiftNet;
 const IN_CLAUDE = !!(window.claude && window.claude.use);
-const BOT_DELAY_DEFAULT = 1400, BOT_DELAY_MIN = 150, BOT_DELAY_MAX = 2800;
+const BOT_DELAY_DEFAULT = 2800, BOT_DELAY_MIN = 150, BOT_DELAY_MAX = 6000;
 const botDelay = ms => Number.isFinite(ms) ? Math.max(BOT_DELAY_MIN, Math.min(BOT_DELAY_MAX, ms)) : BOT_DELAY_DEFAULT;
 const botDelayLabel = ms => `${ms / 1000} s`;
 const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rift.' + k, JSON.stringify(v)); } catch (e) {} } };
+// Carry over explicit pacing choices. A player already at an older
+// slider's slowest stop keeps that intent when the range expands.
+function savedBotDelay() {
+  const saved = store.get('botPaceMs', null);
+  if (Number.isFinite(saved)) return botDelay(saved);
+  const legacy = store.get('speed', null);
+  return legacy === 1400 || legacy === 2800 ? BOT_DELAY_MAX : botDelay(legacy);
+}
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: botDelay(store.get('speed', BOT_DELAY_DEFAULT)), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: savedBotDelay(), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), pts: store.get('pts', 'std'), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   opponentView: null, preview: null, previewName: '', importText: '', tempDeck: null, deckTab: store.get('decktab', 'build'), bd: null, gl: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
@@ -299,7 +307,7 @@ function seatRow(i, ref, label, isBot) {
 }
 function botPaceControl() {
   const delay = botDelay(S.speed);
-  return `<label class="setv" for="speed"><span>Bot pace <small>Move right for more time between actions.</small></span><input id="speed" type="range" min="${BOT_DELAY_MIN}" max="${BOT_DELAY_MAX}" step="50" value="${delay}" aria-valuetext="${botDelayLabel(delay)} between actions"><b data-out="speed">${botDelayLabel(delay)}</b></label>`;
+  return `<label class="setv" for="speed"><span>Bot pace <small>Move right for more time to read each play.</small></span><input id="speed" type="range" min="${BOT_DELAY_MIN}" max="${BOT_DELAY_MAX}" step="50" value="${delay}" aria-valuetext="${botDelayLabel(delay)} between actions"><b data-out="speed">${botDelayLabel(delay)}</b></label>`;
 }
 function localPanel() {
   const F = fmt(), botAt = i => S.mode === 'watch' || (S.mode === 'bot' && i > 0);
@@ -4717,7 +4725,7 @@ document.addEventListener('click', async e => {
       if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
       Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: BOT_DELAY_DEFAULT });
       S.art = S.artPref && S.artOk;
-      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', BOT_DELAY_DEFAULT]].forEach(([k, v]) => store.set(k, v));
+      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['botPaceMs', BOT_DELAY_DEFAULT]].forEach(([k, v]) => store.set(k, v));
       setVolumes(); scheduleBot(); render(); refreshSettings(); toast('Settings restored'); return;
     }
     case 'logsheet': openLog(t.dataset.v === 'log'); return;
@@ -4812,7 +4820,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'speed') {
     S.speed = botDelay(+t.value);
-    store.set('speed', S.speed);
+    store.set('botPaceMs', S.speed);
     const label = botDelayLabel(S.speed);
     t.setAttribute('aria-valuetext', label + ' between actions');
     const out = t.parentElement.querySelector('[data-out="speed"]');
