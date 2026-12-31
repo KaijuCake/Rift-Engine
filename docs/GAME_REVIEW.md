@@ -13,7 +13,7 @@ A play is judged only on what the player could know when they made it, never on 
 5. **Look closer where it matters.** Quick looks find the best few options. The numbers that are shown come from new games (120 per option) played to the end. If a play looks costly, it is checked again in 240 to 450 more games before it gets a bad grade.
 6. **Charge a missed play once.** If the better play could still be made right after the one you chose, that line is tried too, and the better of the two counts. The cost then lands on the step that gave the play up, not on every card played before it.
 
-Early looks stop after a few turns and use a small trained model to say who is ahead. Shown numbers don't, because stopping early was off by 5 to 9 points on the gap between two plays when we measured it. Hints stop after 6 turns to be quick, and their ranges are widened to allow for that error.
+Early looks stop after a few turns and use a small trained model to say who is ahead. Shown numbers don't, because stopping early puts the gap between two plays off: by about 5 points after 4 turns, 4 after 6 and 3 after 8 (52 fresh positions). Hints stop after 8 turns to be quick, and their ranges are widened to allow for that error.
 
 ## Grades
 
@@ -62,7 +62,7 @@ Shown costs are lower than the recheck on purpose, see "Costs are pulled in a li
 
 **The simulated players.** The third style wins about 60% of games against the second and about 67% against the site's bot. The guess at the opponent's hidden cards is right for about 26% of cards on turn 3, 32% on turn 7 and 40% on turn 11.
 
-**Hints.** A simulated player that followed only the hints won 24 of 26 games against the site's bot, with random decks on both sides. The newer hints play no better than the first version: over 146 games between the two, they won about half. They answer sooner.
+**Hints.** A simulated player that followed only the hints won 24 of 26 games against the site's bot, with random decks on both sides. The newer hints play no better than the first version: over 146 games between the two, they won about half. They look 8 turns ahead instead of 6, which cuts the error on the gap between two plays from about 4 points to 3, so they name one play a little more often instead of saying it's too close to call: in 44 of 199 positions, up from 34. In a recheck with 500 full games each, 20 of 21 such hints were right (16 of 16 when looking 6 turns ahead).
 
 **What didn't help.** More simulated games per hint (three times as many: 48% of 46 games), and a retrained model on strong games (average squared error .1976 against .1963 for the first one; it is a little better on ordinary games, .1785 against .1819).
 

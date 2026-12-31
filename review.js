@@ -210,7 +210,7 @@ function curve(r) { const pts = []; r.steps.forEach((s, i) => { if (s.r && s.r.w
    a device with more cores gives a surer hint in the same time. Resolves to a report (review-words.js) or null. */
 function hint(G, seat, lst, ms) {
   const n = cores(), big = G.P.length > 2, job = { V: viewStr(G, seat), seat, know: { lists: lst ? { [seat]: lst } : {} }, seed: RV.hash(mark(G), 3),
-    cfg: Object.assign(big ? { look: 6, keep: 3, mid: 12, midTurns: 4, final: 100 * n, finalTurns: 6, ms: ms || 3500 } : { look: 8, keep: 4, mid: 12 + 6 * n, midTurns: 4, final: 200 * n, finalTurns: 6, ms: ms || 2200 }, API.tune) };
+    cfg: Object.assign(big ? { look: 6, keep: 3, mid: 12, midTurns: 4, final: 100 * n, finalTurns: 6, ms: ms || 3500 } : { look: 8, keep: 4, mid: 12 + 6 * n, midTurns: 4, final: 200 * n, finalTurns: 8, ms: ms || 2200 }, API.tune) };
   let off = false, on = [];
   const ask = x => { const j = work(x, true); on.push(j); return j.promise.then(r => { if (off || r.stopped) throw null; if (!r.r) throw new Error(r.err || 'worker'); return r.r; }); };
   const promise = (async () => {
