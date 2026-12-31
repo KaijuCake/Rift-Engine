@@ -4585,7 +4585,7 @@ const setChips = (act, label, cur, opts, note) => setRow(label, note, `<span cla
 const setHead = (title, note) => `<h3 class="set-h">${title}</h3>${note ? `<p class="set-n">${note}</p>` : ''}`;
 function setSoundHtml() {
   const pct = v => Math.round(v * 100), off = S.sound ? '' : 'disabled';
-  const vol = (k, label, note) => `<div class="setvol${k === 'master' ? ' main' : ''}"><label for="v${k}">${label}${note ? `<small>${note}</small>` : ''}</label>
+  const vol = (k, label, note) => `<div class="setvol${k === 'master' ? ' main' : ''}"><label for="v${k}">${label}${note ? ` <small>${note}</small>` : ''}</label>
     <input type="range" class="rng" id="v${k}" min="0" max="100" step="5" value="${pct(S.vol[k])}" style="--p:${pct(S.vol[k])}%" aria-valuetext="${pct(S.vol[k])} percent" ${off}><b data-out="v${k}">${pct(S.vol[k])}%</b>
     <button class="btn sm play" data-act="sndtest" data-k="${k}" aria-label="Play a sample: ${label}" title="Play a sample" ${off}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.500v13l10.5-6.500z" fill="currentColor"/></svg></button></div>`;
   return `${setSwitch('soundpref', S.sound, 'Sound', S.sound ? 'On' : 'Everything is muted. Your volumes are kept.')}
