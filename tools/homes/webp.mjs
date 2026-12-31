@@ -1,0 +1,2 @@
+import sharp from 'sharp'; const out = process.argv[2];
+for (const p of ['fury', 'calm']) for (const v of ['wide', 'tall']) for (const [k, q] of [['base', 86], ['glow', 82], ['surge', 80]]) { const r = await sharp(`out/${p}-${v}-${k}.png`).removeAlpha().webp({ quality: q, effort: 6, smartSubsample: true }).toFile(`${out}/${p}-${v}-${k}.webp`); console.log(p, v, k, Math.round(r.size / 1024) + ' KB'); }
