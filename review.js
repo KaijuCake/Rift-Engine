@@ -19,8 +19,11 @@ function mark(G) {
   return h;
 }
 function begin(G, seat, ctx) {
-  return { id: `${G.gid}-${seat}`, v: 1, when: Date.now(), seat, names: G.names.slice(), n: G.P.length, format: G.format, target: G.target, online: !!ctx.online, mode: ctx.mode || '',
+  const r = { id: `${G.gid}-${seat}`, v: 1, when: Date.now(), seat, names: G.names.slice(), n: G.P.length, format: G.format, target: G.target, online: !!ctx.online, mode: ctx.mode || '',
     legends: G.P.map(p => (p.legend && G.O[p.legend] ? G.O[p.legend].c : -1)), list: ctx.list ? ctx.list(seat) : null, steps: [], win: null, result: null };
+  // the page was reloaded in the middle of this game: pick up the steps saved before that
+  if (G.tn > 0 || G.phase !== 'mull') stored(r.id).then(o => { if (o && !o.result && o.steps && o.steps.length) { r.steps = o.steps.concat(r.steps); r.when = o.when; r.list = r.list || o.list; } }).catch(() => {});
+  return r;
 }
 /* called with the position before a step and what's about to happen. auto: the bot plays for this seat (autopilot) */
 function before(G, pi, a, auto) {
@@ -61,7 +64,10 @@ function finish(G, r, st) {
   if (G.win !== null) {
     r.win = G.win; r.result = RB.isEnemy(G, G.win, r.seat) ? 'loss' : 'win'; r.pts = G.P.map((p, q) => RB.teamScore(G, q)); r.turns = G.tn; r.end = JSON.stringify(Object.assign({}, G, { log: [], vfx: [], revs: null, lastChain: null }));
     slim(r); save(r); if (H.onEnd) H.onEnd(r);
-  } else if (typeof requestIdleCallback === 'function') requestIdleCallback(() => slim(r)); else slim(r);
+  } else {
+    const later = () => { slim(r); if (r.steps.length - (r.kept || 0) >= 10) { r.kept = r.steps.length; save(r); } }; // now and then, so a reload doesn't lose the start of the game
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(later); else if (typeof window === 'undefined') slim(r); else setTimeout(later, 0);
+  }
 }
 /* swap each full position for the seat's own view of it. Done right after the step, when the page is idle. */
 function slim(r) {
@@ -112,7 +118,7 @@ async function unzip(x) { return typeof x === 'string' ? x : new Response(new Bl
 const mem = new Map();
 const metaOf = r => ({ id: r.id, when: r.when, seat: r.seat, names: r.names, legends: r.legends, format: r.format, n: r.n, online: r.online, result: r.result, pts: r.pts, turns: r.turns, steps: r.steps.length, sum: r.sum || null });
 async function save(r) {
-  slim(r); mem.set(r.id, r);
+  slim(r); if (r.result) mem.set(r.id, r);
   try {
     const d = await db(), z = await zip(JSON.stringify(r));
     await run(d, ['games', 'meta'], 'readwrite', t => { t.objectStore('games').put({ id: r.id, z }); t.objectStore('meta').put(metaOf(r)); });
@@ -124,9 +130,10 @@ async function save(r) {
 async function list() {
   let out = []; try { const d = await db(); out = await run(d, ['meta'], 'readonly', t => t.objectStore('meta').getAll()); d.close(); } catch (e) {}
   for (const r of mem.values()) if (!out.some(x => x.id === r.id)) out.push(metaOf(r));
-  return out.sort((a, b) => b.when - a.when);
+  return out.filter(x => x.result).sort((a, b) => b.when - a.when); // a game still being played isn't listed
 }
-async function load(id) { if (mem.has(id)) return mem.get(id); try { const d = await db(), x = await run(d, ['games'], 'readonly', t => t.objectStore('games').get(id)); d.close(); if (!x) return null; const r = JSON.parse(await unzip(x.z)); mem.set(id, r); return r; } catch (e) { return null; } }
+async function stored(id) { try { const d = await db(), x = await run(d, ['games'], 'readonly', t => t.objectStore('games').get(id)); d.close(); return x ? JSON.parse(await unzip(x.z)) : null; } catch (e) { return null; } }
+async function load(id) { if (mem.has(id)) return mem.get(id); const r = await stored(id); if (r) mem.set(id, r); return r; }
 async function remove(id) { mem.delete(id); try { const d = await db(); await run(d, ['games', 'meta'], 'readwrite', t => { t.objectStore('games').delete(id); t.objectStore('meta').delete(id); }); d.close(); } catch (e) {} }
 
 /* ------------------------------------------------------------------ the workers */
@@ -150,7 +157,8 @@ function work(job, first) {
   pool.cbs.set(id, res); const j = { id, job }; if (first) pool.q.unshift(j); else pool.q.push(j);
   while (pool.ws.length < want && pool.ws.length < pool.q.length + pool.ws.filter(w => w.busy).length) spawn();
   feed();
-  return { promise, cancel() { const i = pool.q.indexOf(j); if (i >= 0) { pool.q.splice(i, 1); pool.cbs.delete(id); res({ stopped: true }); } } };
+  return { promise, cancel() { const i = pool.q.indexOf(j); if (i >= 0) { pool.q.splice(i, 1); pool.cbs.delete(id); res({ stopped: true }); return; }
+    const k = pool.ws.findIndex(w => w.busy === id); if (k >= 0) { pool.ws[k].terminate(); pool.ws.splice(k, 1); pool.cbs.delete(id); res({ stopped: true }); if (pool.q.length) { spawn(); feed(); } } } };
 }
 /* give the cores back: a live game comes first */
 function quit() { for (const w of pool.ws) w.terminate(); pool.ws = []; pool.q = []; for (const [, c] of pool.cbs) c({ stopped: true }); pool.cbs.clear(); }
@@ -170,7 +178,7 @@ const seedOf = (r, i) => RV.hash(parseInt(r.id, 10) || 1, i + 1);
    grade below "good" never rests on one short run. cb(progress) after each result. Returns { stop }. */
 function analyse(r, cb) {
   let off = false; const todo = gradable(r).filter(i => !r.steps[i].r), jobs = []; const total = gradable(r).length; let first = todo.length, second = 0;
-  const cfg = r.n > 2 ? { turns: 0, look: 6, keep: 3, mid: 12, final: 60 } : {}, deep = r.n > 2 ? { turns: 0, look: 6, keep: 3, mid: 18, final: 160 } : { look: 14, mid: 40, final: 320 };
+  const cfg = r.n > 2 ? { look: 5, keep: 3, mid: 10, final: 80 } : {}, deep = r.n > 2 ? { look: 5, keep: 3, mid: 16, final: 240 } : { look: 14, mid: 40, final: 700 };
   const tell = () => { if (!off && cb) cb({ total, left: first, second, done: total - first, over: first === 0 && second === 0 }); };
   const go = (i, c, again) => {
     const s = r.steps[i], j = work({ V: s.V, seat: r.seat, know: know(r), played: s.a, seed: seedOf(r, i) + (again ? 5e6 : 0), cfg: c }); jobs.push(j);
@@ -200,7 +208,7 @@ function curve(r) { const pts = []; r.steps.forEach((s, i) => { if (s.r && s.r.w
 /* ------------------------------------------------------------------ hints in a running game */
 /* a quick look at the position a player is in, from their view only. Resolves to a report (review-words.js) or null. */
 function hint(G, seat, lst, ms) {
-  const j = work({ V: viewStr(G, seat), seat, know: { lists: lst ? { [seat]: lst } : {} }, seed: RV.hash(mark(G), 3), cfg: G.P.length > 2 ? { turns: 0, look: 5, keep: 3, mid: 10, final: 60, ms: ms || 5000 } : { look: 8, keep: 4, mid: 18, final: 150, ms: ms || 3500 } }, true);
+  const j = work({ V: viewStr(G, seat), seat, know: { lists: lst ? { [seat]: lst } : {} }, seed: RV.hash(mark(G), 3), cfg: G.P.length > 2 ? { look: 4, keep: 3, mid: 8, final: 60, ms: ms || 5000 } : { look: 8, keep: 4, mid: 18, midTurns: 4, final: 200, finalTurns: 6, ms: ms || 3500 } }, true);
   return { promise: j.promise.then(x => x.r || null), cancel: j.cancel };
 }
 

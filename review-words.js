@@ -33,7 +33,7 @@ function label(G, pi, a) {
       case 'showoff': return us.length ? `Show off ${group(us)}` : "Don't show off";
       case 'handpick': return us.length ? `Take ${group(us)}` : 'Take nothing';
       case 'predict': { const r = (a.recycle || []).map(O).filter(Boolean); return a.auto ? 'Sort the top cards' : r.length ? `Send ${group(r)} to the bottom` : 'Keep the top as it is'; }
-      case 'dmg': return a.order && a.order.length ? `Deal damage to ${nm(O(a.order[0]))} first` : 'Assign combat damage';
+      case 'dmg': return a.order && a.order.length ? `Deal damage to ${nm(O(a.order[0]))} first` : 'Deal combat damage in the usual order';
       case 'moveEq': return 'Move equipment';
     }
     return 'Choose';
@@ -71,26 +71,30 @@ function face(G, a) {
 const PH = { mull: 'Opening hand', bfpick: 'Setup', roll: 'Setup' };
 function phase(G) { if (G.pend && PH[G.pend.kind]) return PH[G.pend.kind]; if (PH[G.phase]) return PH[G.phase]; if (G.sd) return 'Showdown'; if (G.prio) return 'Response'; return 'Main phase'; }
 
+/* a hint looks ahead, so it speaks in the present */
+const now = s => s.replace(/^You won/, 'You win').replace(/^Your opponent won/, 'Your opponent wins').replace(/^You scored/, 'You score').replace(/^It held/, 'It holds').replace(/^You ended/, 'You end').replace(/^You kept/, 'You keep').replace(/^It left/, 'It leaves').replace(/^Your opponent had/, 'Your opponent has');
 /* why the suggested line did better: up to 3 sentences from what was counted at the end of each simulated line.
    d: { key: { a: mean with the suggestion, b: mean with the played option, z } }, G: the position */
 const pct = x => Math.round(100 * x) + '%';
 const one = x => (Math.round(x * 10) / 10).toFixed(1).replace(/\.0$/, '');
-function why(G, seat, m, sug, played) {
+function why(G, seat, m, hint) {
   if (!m) return [];
-  const me = 'you', out = [], rank = [], z = k => m[k] ? Math.abs(m[k].z) : 0, d = k => m[k] ? m[k].a - m[k].b : 0;
-  const put = (k, w, t) => { if (z(k) >= 1.96) rank.push([Math.abs(d(k)) * w, t]); };
-  put('iWin', 9, () => `You won within the next few turns in ${pct(m.iWin.a)} of the simulated games, against ${pct(m.iWin.b)} after your play.`);
-  put('theyWin', 9, () => `Your opponent won within the next few turns in ${pct(m.theyWin.a)} of them, against ${pct(m.theyWin.b)} after your play.`);
-  put('myPts', 2.2, () => d('myPts') > 0 ? `It scored you more: ${one(m.myPts.a)} points over the next few turns, against ${one(m.myPts.b)}.` : `It scored you a little less now (${one(m.myPts.a)} points against ${one(m.myPts.b)}), but left you better placed.`);
-  put('opPts', 2.2, () => d('opPts') < 0 ? `It held your opponent to ${one(m.opPts.a)} points over the next few turns, against ${one(m.opPts.b)}.` : `Your opponent scored a little more (${one(m.opPts.a)} against ${one(m.opPts.b)}), but it was worth it.`);
-  G.bfs.forEach((b, i) => { const k = 'hold' + i; put(k, 1.6, () => d(k) > 0 ? `You held ${bf(G, i)} afterwards in ${pct(m[k].a)} of the simulated games, against ${pct(m[k].b)}.` : `You held ${bf(G, i)} less often (${pct(m[k].a)} against ${pct(m[k].b)}), and it still came out ahead.`); });
-  put('myM', 0.12, () => d('myM') > 0 ? `You kept more might on the board: ${one(m.myM.a)} against ${one(m.myM.b)}.` : null);
-  put('opM', 0.12, () => d('opM') < 0 ? `It left your opponent with less might on the board: ${one(m.opM.a)} against ${one(m.opM.b)}.` : null);
-  put('myH', 0.35, () => d('myH') > 0 ? `You kept more cards in hand: ${one(m.myH.a)} against ${one(m.myH.b)}.` : null);
-  put('opH', 0.35, () => d('opH') < 0 ? `Your opponent had fewer cards left: ${one(m.opH.a)} against ${one(m.opH.b)}.` : null);
-  rank.sort((a, b) => b[0] - a[0]);
-  // sentences that argue for the suggestion come first
-  for (const [, t] of rank) { const s = t(); if (s && out.length < 2) out.push(s); }
+  const out = [], rank = [], z = k => m[k] ? Math.abs(m[k].z) : 0, d = k => m[k] ? m[k].a - m[k].b : 0;
+  // good: which way the difference has to go to speak for the suggestion; least: smaller differences aren't worth a sentence
+  const put = (k, w, least, good, t) => { if (z(k) >= 1.96 && Math.abs(d(k)) >= least) rank.push([Math.sign(d(k)) === good ? 0 : 1, -Math.abs(d(k)) * w, t]); };
+  const vs = hint ? 'with the next best play' : 'after your play', other = hint ? 'the next best play' : 'your play';
+  put('iWin', 9, 0.03, 1, () => `You won within the next few turns in ${pct(m.iWin.a)} of the simulated games, against ${pct(m.iWin.b)} ${vs}.`);
+  put('theyWin', 9, 0.03, -1, () => `Your opponent won within the next few turns in ${pct(m.theyWin.a)} of the simulated games, against ${pct(m.theyWin.b)} ${vs}.`);
+  put('myPts', 2.2, 0.25, 1, () => `You scored ${one(m.myPts.a)} points over the next few turns on average, against ${one(m.myPts.b)} ${vs}.`);
+  put('opPts', 2.2, 0.25, -1, () => `It held your opponent to ${one(m.opPts.a)} points over the next few turns on average, against ${one(m.opPts.b)} ${vs}.`);
+  G.bfs.forEach((b, i) => { const k = 'hold' + i; put(k, 1.6, 0.1, 1, () => `You ended the next few turns holding ${bf(G, i)} more often: ${pct(m[k].a)} against ${pct(m[k].b)}.`); });
+  put('myM', 0.12, 1.5, 1, () => `You kept more might on the board: ${one(m.myM.a)} against ${one(m.myM.b)}.`);
+  put('opM', 0.12, 1.5, -1, () => `It left your opponent with less might on the board: ${one(m.opM.a)} against ${one(m.opM.b)}.`);
+  put('myH', 0.35, 0.5, 1, () => `You kept more cards in hand: ${one(m.myH.a)} against ${one(m.myH.b)}.`);
+  put('opH', 0.35, 0.5, -1, () => `Your opponent had fewer cards left: ${one(m.opH.a)} against ${one(m.opH.b)}.`);
+  rank.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  for (const [bad, , t] of rank) if (!bad && out.length < 3) out.push(hint ? now(t()) : t());
+  if (!out.length) out.push(hint ? 'No single thing decides it: it came out ahead a little in several ways.' : `No single thing decides it: it came out ahead of ${other} a little in several ways.`);
   return out;
 }
 /* what the rules of scoring say about this position, when it matters to the choice */
@@ -112,13 +116,13 @@ function report(job, onTick) {
   const best = (s.opts || []).find(o => o.best), you = (s.opts || []).find(o => o.played);
   if (you) out.you = Object.assign(say(you), { next: chain(job, you.a) });
   if (best && !out.mine) out.sug = Object.assign(say(best), { next: chain(job, best.a), a: best.a });
-  if (s.why) out.why = why(G, seat, s.why);
+  if (s.why) out.why = why(G, seat, s.why, !job.played);
   out.notes = notes(G, seat);
   return out;
 }
 /* one way a line can go on: the next few steps in a sample game */
 function chain(job, a) {
-  return RV.follow(Object.assign({ label: (G, p, x) => label(G, p, x) }, job), a, 5).filter(x => x.text !== 'Assign combat damage').slice(0, 4).map(x => ({ pi: x.pi, t: x.text }));
+  return RV.follow(Object.assign({ label: (G, p, x) => label(G, p, x) }, job), a, 5).filter(x => !/^Deal combat damage/.test(x.text)).slice(0, 4).map(x => ({ pi: x.pi, t: x.text }));
 }
 const API = { init, report, label, face, phase, why, notes, plain, bf, nm, list };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RVW = API;

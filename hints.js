@@ -32,22 +32,7 @@ const consent = {
 };
 
 /* ------------------------------------------------------------------ words */
-/* the review explains a finished game against the play you made; a hint looks ahead and compares with the next best play */
-const WORDS = [
-  [/^You won within the next few turns in (\S+) of the simulated games, against (\S+) after your play\.$/, 'You win within a few turns in $1 of the test games, against $2 with the next best play.'],
-  [/^Your opponent won within the next few turns in (\S+) of them, against (\S+) after your play\.$/, 'Your opponent wins within a few turns in $1 of the test games, against $2 with the next best play.'],
-  [/^It scored you more: (\S+) points over the next few turns, against (\S+)\.$/, 'It scores you more over the next few turns: $1 points on average, against $2 with the next best play.'],
-  [/^It scored you a little less now \((\S+) points against (\S+)\), but left you better placed\.$/, 'It scores a little less right away ($1 points against $2), but leaves you better placed.'],
-  [/^It held your opponent to (\S+) points over the next few turns, against (\S+)\.$/, 'It holds your opponent to $1 points over the next few turns, against $2 with the next best play.'],
-  [/^Your opponent scored a little more \((\S+) against (\S+)\), but it was worth it\.$/, 'Your opponent scores a little more ($1 against $2), but you still come out ahead.'],
-  [/^You held (.+) afterwards in (\S+) of the simulated games, against (\S+)\.$/, 'You hold $1 afterwards in $2 of the test games, against $3 with the next best play.'],
-  [/^You held (.+) less often \((\S+) against (\S+)\), and it still came out ahead\.$/, 'You hold $1 less often ($2 against $3), but you still come out ahead.'],
-  [/^You kept more might on the board: (\S+) against (\S+)\.$/, 'It keeps more might on your side of the board: $1 on average, against $2 with the next best play.'],
-  [/^It left your opponent with less might on the board: (\S+) against (\S+)\.$/, 'It leaves your opponent with less might on the board: $1 on average, against $2 with the next best play.'],
-  [/^You kept more cards in hand: (\S+) against (\S+)\.$/, 'It keeps more cards in your hand: $1 on average, against $2 with the next best play.'],
-  [/^Your opponent had fewer cards left: (\S+) against (\S+)\.$/, 'It leaves your opponent with fewer cards: $1 on average, against $2 with the next best play.'],
-];
-function ahead(s) { s = String(s || ''); for (const [re, t] of WORDS) if (re.test(s)) return s.replace(re, t); return s.replace(/ after your play\b/g, ' with the next best play').replace(/simulated games/g, 'test games'); }
+const ahead = s => String(s || '');
 const quote = t => `“${t}”`;
 const list = xs => xs.length < 2 ? (xs[0] || '') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
 const pct = x => Math.max(1, Math.min(99, Math.round(100 * x)));

@@ -57,7 +57,7 @@ const store = w => w.localStorage;
   ok(rep({ sure: 'close' }).head === 'Too close to call' && /“Play Stupefy” and “End turn” did about as well/.test(rep({ sure: 'close' }).body) && !/Jinx/.test(rep({ sure: 'close' }).body), 'plays that did about as well are named together (' + rep({ sure: 'close' }).body + ')');
   ok(rep({ grade: 'only' }).head === 'Only one play here' && rep({ sug: null }) === null, 'one legal play, and no result');
   { const W = w.RVW, G = { bfs: [{ c: RB.cards().findIndex(c => c.type === 'B') }], P: [{}, {}] }, keys = ['iWin', 'theyWin', 'myPts', 'opPts', 'hold0', 'myM', 'opM', 'myH', 'opH']; let bad = [];
-    for (const k of keys) for (const [a, b] of [[0.6, 0.2], [0.2, 0.6]]) for (const t of W.why(G, 0, { [k]: { a, b, z: 5 } })) { const x = HT.ahead(t); if (/your play\b(?!s)|simulated/.test(x) || x === t) bad.push(x); }
+    for (const k of keys) for (const [a, b] of [[0.6, 0.2], [0.2, 0.6]]) for (const t of W.why(G, 0, { [k]: { a, b, z: 5 } }, true)) { const x = HT.ahead(t); if (/after your play\b|\b(?:won|kept|scored|held|had|ended)\b/.test(x)) bad.push(x); }
     ok(!bad.length, 'every reason is worded for a play you have not made yet' + (bad.length ? ': ' + bad.join(' / ') : '')); }
   /* a game against the bot */
   S.speed = 5; S.anim = false; S.turnSec = 0; S.hints = 'ask'; w.localStorage.removeItem('rift.hints');

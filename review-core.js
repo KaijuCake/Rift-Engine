@@ -190,9 +190,12 @@ const quiet = G => G.phase === 'main' && !G.pend && !G.prio && !G.sd && !G.sdQ &
 /* let the bots play G on. eps: how often a side strays from the bot's choice, so a line isn't judged on one exact reply */
 function playOn(G, o, r) {
   const stop = o.turns && MODEL && G.P.length === 2 ? G.tn + o.turns : Infinity, cap = o.cap || 1500;
-  let k = 0;
+  const sure = MODEL && G.P.length === 2; let k = 0, seen = G.tn;
+  let snap = o.snap || null;
   while (G.win === null && k++ < cap) {
+    if (snap && G.tn >= snap.tn && quiet(G)) { snap.f(G); snap = null; }
     if (G.tn >= stop && quiet(G)) return { win: null, G };
+    if (sure && G.tn > seen && quiet(G)) { seen = G.tn; const w = modelWin(G, G.turn); if (w < 0.012 || w > 0.988) return { win: null, G }; } // as good as over
     if (G.tn > 90) break;
     if (G.log.length > 60) G.log.length = 0;
     if (o.eps && r() < o.eps) {
@@ -216,8 +219,10 @@ function tryOption(Vs, seat, know, a, seed, o) {
   const G = world(Vs, seat, know, seed);
   if (a) { const r = RB.act(G, seat, a); if (r && r.err) return { err: r.err }; }
   const b0 = o.measure ? [RB.teamScore(G, seat), oppScore(G, seat)] : null, s0 = o.measure ? o.from : null;
-  const res = playOn(G, o, rng(hash(seed, 99)));
-  return { v: worth(res, seat), G: res.G, x: b0 ? measure(res.G, seat, s0 || b0) : null };
+  let x = null; const snap = b0 ? { tn: G.tn + 3, f: H => { x = measure(H, seat, s0 || b0); } } : null; // counted a few turns on, while the choice still shows
+  const res = playOn(G, snap ? Object.assign({ snap }, o) : o, rng(hash(seed, 99)));
+  if (b0 && !x) x = measure(res.G, seat, s0 || b0);
+  return { v: worth(res, seat), G: res.G, x };
 }
 const oppScore = (G, seat) => Math.max(...G.P.map((p, q) => RB.isEnemy(G, q, seat) ? RB.teamScore(G, q) : 0));
 /* what can be counted where a line ended: points gained, battlefields held, might and cards left. Used for the reasons. */
@@ -236,7 +241,11 @@ function contrast(A, B) {
 }
 
 /* ------------------------------------------------------------------ comparing */
-const DEF = { turns: 3, eps: 0.08, look: 10, keep: 4, mid: 24, final: 120 };
+/* Early looks stop after a few turns and trust the trained model, which is quick; the numbers that are shown come from games
+   played to the end, because stopping early was off by 5 to 9 points on the gap between two plays when we measured it
+   (docs/GAME_REVIEW.md). ferr is that measured error, in points, for final looks that do stop early (hints, slow devices). */
+const DEF = { eps: 0.08, look: 10, lookTurns: 3, keep: 4, mid: 24, midTurns: 6, final: 240, finalTurns: 0 };
+const CUTERR = t => (!t ? 0 : t <= 2 ? 12.5 : t === 3 ? 8.7 : t <= 5 ? 6.3 : 4.9);
 const Z95 = 1.96, Z90 = 1.645;
 function stats(xs) { const n = xs.length; let m = 0; for (const x of xs) m += x; m /= n || 1; let s = 0; for (const x of xs) s += (x - m) * (x - m); return { n, m, se: n > 1 ? Math.sqrt(s / (n - 1) / n) : 0.5 }; }
 /* grades by win chance lost (in points, 0-100). Cut-offs follow the ones chess sites use for win chance; a grade also
@@ -266,7 +275,7 @@ function* study(job) {
   const V0 = world(Vs, seat, know, 5); // for listing the options; everything they need is in plain sight for this seat
   V0.bots = V0.bots.map(() => true);
   const xs = options(V0, seat, job.played || null), t0 = Date.now(), base = hash(job.seed || 1, 31);
-  const run = { turns: cfg.turns, eps: cfg.eps };
+  const duel = V0.P.length === 2 && !!MODEL, run = { turns: duel ? cfg.lookTurns : 0, eps: cfg.eps };
   run.from = [RB.teamScore(V0, seat), oppScore(V0, seat)];
   let O = xs.map((a, i) => ({ a, i, v: [], played: !!job.played && i === 0 }));
   let runs = 0;
@@ -280,7 +289,7 @@ function* study(job) {
   };
   const mean = (x, a, b) => { let s = 0, n = 0; for (let i = a; i < b; i++) if (x.v[i] !== undefined) { s += x.v[i]; n++; } return n ? s / n : -1; };
   if (O.length === 1) {
-    yield* fill(O, 0, Math.min(cfg.final, 60)); O = O.filter(x => !x.bad);
+    yield* fill(O, 0, Math.min(cfg.final, 40)); O = O.filter(x => !x.bad);
     const s = O.length ? stats(O[0].v) : { m: 0.5, se: 0.5, n: 0 };
     return Object.assign(out, { grade: 'only', win: s.m, se: s.se, runs, opts: O.map(x => ({ a: x.a, m: s.m, se: s.se, played: x.played })), ms: Date.now() - t0 });
   }
@@ -289,20 +298,23 @@ function* study(job) {
   yield* fill(O, 0, look); O = O.filter(x => !x.bad);
   O.forEach(x => { x.s = mean(x, 0, look); });
   let top = O.slice().sort((a, b) => b.s - a.s).slice(0, Math.max(cfg.keep, 2)); const pl = O.find(x => x.played); if (pl && !top.includes(pl)) top.push(pl);
+  run.turns = duel ? cfg.midTurns : 0;
   let f0 = look; const lateMid = () => cfg.ms && Date.now() - t0 > cfg.ms * 0.5;
   while (f0 < look + cfg.mid && !(lateMid() && f0 >= look + 6)) { const to = Math.min(f0 + 6, look + cfg.mid); yield* fill(top, f0, to); f0 = to; }
-  top.forEach(x => { x.s = mean(x, 0, f0); });
+  top.forEach(x => { x.s = mean(x, look, f0); });
   top.sort((a, b) => b.s - a.s);
   // 3. fresh worlds for the numbers that are shown: the played option against the best other ones
-  const others = top.filter(x => !x.played).slice(0, pl ? 2 : 3), fin = pl ? [pl, ...others] : others;
+  let others = top.filter(x => !x.played).slice(0, pl ? 2 : 3); const fin = pl ? [pl, ...others] : others;
   let done = f0;
   const same = (x, y) => { for (let i = 0; i < x.v.length; i++) if (x.v[i] !== undefined && y.v[i] !== undefined && Math.abs(x.v[i] - y.v[i]) > 1e-9) return false; return true; };
-  run.measure = true;
+  run.measure = true; run.turns = duel ? cfg.finalTurns : 0; const ferr = CUTERR(run.turns);
   const late = () => cfg.ms && Date.now() - t0 > cfg.ms;
   const chunk = cfg.ms ? 10 : Math.max(20, Math.floor(cfg.final / 4));
   while (done < f0 + cfg.final) {
     const to = Math.min(done + chunk, f0 + cfg.final); yield* fill(fin, done, to); done = to;
     if (done - f0 >= 30 && late()) break;
+    // an option that has fallen clearly behind the other one needs no more games
+    if (others.length > 1 && done - f0 >= 60) { const e = others.map(x => stats(x.v.slice(f0, done))), hi = e[0].m >= e[1].m ? 0 : 1, lo = others[1 - hi], d = stats(others[hi].v.slice(f0, done).map((v, i) => v - lo.v[f0 + i])); if (others.length === 2 && d.m > 1.6 * d.se && d.m > 0.02) { lo.out = done; lo.f = stats(lo.v.slice(f0, done)); others = [others[hi]]; fin.splice(fin.indexOf(lo), 1); } }
     // stop early once it's settled either way
     if (pl && done - f0 >= 40) { const b = others[0]; const d = stats(b.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])); const mg = 100 * Z95 * d.se; if (100 * d.m + mg < 2 && others.every(o => { const e = stats(o.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])); return 100 * e.m + 196 * e.se < 2; })) break; }
   }
@@ -315,7 +327,7 @@ function* study(job) {
   if (pl) {
     const d = stats(best.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])), eq = same(best, pl);
     const decided = Math.max(...fin.map(x => x.f.m)) < 0.05 || Math.min(...fin.map(x => x.f.m)) > 0.95;
-    const vd = eq ? { gap: 0, lo: 0, hi: 0, raw: 0, se: 0, grade: 'best', sure: 'same' } : verdict(d, { decided });
+    const vd = eq ? { gap: 0, lo: 0, hi: 0, raw: 0, se: 0, grade: 'best', sure: 'same' } : verdict({ m: d.m, se: Math.sqrt(d.se * d.se + ferr * ferr / 1e4) }, { decided });
     // the played option is as good as anything we found: no suggestion to make
     const mine = vd.grade === 'best' || vd.grade === 'close';
     Object.assign(res, vd, { decided, win: pl.f.m + vd.gap / 100, winSe: pl.f.se, playedWin: pl.f.m, mine, best: best.i, why: mine ? null : contrast(best.x || [], pl.x || []) });
@@ -323,7 +335,7 @@ function* study(job) {
     // a hint: no played option. How sure is the first over the second?
     const b = best, second = others.filter(x => x !== best)[0];
     const d = second ? stats(b.v.slice(f0, done).map((v, i) => v - second.v[f0 + i])) : { m: 0, se: 0.5 };
-    const eq = second && same(b, second);
+    const eq = second && same(b, second); d.se = Math.sqrt(d.se * d.se + ferr * ferr / 1e4);
     Object.assign(res, { win: b.f.m, winSe: b.f.se, best: b.i, lead: 100 * d.m, leadSe: 100 * d.se, sure: eq ? 'same' : d.m > Z95 * d.se && d.m >= 0.03 ? 'clear' : d.m > Z90 * d.se && d.m >= 0.015 ? 'lean' : 'close', why: second ? contrast(best.x || [], second.x || []) : null });
   }
   const rank = O.slice().sort((x, y) => (y.f ? y.f.m : y.s) - (x.f ? x.f.m : x.s));
