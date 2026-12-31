@@ -99,7 +99,7 @@ const RiftHomes = (() => {
     // firelight wavers, moonlight breathes; the picture itself drifts a few pixels
     const f = h.place === 'fury' ? [0, .13, .04, .17, .07, .2, .03, .11, 0] : [0, .1, .16, .08, 0];
     run(h.high, f.map(v => ({ opacity: Math.min(1, base + v) })), { duration: h.place === 'fury' ? 3400 : 9000 });
-    run(h.top, [.74, 1, .82, .95, .74].map(o => ({ opacity: o })), { duration: h.place === 'fury' ? 2600 : 5200 });
+    run(h.top, [.58, .84, .66, .8, .58].map(o => ({ opacity: o })), { duration: h.place === 'fury' ? 2600 : 5200 });
     run(h.art, [{ transform: 'scale(1.035) translate(-.7%,.3%)' }, { transform: 'scale(1.035) translate(.7%,-.5%)' }], { duration: 26000, direction: 'alternate' });
   }
 
@@ -115,12 +115,12 @@ const RiftHomes = (() => {
   const rnd = (a, b) => a + Math.random() * (b - a);
   function born(h, kind, col, p, first) {
     const [w, ht] = h.box; Object.assign(p, { kind, col, t: 0, ph: rnd(0, 6.3), x: rnd(0, w) });
-    if (kind === 'ember') Object.assign(p, { y: ht * rnd(.35, 1.02), vx: rnd(-6, 12), vy: rnd(-46, -16), s: rnd(3, 9), life: rnd(2.5, 6) });
+    if (kind === 'ember') Object.assign(p, { y: ht * rnd(.35, 1.02), vx: rnd(-6, 12), vy: rnd(-52, -18), s: rnd(5, 15), life: rnd(3, 7) });
     else if (kind === 'firefly') Object.assign(p, { y: ht * rnd(.2, .95), vx: rnd(-9, 9), vy: rnd(-6, 6), s: rnd(7, 15), life: rnd(4, 9) });
     else if (kind === 'leaf') Object.assign(p, { y: -8, vx: rnd(8, 26), vy: rnd(14, 30), s: rnd(6, 12), life: ht / 16 });
     else if (kind === 'rain') Object.assign(p, { y: rnd(-ht, 0), vx: -70, vy: rnd(420, 620), s: rnd(9, 20), life: 4 });
-    else if (kind === 'gold') Object.assign(p, { y: -6, vx: rnd(-6, 6), vy: rnd(10, 26), s: rnd(3, 8), life: ht / 12 });
-    else Object.assign(p, { y: ht * rnd(.02, .9), vx: rnd(-5, 5), vy: rnd(-4, 3), s: rnd(3, 9), life: rnd(4, 9) });
+    else if (kind === 'gold') Object.assign(p, { y: -6, vx: rnd(-6, 6), vy: rnd(10, 26), s: rnd(5, 12), life: ht / 12 });
+    else Object.assign(p, { y: ht * rnd(.02, .9), vx: rnd(-5, 5), vy: rnd(-4, 3), s: rnd(5, 12), life: rnd(4, 9) });
     if (first) { p.t = rnd(0, p.life * .8); p.x += p.vx * p.t; p.y += kind === 'rain' ? 0 : p.vy * p.t; }
     return p;
   }

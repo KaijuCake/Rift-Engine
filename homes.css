@@ -2,13 +2,13 @@
 .home { position: absolute; inset: 0; overflow: hidden; border-radius: 16px; pointer-events: none; opacity: 0; contain: strict; }
 .home.ready { opacity: 1; }
 .home-art, .home-shade, .home-art canvas, .home-spark { position: absolute; inset: 0; width: 100%; height: 100%; }
-.home-art canvas { object-fit: cover; object-position: 50% 14%; }
+.home-art canvas { object-fit: cover; object-position: 50% 4%; }
 .home.theirs .home-art canvas { object-position: 50% 9%; }
 .home.moving .home-art { transform: scale(1.035); will-change: transform; }
 .home-high { opacity: var(--glow, .2); }
 .home.moving .home-high, .home.moving .home-top { will-change: opacity; }
 .home-top { opacity: 0; visibility: hidden; }
-.home.near .home-top { opacity: .88; visibility: visible; }
+.home.near .home-top { opacity: .72; visibility: visible; }
 .home-shade { background: radial-gradient(ellipse 80% 105% at 50% 45%, transparent 50%, #03080c80 110%), linear-gradient(transparent 55%, #04090d40); }
 .home.theirs .home-shade { background: linear-gradient(#04090d73, #04090d52 60%, #04090d7a); }
 
@@ -33,9 +33,9 @@
 
 /* whose turn: your ring goes around the whole home */
 .homeframe.homed > .side.me.act { box-shadow: none; animation: none; }
-.homeframe.homed.act > .home { box-shadow: 0 0 0 2px var(--acc); }
 .homeframe.homed.act::before { content: ""; position: absolute; inset: -2px -4px -12px; border-radius: 16px; pointer-events: none; box-shadow: 0 0 0 2px var(--acc), 0 0 26px color-mix(in srgb, var(--acc) 40%, transparent); }
 @media (max-width: 700px) {
-  .homeframe > .home { inset: -2px -4px -6px; }
+  .homeframe > .home, .homeframe.homed.act::before { inset: -2px -2px -6px; }
+  .homeframe.homed .slot, .side.op.homed .slot { background: #050d1275; }
   .home.mine .home-art canvas { object-position: 50% 20%; }
 }
