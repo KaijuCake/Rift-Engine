@@ -18,7 +18,7 @@ function savedBotDelay() {
   return legacy === 1400 || legacy === 2800 ? BOT_DELAY_MAX : botDelay(legacy);
 }
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: savedBotDelay(), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: savedBotDelay(), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), oppStack: store.get('oppstack', false), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), pts: store.get('pts', 'std'), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   opponentView: null, preview: null, previewName: '', importText: '', tempDeck: null, deckTab: store.get('decktab', 'build'), bd: null, gl: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
@@ -1441,7 +1441,29 @@ function opponentView(G, me, seats, live) {
   const turn = live ? G.tn + ':' + G.turn : null;
   if (turn !== view.turn && live && seats.includes(G.turn)) view.seat = G.turn;
   view.turn = turn;
+  // Dec 31, the Stack opponents setting: bring a hidden board forward when you must choose something on it, or when
+  // that opponent starts to act. Each moment moves it once, so looking at another board yourself doesn't snap back.
+  if (S.oppStack && live) {
+    const m = opponentMarks(G, me, seats), need = seats.filter(q => m[q].choose), act = RB.actor(G);
+    const key = need.length ? 'c:' + G.pend.kind + ':' + (G.pend.label || '') + ':' + need.join(',') : seats.includes(act) ? 'a:' + G.tn + ':' + act + ':' + G.chain.length : '';
+    if (key && key !== view.attn) view.seat = need.length ? (need.includes(view.seat) ? view.seat : need[0]) : act;
+    view.attn = key;
+  }
   return view;
+}
+/* what each opponent's board holds for you right now: their turn, they're acting, you must choose there, or the
+   spell or ability on the chain chose one of their cards */
+function opponentMarks(G, me, seats) {
+  const P = G.pend, act = RB.actor(G), mine = P && P.pi === me && !G.bots[me], tg = G.chain && G.chain.length ? chainTargets(G) : [];
+  const owner = u => { const o = G.O[u]; return o ? (o.zone === 'hand' ? o.own : o.ctl) : -1; };
+  const out = {};
+  for (const q of seats) out[q] = { turn: G.turn === q && G.win === null, acting: act === q && G.win === null, choose: !!(mine && (P.cands || []).some(u => owner(u) === q && G.O[u].zone !== 'hand')), target: tg.some(u => owner(u) === q) };
+  return out;
+}
+function opponentTabs(G, me, seats, shown) {
+  const m = opponentMarks(G, me, seats);
+  return `<div class="opp-tabs" role="group" aria-label="Opponent boards">${seats.map(q => { const f = m[q], flags = [f.choose ? 'Choose here' : '', f.target ? 'Targeted' : '', f.turn ? 'Turn' : f.acting ? 'Acting' : ''].filter(Boolean);
+    return `<button type="button" class="btn sm opp-tab${f.choose ? ' needs' : ''}" data-act="showopponent" data-v="${q}" aria-pressed="${q === shown}" style="--sc:${seatColor(G, q, me)}" aria-label="Show ${esc(G.names[q])}’s board${flags.length ? ': ' + flags.join(', ') : ''}">${esc(G.names[q])}${flags.map(x => `<span class="opp-flag">${x}</span>`).join('')}</button>`; }).join('')}</div>`;
 }
 function opponentCaption(G, me, seats, q) {
   const n = seats.indexOf(q);
@@ -1467,7 +1489,7 @@ function renderGame() {
   const animate = S.view === 'game' && document.querySelector('#app .table') && !RM();
   const before = animate ? snapAnim() : null;
   const scrolls = saveScrolls();
-  const cycleFocused = document.activeElement?.matches('[data-act="cycleopponent"]');
+  const cycleFocused = document.activeElement?.matches('[data-act="cycleopponent"]'), tabFocused = document.activeElement?.matches('[data-act="showopponent"]') ? document.activeElement.dataset.v : null;
   const objs = Object.values(G.O);
   const P0 = G.pend;
   S.dmgPrev = P0 && P0.kind === 'dmg' && P0.pi === me && myTurnUI(G, me) && P0.need ? RB.dmgSplit(P0, S.picks.filter(u => P0.cands.includes(u))).res : null;
@@ -1506,8 +1528,8 @@ function renderGame() {
   const shownOpponent = duel ? op : opponentView(G, me, opps, live).seat;
   const oppSide = q => `<section class="side op${sideCls(q)}"${duel ? '' : ` data-opponent-seat="${q}" data-opponent-selected="${q === shownOpponent}"`} style="--sc:${seatColor(G, q, me)}">${hudHtml(q, 'op')}${runeRowHtml(q)}${matHtml(q, objs, withGear)}
       ${showOpHand ? `<div class="ophand">${G.P[q].hand.map(u => cardHtml(G.O[u], '')).join('')}</div>` : ''}</section>`;
-  const opponentPanels = duel ? '' : `<div class="opps" style="--k:${opps.length}">
-    <div class="opponent-switch"><span class="opponent-caption" role="status" aria-label="${esc(G.names[shownOpponent] + ', ' + opponentCaption(G, me, opps, shownOpponent))}">${esc(opponentCaption(G, me, opps, shownOpponent))}</span>
+  const opponentPanels = duel ? '' : `<div class="opps${S.oppStack ? ' stack' : ''}" style="--k:${S.oppStack ? 1 : opps.length}">
+    <div class="opponent-switch">${S.oppStack ? opponentTabs(G, me, opps, shownOpponent) : ''}<span class="opponent-caption" role="status" aria-label="${esc(G.names[shownOpponent] + ', ' + opponentCaption(G, me, opps, shownOpponent))}">${esc(opponentCaption(G, me, opps, shownOpponent))}</span>
     <button type="button" class="btn sm" data-act="cycleopponent">Next player <span aria-hidden="true">→</span></button></div>
     ${opps.map(oppSide).join('')}</div>`;
   const match = S.match ? `<div class="matchbar">Game ${S.match.game} of 3 · ${esc(G.names[0])} ${S.match.wins[0]} – ${S.match.wins[1]} ${esc(G.names[1])}</div>` : '';
@@ -1532,6 +1554,7 @@ function renderGame() {
   const ph = performance.now(); document.documentElement.style.setProperty('--ph12', `-${(ph % 1200).toFixed(0)}ms`); document.documentElement.style.setProperty('--ph14', `-${(ph % 1400).toFixed(0)}ms`);
   restoreScrolls(scrolls);
   if (cycleFocused) $('[data-act="cycleopponent"]')?.focus({ preventScroll: true });
+  if (tabFocused !== null) $(`[data-act="showopponent"][data-v="${tabFocused}"]`)?.focus({ preventScroll: true });
   const dice = $('#app .dice');
   if (dice && typeof RiftDice !== 'undefined') RiftDice.mount(dice, S.rollUntil, diceImpact);
   fixBfArt();
@@ -4370,6 +4393,7 @@ function settingsHtml() {
     ${lay('lanes', 'Lanes', 'Battlefields as tall lanes running between you and your opponents, a hero panel in each corner, and the board tilted toward you.')}
   </div>
   <label class="chk"><input type="checkbox" id="tiltpref" ${S.tilt !== false ? 'checked' : ''} ${S.layout === 'lanes' ? '' : 'disabled'}> Tilt the lanes toward me <span class="muted">(Lanes, on wider screens)</span></label>
+  <label class="chk"><input type="checkbox" id="oppstackpref" ${S.oppStack ? 'checked' : ''}> Stack opponents <span class="muted">(3 or 4 players: show one opponent’s board at a time, larger, with a button for each. A board that needs you comes forward by itself. Phones always stack.)</span></label>
   <div class="setrow"><span>Card size</span><span class="chips">${sz}</span></div>
   <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
   <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
@@ -4619,7 +4643,8 @@ document.addEventListener('click', async e => {
   const act = t.dataset.act;
   if (S.sheetKind === 'match-menu' && t.closest('.match-menu') && act !== 'close') closeSheet();
   switch (act) {
-    case 'cycleopponent': cycleOpponent(t, G, me); return;
+    case 'cycleopponent': if (S.oppStack) { const sv = others(G, me), v = opponentView(G, me, sv, G.win === null && G.phase === 'main'); v.seat = sv[(sv.indexOf(v.seat) + 1) % sv.length]; renderGame(); return; } cycleOpponent(t, G, me); return;
+    case 'showopponent': { const sv = others(G, me), v = opponentView(G, me, sv, G.win === null && G.phase === 'main'); if (sv.includes(+t.dataset.v)) v.seat = +t.dataset.v; renderGame(); return; }
     case 'matchmenu': {
       S.matchMenuMarkup = matchMenuHtml();
       openSheet(S.matchMenuMarkup); S.sheetKind = 'match-menu';
@@ -4771,9 +4796,9 @@ document.addEventListener('click', async e => {
     case 'logtog': { S.logOpen = !S.logOpen; store.set('logopen', S.logOpen); document.querySelectorAll('.side-log').forEach(x => { x.innerHTML = sideHtml(); }); if (S.sheet && S.sheetKind === 'log') openLog(); logBottom(); return; }
     case 'setreset': {
       if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
-      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: BOT_DELAY_DEFAULT });
+      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, tilt: true, oppStack: false, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: BOT_DELAY_DEFAULT });
       S.art = S.artPref && S.artOk;
-      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['botPaceMs', BOT_DELAY_DEFAULT]].forEach(([k, v]) => store.set(k, v));
+      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['tilt', true], ['oppstack', false], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['botPaceMs', BOT_DELAY_DEFAULT]].forEach(([k, v]) => store.set(k, v));
       setVolumes(); scheduleBot(); render(); refreshSettings(); toast('Settings restored'); return;
     }
     case 'logsheet': openLog(t.dataset.v === 'log'); return;
@@ -4857,6 +4882,7 @@ document.addEventListener('change', e => {
   if (t.id === 'allowspec' && S.net && S.net.role === 'host') { S.net.noSpec = !t.checked; hostRulesChanged(); }
   if (t.name === 'layout') { S.layout = t.value === 'lanes' ? 'lanes' : 'classic'; store.set('layout', S.layout); rerenderForSettings(); refreshSettings(); return; }
   if (t.id === 'tiltpref') { S.tilt = t.checked; store.set('tilt', S.tilt); rerenderForSettings(); return; }
+  if (t.id === 'oppstackpref') { S.oppStack = t.checked; store.set('oppstack', S.oppStack); rerenderForSettings(); return; }
   if (t.id === 'coachpref') { S.coach = t.checked; store.set('coach', S.coach); if (S.coach) { S.tipSeen = []; store.set('tipseen', []); } if (S.G && S.view === 'game') renderGame(); return; }
   if (t.id === 'animpref') { S.anim = t.checked; store.set('anim', S.anim); document.documentElement.classList.toggle('noanim', S.anim === false); document.querySelectorAll('.ghost,.burst,.ring,.turnban,.reveal').forEach(x => x.remove()); syncMotionPreference(); return; }
   if (t.id === 'soundpref') { S.sound = t.checked; store.set('sound', S.sound); if (S.sound) audio(); refreshSettings(); return; }
