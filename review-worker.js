@@ -1,6 +1,7 @@
 /* Runs the review's thinking off the page's thread, so the table never waits for it. Messages in:
    { t: 'init', cards }                 the card data the page already loaded
-   { t: 'job', id, job }                study one decision (see review-words.js, report)
+   { t: 'job', id, job }                study one decision (see review-words.js, report), or, for a hint several workers share:
+                                        with job.need, play those games (review-core.js, batch); with job.done, put words to the result
    { t: 'stop', id }                    forget a job
    Messages out: { t: 'ready' }, { t: 'done', id, r }, { t: 'fail', id, err } */
 /* eslint-env worker */
@@ -22,6 +23,6 @@ function next() {
   if (busy || !ready || !Q.length) return;
   const m = Q.shift(); if (gone.delete(m.id)) return next();
   busy = true;
-  try { self.postMessage({ t: 'done', id: m.id, r: self.RVW.report(m.job) }); } catch (err) { self.postMessage({ t: 'fail', id: m.id, err: String(err && err.message || err) }); }
+  try { self.postMessage({ t: 'done', id: m.id, r: m.job.need ? self.RV.batch(m.job, m.job.need) : m.job.done ? self.RVW.words(m.job, m.job.done) : self.RVW.report(m.job) }); } catch (err) { self.postMessage({ t: 'fail', id: m.id, err: String(err && err.message || err) }); }
   busy = false; setTimeout(next, 0); // let a 'stop' in between jobs
 }

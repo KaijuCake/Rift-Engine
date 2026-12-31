@@ -68,6 +68,10 @@ function world(V, seat, know, seed) {
       let pool = [];
       for (const c of gd ? gd.main : []) { const k = card(c).name, n = names.get(k) || 0; if (n > 0) names.set(k, n - 1); else pool.push(c); }
       mix(r, pool);
+      if (!known && seen.size) { // decks run most cards in threes, so a card that has shown up most likely has copies still to come
+        const more = []; for (const [c, n] of seen) { const z = r(); for (let k = n; k < (z < 0.75 ? 3 : z < 0.92 ? 2 : 1); k++) more.push(c); }
+        if (more.length) { pool = mix(r, more).slice(0, hid.length).concat(pool.filter(c => !seen.has(c))).slice(0, Math.max(hid.length, 1)); mix(r, pool); }
+      }
       for (let k = 0; pool.length < hid.length && k < 6; k++) pool = pool.concat(mix(r, (known ? known.main : guessDeck(L >= 0 ? L : cards().find(c => c.type === 'L').i, 61 + k).main).slice()));
       if (known && pool.length > hid.length) pool.length = Math.max(hid.length, pool.length);
       // face-down cards must have [Hidden]; then hands, then decks
@@ -223,6 +227,44 @@ function style2(G, pi) {
   }
   return x;
 }
+/* A third, stronger style, tuned by playing thousands of games against the other two (docs/GAME_REVIEW.md). It wins a battlefield
+   with no might to spare if that's enough, sends units that can move between battlefields, piles onto a battlefield it
+   holds when an attack is coming, and gambles on an attack when the other side is about to win. */
+const isUnitCard = (G, o) => card(o.c).type === 'U' || !!o.oriU;
+const needOf = (G, q) => G.target - RB.teamScore(G, q);
+function attack3(G, pi) {
+  const pool = all(G, o => inPlay(o) && o.ctl === pi && !o.fd && !o.exh && isUnitCard(G, o) && (o.zone === 'base' || RB.kwOf(G, o, 'ganking')) && RB.moveOptions(G, pi, o.uid).length).sort((a, b) => RB.might(G, b, 'att') - RB.might(G, a, 'att'));
+  if (!pool.length) return null;
+  const late = G.P.some((p, q) => RB.isEnemy(G, q, pi) && needOf(G, q) <= 2);
+  const at = G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl !== pi).map(i => { const D = RB.unitsAt(G, i).filter(o => RB.isEnemy(G, o.ctl, pi)); return { i, D, d: D.reduce((s, o) => s + RB.might(G, o, 'def'), 0), held: G.bfs[i].ctrl !== null }; }).sort((a, b) => a.d - b.d);
+  for (const x of at) {
+    const can = pool.filter(o => o.bf !== x.i && RB.moveOptions(G, pi, o.uid).includes(x.i)); if (!can.length) continue;
+    if (!x.D.length) { const t = threat(G, x.i, pi), up = can.slice().reverse(), u = up.find(o => RB.might(G, o, 'def') >= t) || up[0]; return { t: 'move', uids: [u.uid], dest: x.i }; }
+    let sum = 0; const grp = []; for (const o of can) { grp.push(o.uid); sum += RB.might(G, o, 'att'); if (sum > x.d) break; }
+    if (sum > x.d) return { t: 'move', uids: grp, dest: x.i };
+    if (late && x.held && sum >= x.d * 0.6) return { t: 'move', uids: can.map(o => o.uid), dest: x.i };
+  }
+  return null;
+}
+function style3(G, pi) {
+  if (G.pend || G.prio || G.sd || G.turn !== pi || G.phase !== 'main') return null;
+  const atk = attack3(G, pi); if (atk) return atk;
+  const held = G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl === pi), x = RB.botAction(G, pi); if (!held.length || !x) return x;
+  const gap = i => threat(G, i, pi) - guardOf(G, i, pi);
+  if (x.t === 'play' && x.dest === 'base' && !x.accel && card(G.O[x.uid].c).type === 'U') { // to where an attack is most likely to get through
+    const w = RB.playOptions(G, pi, x.uid).filter(o => held.includes(o.dest) && !o.hide && !o.accel && !!o.addl === !!x.addl && !o.repeat && gap(o.dest) >= 0).sort((a, b) => gap(b.dest) - gap(a.dest))[0];
+    if (w) return Object.assign({ t: 'play', uid: x.uid }, w);
+  }
+  if (x.t === 'end') for (const i of held.sort((a, b) => gap(b) - gap(a))) { // before the turn ends: spare units go and stand guard
+    let g = gap(i); if (g < 0) continue;
+    const us = all(G, o => o.zone === 'base' && o.ctl === pi && !o.fd && !o.exh && isUnitCard(G, o) && RB.moveOptions(G, pi, o.uid).includes(i)).sort((a, b) => RB.might(G, b) - RB.might(G, a)), pick = [];
+    for (const u of us) { pick.push(u.uid); g -= RB.might(G, u, 'def'); if (g < 0) break; }
+    if (pick.length) return { t: 'move', uids: pick, dest: i };
+  }
+  return x;
+}
+const MIX = [0.15, 0.15, 0.7]; // how often a side plays like the table's bot, the second style and the third
+const STYLES = [null, style2, style3];
 /* let the bots play G on. eps: how often a side strays from the bot's choice, so a line isn't judged on one exact reply */
 function playOn(G, o, r) {
   const stop = o.turns && MODEL && G.P.length === 2 ? G.tn + o.turns : Infinity, cap = o.cap || 1500;
@@ -238,7 +280,7 @@ function playOn(G, o, r) {
       const a = RB.actor(G); if (a < 0) break;
       const xs = options(G, a); if (xs.length > 1) { const x = xs[Math.floor(r() * xs.length)]; if (!RB.act(G, a, x).err) continue; }
     }
-    if (o.style) { const a = RB.actor(G); if (a >= 0 && o.style[a]) { const x = style2(G, a); if (x && !RB.act(G, a, x).err) continue; } }
+    if (o.style) { const a = RB.actor(G); if (a >= 0 && o.style[a]) { const x = STYLES[+o.style[a]](G, a); if (x && !RB.act(G, a, x).err) continue; } }
     if (!RB.botStep(G)) break;
   }
   return { win: G.win, G };
@@ -257,7 +299,7 @@ function tryOption(Vs, seat, know, a, seed, o) {
   if (a) { const r = RB.act(G, seat, a); if (r && r.err) return { err: r.err }; }
   const b0 = o.measure ? [RB.teamScore(G, seat), oppScore(G, seat)] : null, s0 = o.measure ? o.from : null;
   let x = null; const snap = b0 ? { tn: G.tn + 3, f: H => { x = measure(H, seat, s0 || b0); } } : null; // counted a few turns on, while the choice still shows
-  const z = rng(hash(seed, 55)), res = playOn(G, Object.assign({ style: G.P.map(() => z() < 0.65) }, snap ? { snap } : {}, o), rng(hash(seed, 99))); // each side plays in one of the two styles, the same one for every option in this world
+  const z = rng(hash(seed, 55)), res = playOn(G, Object.assign({ style: G.P.map(() => { const k = z(), m = o.mix || MIX; return k < m[0] ? 0 : k < m[0] + m[1] ? 1 : 2; }) }, snap ? { snap } : {}, o), rng(hash(seed, 99))); // each side plays in one of the two styles, the same one for every option in this world
   if (b0 && !x) x = measure(res.G, seat, s0 || b0);
   return { v: worth(res, seat), G: res.G, x };
 }
@@ -315,14 +357,15 @@ function* study(job) {
   const duel = V0.P.length === 2 && !!MODEL, run = { turns: duel ? cfg.lookTurns : 0, eps: cfg.eps };
   run.from = [RB.teamScore(V0, seat), oppScore(V0, seat)];
   let O = xs.map((a, i) => ({ a, i, v: [], played: !!job.played && i === 0 }));
-  let runs = 0;
+  let runs = 0; const many = job.far || 1; // how many workers share the games
   const out = { n: xs.length, opts: [], runs: 0 };
   if (!O.length) return Object.assign(out, { grade: 'none' });
+  const take = (x, w, r) => { runs++; if (r.err) x.bad = r.err; else { x.v[w] = r.v; if (r.x) (x.x || (x.x = []))[w] = r.x; } };
+  // with job.far the games are played elsewhere: the caller gets what's needed and answers with one row of results per world
   const fill = function* (list, from, to) {
-    for (let w = from; w < to; w++) {
-      for (const x of list) { if (x.bad) continue; const r = tryOption(Vs, seat, know, x.a, hash(base, w), run); runs++; if (r.err) x.bad = r.err; else { x.v[w] = r.v; if (r.x) (x.x || (x.x = []))[w] = r.x; } }
-      yield { runs };
-    }
+    const on = list.filter(x => !x.bad);
+    if (job.far) { const rows = yield { need: { as: on.map(x => x.a), from, to, base, run: Object.assign({}, run) } }; rows.forEach((row, k) => row.forEach((r, j) => { if (!on[j].bad) take(on[j], from + k, r); })); return; }
+    for (let w = from; w < to; w++) { for (const x of on) if (!x.bad) take(x, w, tryOption(Vs, seat, know, x.a, hash(base, w), run)); yield { runs }; }
   };
   const mean = (x, a, b) => { let s = 0, n = 0; for (let i = a; i < b; i++) if (x.v[i] !== undefined) { s += x.v[i]; n++; } return n ? s / n : -1; };
   if (O.length === 1) {
@@ -337,7 +380,7 @@ function* study(job) {
   let top = O.slice().sort((a, b) => b.s - a.s).slice(0, Math.max(cfg.keep, 2)); const pl = O.find(x => x.played); if (pl && !top.includes(pl)) top.push(pl);
   run.turns = duel ? cfg.midTurns : 0;
   let f0 = look; const lateMid = () => cfg.ms && Date.now() - t0 > cfg.ms * 0.5;
-  while (f0 < look + cfg.mid && !(lateMid() && f0 >= look + 6)) { const to = Math.min(f0 + 6, look + cfg.mid); yield* fill(top, f0, to); f0 = to; }
+  while (f0 < look + cfg.mid && !(lateMid() && f0 >= look + 6)) { const to = Math.min(f0 + 6 * many, look + cfg.mid); yield* fill(top, f0, to); f0 = to; }
   top.forEach(x => { x.s = mean(x, look, f0); });
   top.sort((a, b) => b.s - a.s);
   // 3. fresh worlds for the numbers that are shown: the played option against the best other ones
@@ -346,7 +389,7 @@ function* study(job) {
   const same = (x, y) => { for (let i = 0; i < x.v.length; i++) if (x.v[i] !== undefined && y.v[i] !== undefined && Math.abs(x.v[i] - y.v[i]) > 1e-9) return false; return true; };
   run.measure = true; run.turns = duel ? cfg.finalTurns : 0; const ferr = CUTERR(run.turns);
   const late = () => cfg.ms && Date.now() - t0 > cfg.ms;
-  const chunk = cfg.ms ? 10 : Math.max(20, Math.floor(cfg.final / 4));
+  const chunk = cfg.ms ? 10 * many : Math.max(20, Math.floor(cfg.final / 4));
   while (done < f0 + cfg.final) {
     const to = Math.min(done + chunk, f0 + cfg.final); yield* fill(fin, done, to); done = to;
     if (done - f0 >= 30 && late()) break;
@@ -380,6 +423,12 @@ function* study(job) {
   res.runs = runs; res.ms = Date.now() - t0;
   return res;
 }
+/* the games one worker plays for a study that is shared out: rows of { v, x } or { err }, one row per world */
+function batch(job, n) {
+  const Vs = typeof job.V === 'string' ? job.V : JSON.stringify(job.V), out = [];
+  for (let w = n.from; w < n.to; w++) out.push(n.as.map(a => { const r = tryOption(Vs, job.seat, job.know, a, hash(n.base, w), n.run); return r.err ? { err: r.err } : { v: r.v, x: r.x }; }));
+  return out;
+}
 function studyNow(job) { const g = study(job); let r; do { r = g.next(); } while (!r.done); return r.value; }
 
 /* the likely follow-up of an option: what the bots do next in a typical world, up to the end of the seat's own play */
@@ -394,6 +443,6 @@ function follow(job, a, n) {
   return steps;
 }
 
-const API = { init, style2, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, hasModel: () => !!MODEL };
+const API = { init, MIX, style2, style3, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, batch, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, hasModel: () => !!MODEL };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RV = API;
 })(typeof self !== 'undefined' ? self : globalThis);

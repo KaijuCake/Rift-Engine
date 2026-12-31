@@ -9,7 +9,7 @@ let thinker = null, jobs = 0;
 function think() { if (thinker) return thinker; const c = vm.createContext({ console }); vm.runInContext('var self = globalThis, window = globalThis;', c); for (const f of ['engine.js', 'review-core.js', 'review-model.js', 'review-words.js']) vm.runInContext(read(f), c); c.txt = cardsText; vm.runInContext('RB.loadDB(JSON.parse(txt)); RV.init(RB, globalThis.RVModel); RVW.init(RB, RV);', c); return thinker = c; }
 class FakeWorker {
   postMessage(m) { m = JSON.parse(JSON.stringify(m)); if (m.t === 'init') { think(); setTimeout(() => this.out({ t: 'ready' }), 1); return; } if (m.t !== 'job') return; jobs++; FakeWorker.jobs.push(m.job);
-    setTimeout(() => { if (this.dead) return; const c = think(); c.job = JSON.stringify(Object.assign(m.job, { cfg: { turns: 1, look: 6, keep: 2, mid: 6, final: 20 } })); let r; try { r = { t: 'done', id: m.id, r: JSON.parse(vm.runInContext('JSON.stringify(RVW.report(JSON.parse(job)))', c)) }; } catch (e) { r = { t: 'fail', id: m.id, err: String(e) }; } this.out(r); }, FakeWorker.delay); }
+    setTimeout(() => { if (this.dead) return; const c = think(); c.job = JSON.stringify(m.job.need || m.job.done ? m.job : Object.assign(m.job, { cfg: { turns: 1, look: 6, keep: 2, mid: 6, final: 20 } })); let r; try { r = { t: 'done', id: m.id, r: JSON.parse(vm.runInContext('job = JSON.parse(job); JSON.stringify(job.need ? RV.batch(job, job.need) : job.done ? RVW.words(job, job.done) : RVW.report(job))', c)) }; } catch (e) { r = { t: 'fail', id: m.id, err: String(e) }; } this.out(r); }, FakeWorker.delay); }
   out(d) { if (!this.dead && this.onmessage) this.onmessage({ data: d }); }
   terminate() { this.dead = true; }
 }
@@ -20,6 +20,7 @@ function mk(name) {
     beforeParse(w) { w.scrollTo = () => {}; w.HTMLCanvasElement.prototype.getContext = () => null; w.fetch = async () => ({ ok: true, body: null, text: async () => cardsText });
       if (!process.env.NOWORKER) w.Worker = FakeWorker;
       w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.HTMLElement.prototype.scrollIntoView = () => {}; w.Element.prototype.animate = () => ({ finished: Promise.resolve(), cancel() {} }); } });
+  if (dom.window.RiftReview) dom.window.RiftReview.tune = { look: 6, lookTurns: 1, keep: 2, mid: 6, midTurns: 1, final: 20, finalTurns: 1 }; // short looks, so the test stays quick
   return dom.window;
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));

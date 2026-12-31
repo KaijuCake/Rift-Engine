@@ -9,7 +9,7 @@ let thinker = null, jobs = 0;
 function think() { if (thinker) return thinker; const c = vm.createContext({ console }); vm.runInContext('var self = globalThis, window = globalThis;', c); for (const f of ['engine.js', 'review-core.js', 'review-model.js', 'review-words.js']) vm.runInContext(read(f), c); c.txt = cardsText; vm.runInContext('RB.loadDB(JSON.parse(txt)); RV.init(RB, globalThis.RVModel); RVW.init(RB, RV);', c); return thinker = c; }
 class FakeWorker {
   postMessage(m) { m = JSON.parse(JSON.stringify(m)); if (m.t === 'init') { think(); setTimeout(() => this.out({ t: 'ready' }), 1); return; } if (m.t !== 'job') return; jobs++; FakeWorker.jobs.push(m.job);
-    setTimeout(() => { if (this.dead) return; const c = think(); c.job = JSON.stringify(Object.assign(m.job, { cfg: { turns: 1, look: 6, keep: 2, mid: 6, final: 20 } })); let r; try { r = { t: 'done', id: m.id, r: JSON.parse(vm.runInContext('JSON.stringify(RVW.report(JSON.parse(job)))', c)) }; } catch (e) { r = { t: 'fail', id: m.id, err: String(e) }; } this.out(r); }, FakeWorker.delay); }
+    setTimeout(() => { if (this.dead) return; const c = think(); c.job = JSON.stringify(m.job.need || m.job.done ? m.job : Object.assign(m.job, { cfg: { turns: 1, look: 6, keep: 2, mid: 6, final: 20 } })); let r; try { r = { t: 'done', id: m.id, r: JSON.parse(vm.runInContext('job = JSON.parse(job); JSON.stringify(job.need ? RV.batch(job, job.need) : job.done ? RVW.words(job, job.done) : RVW.report(job))', c)) }; } catch (e) { r = { t: 'fail', id: m.id, err: String(e) }; } this.out(r); }, FakeWorker.delay); }
   out(d) { if (!this.dead && this.onmessage) this.onmessage({ data: d }); }
   terminate() { this.dead = true; }
 }
@@ -20,6 +20,7 @@ function mk(name) {
     beforeParse(w) { w.scrollTo = () => {}; w.HTMLCanvasElement.prototype.getContext = () => null; w.fetch = async () => ({ ok: true, body: null, text: async () => cardsText });
       if (!process.env.NOWORKER) w.Worker = FakeWorker;
       w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.HTMLElement.prototype.scrollIntoView = () => {}; w.Element.prototype.animate = () => ({ finished: Promise.resolve(), cancel() {} }); } });
+  if (dom.window.RiftReview) dom.window.RiftReview.tune = { look: 6, lookTurns: 1, keep: 2, mid: 6, midTurns: 1, final: 20, finalTurns: 1 }; // short looks, so the test stays quick
   return dom.window;
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -95,6 +96,15 @@ const store = w => w.localStorage;
   await until(() => doc.querySelectorAll('.endc [data-act="review"]').length === 2, 9000);
   ok([...doc.querySelectorAll('.endc [data-act="review"]')].map(x => x.textContent).join('|') === 'Review for Player 1|Review for Player 2', 'pass and play: one review button for each person');
   { const hid = RB.hiddenIdx(), bad = [0, 1].map(s => RR.running(s).steps.filter(x => { const V = JSON.parse(x.V); return Object.values(V.O).some(o => o.own !== s && o.zone === 'hand' && o.c !== hid && !V.P[s].revealedHands); }).length); ok(bad.join() === '0,0', 'and neither record shows the other person\'s hand'); }
+  /* "Play on from here" puts a past position back on the table, also for someone who sat in the second seat */
+  for (const seat of [1, 0]) {
+    const old = RR.running(seat), k = old.steps.findIndex(x => x.mine && x.a && x.head && x.tn >= 5 && x.ph === 'Main phase'); R.nav('play'); UI.openRec(old); await wait(30); click(w, `.rvw-row[data-i="${k}"]`); await wait(20); click(w, '.rvw [data-rvw="playon"]'); click(w, '.rvw [data-rvw="playgo"]'); await wait(60);
+    const G2 = S.G, hid = RB.hiddenIdx();
+    ok(!doc.querySelector('.rvw') && S.view === 'game' && G2.tn === old.steps[k].tn && G2.names[seat] === 'You' && G2.bots.join() === [0, 1].map(i => i !== seat).join() && !S.cover && RB.actor(G2) === seat && Object.values(G2.O).every(o => o.c !== hid), `seat ${seat}: the position from turn ${old.steps[k].tn} is on the table, with a bot on the other side`);
+    for (let j = 0; j < 4000 && S.G.win === null; j++) { if (RB.actor(S.G) === seat && S.G.noResp !== seat) { const x = RB.botAction(S.G, seat); if (!x || !R.doAct(x)) R.doAct(S.G.pend ? { t: 'answer', auto: true } : { t: S.G.prio || S.G.sd ? 'pass' : 'end' }); } await wait(2); }
+    const nr = RR.running(seat); ok(S.G.win !== null && nr && nr.id === `${G2.gid}-${seat}` && nr.result && (!RR.running(1 - seat) || RR.running(1 - seat).id !== `${G2.gid}-${1 - seat}`), `seat ${seat}: it plays to the end and gets a review of its own (${nr && nr.result})`);
+    if (seat) { RR.reset(); S.mode = 'hot'; R.startGame([RB.buildStarter(L[2].i, 1), RB.buildStarter(L[3].i, 2)], ['Player 1', 'Player 2'], [false, false], 'duel', { first: 0, pickBfs: false }); for (let j = 0; j < 3000 && S.G.win === null; j++) { S.cover = false; const a = RB.actor(S.G); if (a < 0) { await wait(2); continue; } const x = RB.botAction(S.G, a); if (!x || !R.doAct(x)) R.doAct(S.G.pend ? { t: 'answer', auto: true } : { t: S.G.prio || S.G.sd ? 'pass' : 'end' }); if (j % 25 === 0) await wait(1); } }
+  }
   /* the clock running out: the step is there, but not as the player's own pick */
   RR.reset(); S.mode = 'bot'; S.turnSec = 60; R.startGame([deck, RB.buildStarter(L[1].i, 2)], ['You', 'Bot'], [false, true], 'duel', { first: 0, pickBfs: false }); R.doAct({ t: 'answer', uids: [] }); await until(() => mine() && S.G.phase === 'main' && !S.G.pend);
   S.fxHold = 0; S.rollUntil = 0; S.G.tleft = 1; await until(() => rec().steps.some(s => s.mine && s.auto), 4000); ok(rec().steps.some(s => s.mine && s.auto && s.t === 'End turn'), 'a turn ended by the clock is not graded as your choice'); S.turnSec = 0; S.mode = 'watch'; R.nav('play');

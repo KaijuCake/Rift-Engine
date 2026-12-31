@@ -206,13 +206,35 @@ function summary(r) {
 function curve(r) { const pts = []; r.steps.forEach((s, i) => { if (s.r && s.r.win !== undefined) pts.push({ i, tn: s.tn, w: s.r.win, se: s.r.se, g: s.r.grade }); }); if (r.win !== null) pts.push({ i: r.steps.length, tn: r.turns, w: r.result === 'win' ? 1 : 0, se: 0, end: true }); return pts; }
 
 /* ------------------------------------------------------------------ hints in a running game */
-/* a quick look at the position a player is in, from their view only. Resolves to a report (review-words.js) or null. */
+/* a quick look at the position a player is in, from their view only. The simulated games are shared between workers, so
+   a device with more cores gives a surer hint in the same time. Resolves to a report (review-words.js) or null. */
 function hint(G, seat, lst, ms) {
-  const j = work({ V: viewStr(G, seat), seat, know: { lists: lst ? { [seat]: lst } : {} }, seed: RV.hash(mark(G), 3), cfg: G.P.length > 2 ? { look: 4, keep: 3, mid: 8, final: 60, ms: ms || 5000 } : { look: 8, keep: 4, mid: 18, midTurns: 4, final: 200, finalTurns: 6, ms: ms || 3500 } }, true);
-  return { promise: j.promise.then(x => x.r || null), cancel: j.cancel };
+  const n = cores(), big = G.P.length > 2, job = { V: viewStr(G, seat), seat, know: { lists: lst ? { [seat]: lst } : {} }, seed: RV.hash(mark(G), 3),
+    cfg: Object.assign(big ? { look: 4, keep: 3, mid: 8, final: 60 * n, ms: ms || 5000 } : { look: 8, keep: 4, mid: 12 + 6 * n, midTurns: 4, final: 200 * n, finalTurns: 6, ms: ms || 3000 }, API.tune) };
+  let off = false, on = [];
+  const ask = x => { const j = work(x, true); on.push(j); return j.promise.then(r => { if (off || r.stopped) throw null; if (!r.r) throw new Error(r.err || 'worker'); return r.r; }); };
+  const promise = (async () => {
+    try {
+      await up(n); if (off) return null;
+      const g = RV.study(Object.assign({ far: n }, job)); let s = g.next();
+      while (!s.done) {
+        const q = s.value.need; if (!q) { s = g.next(); continue; }
+        const per = Math.ceil((q.to - q.from) / n), cut = []; for (let a = q.from; a < q.to; a += per) cut.push([a, Math.min(q.to, a + per)]);
+        on = []; const rows = await Promise.all(cut.map(([from, to]) => ask({ V: job.V, seat, know: job.know, need: Object.assign({}, q, { from, to }) })));
+        s = g.next([].concat(...rows));
+      }
+      on = []; return await ask(Object.assign({ done: s.value }, job));
+    } catch (e) { if (e && root.console) console.warn('hint:', e); return null; }
+  })();
+  return { promise, cancel() { off = true; for (const j of on) j.cancel(); } };
+}
+/* wait until the first of n workers has loaded, so the time for a hint is spent on the hint */
+function up(n) {
+  while (pool.ws.length < n && !pool.broken) spawn();
+  return new Promise((ok, no) => { const t0 = Date.now(), look = () => { if (pool.broken) no(new Error('worker')); else if (pool.ws.some(w => w.up)) ok(); else if (Date.now() - t0 > 15000 || !pool.ws.length) no(null); else setTimeout(look, 25); }; look(); });
 }
 
 function init(o) { RB = root.RB || o.RB; RV = root.RV || o.RV; W = root.RVW || o.RVW; H = o; RV.init(RB, root.RVModel || o.model); W.init(RB, RV); if (o.tap !== false) tap(); }
-const API = { init, before, after, guestAct, guestState, list, load, save, remove, analyse, gradable, summary, curve, hint, quit, work, mark, viewStr, running: s => recs[s] || null, reset: () => { recs = {}; last = null; }, broken: () => pool.broken };
+const API = { init, before, after, guestAct, guestState, list, load, save, remove, analyse, gradable, summary, curve, hint, quit, work, mark, viewStr, running: s => recs[s] || null, reset: () => { recs = {}; last = null; }, broken: () => pool.broken, tune: null };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RiftReview = API;
 })(typeof window !== 'undefined' ? window : globalThis);

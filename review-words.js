@@ -109,7 +109,10 @@ function notes(G, seat) {
 function report(job, onTick) {
   const g = RV.study(job); let r;
   for (;;) { r = g.next(); if (r.done) break; if (onTick && onTick(r.value.runs)) return null; }
-  const s = r.value, G = RV.world(typeof job.V === 'string' ? job.V : JSON.stringify(job.V), job.seat, job.know, 5), seat = job.seat;
+  return words(job, r.value);
+}
+function words(job, s) {
+  const G = RV.world(typeof job.V === 'string' ? job.V : JSON.stringify(job.V), job.seat, job.know, 5), seat = job.seat;
   const out = { grade: s.grade, sure: s.sure, gap: s.gap || 0, lo: s.lo || 0, hi: s.hi || 0, win: s.win, se: s.winSe !== undefined ? s.winSe : s.se || 0, playedWin: s.playedWin, decided: !!s.decided, mine: !!s.mine, lead: s.lead, leadSe: s.leadSe, n: s.n, runs: s.runs, nopt: 0, f: s.f || 0, ms: s.ms, opts: [], why: [], notes: [], sug: null, you: null };
   const say = o => ({ t: label(G, seat, o.a), c: face(G, o.a), win: o.m, se: o.se, final: o.final, played: !!o.played, best: !!o.best });
   out.opts = (s.opts || []).map(say);
@@ -124,6 +127,6 @@ function report(job, onTick) {
 function chain(job, a) {
   return RV.follow(Object.assign({ label: (G, p, x) => label(G, p, x) }, job), a, 5).filter(x => !/^Deal combat damage/.test(x.text)).slice(0, 4).map(x => ({ pi: x.pi, t: x.text }));
 }
-const API = { init, report, label, face, phase, why, notes, plain, bf, nm, list };
+const API = { init, report, words, label, face, phase, why, notes, plain, bf, nm, list };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RVW = API;
 })(typeof self !== 'undefined' ? self : globalThis);
