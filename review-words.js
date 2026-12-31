@@ -116,6 +116,7 @@ function words(job, s) {
   const out = { grade: s.grade, sure: s.sure, gap: s.gap || 0, lo: s.lo || 0, hi: s.hi || 0, win: s.win, se: s.winSe !== undefined ? s.winSe : s.se || 0, playedWin: s.playedWin, decided: !!s.decided, mine: !!s.mine, lead: s.lead, leadSe: s.leadSe, n: s.n, runs: s.runs, nopt: 0, f: s.f || 0, ms: s.ms, opts: [], why: [], notes: [], sug: null, you: null };
   const say = o => ({ t: label(G, seat, o.a), c: face(G, o.a), win: o.m, se: o.se, final: o.final, played: !!o.played, best: !!o.best });
   out.opts = (s.opts || []).map(say);
+  if (G.P.length === 2 && typeof s.win === 'number') { const w = RV.fair(s.win, out.se, Math.max(10, s.f || 40)); out.win = w.win; out.se = w.se; }
   const best = (s.opts || []).find(o => o.best), you = (s.opts || []).find(o => o.played);
   if (you) out.you = Object.assign(say(you), { next: chain(job, you.a) });
   if (best && !out.mine) out.sug = Object.assign(say(best), { next: chain(job, best.a), a: best.a });

@@ -481,7 +481,7 @@ function openGuide() {
     <section><h3>What a point of win chance is</h3><p>If the top play wins 60 of 100 simulated games and your play wins 53, your play cost 7 points of win chance.</p></section>
     <section><h3>What we judge</h3><p>Each play is judged on what you could see at the time. Cards you couldn’t see are filled in with guesses, many times over. A lucky or unlucky draw later on doesn’t change a grade, and hidden cards stay hidden in this review.</p></section>
     <section><h3>When we hold a grade back</h3><ul class="why"><li>A low grade needs clear evidence. Without it, the play gets a milder grade.</li><li>When a game is almost decided, Inaccuracy is the lowest grade a play can get.</li><li>When there was only one option, there is no grade.</li></ul></section>
-    <section><h3>How far to trust it</h3><p>Every number here is an estimate from simulated games played by Rift Engine’s bots. They can miss long-term plans, bluffs and reads on your opponent. Use a grade as a reason to look again.</p></section>`, { key: 'guide', cls: 'guide' });
+    <section><h3>How far to trust it</h3><p>Every number here is an estimate from simulated games played by Rift Engine’s bots. In a two-player game, the win chance is pulled a little toward even, because simulated games are too sure near 0% and 100%. The bots can miss long-term plans, bluffs and reads on your opponent. Use a grade as a reason to look again.</p></section>`, { key: 'guide', cls: 'guide' });
 }
 const TYPE = { U: 'Unit', S: 'Spell', G: 'Gear', L: 'Legend', B: 'Battlefield', R: 'Rune' };
 function openCard(ci, extra) {

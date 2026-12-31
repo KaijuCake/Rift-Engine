@@ -317,7 +317,7 @@ function tryOption(Vs, seat, know, a, seed, o) {
   if (a) { const r = RB.act(G, seat, a); if (r && r.err) return { err: r.err }; }
   const b0 = o.measure ? [RB.teamScore(G, seat), oppScore(G, seat)] : null, s0 = o.measure ? o.from : null;
   let x = null; const snap = b0 ? { tn: G.tn + 3, f: H => { x = measure(H, seat, s0 || b0); } } : null; // counted a few turns on, while the choice still shows
-  const z = rng(hash(seed, 55)), res = playOn(G, Object.assign({ seat, style: G.P.map(() => { const k = z(), m = o.mix || MIX; return k < m[0] ? 0 : k < m[0] + m[1] ? 1 : 2; }) }, snap ? { snap } : {}, o), rng(hash(seed, 99))); // each side plays in one of the two styles, the same one for every option in this world
+  const z = rng(hash(seed, 55)), res = playOn(G, Object.assign({ seat, style: G.P.map(() => { const k = z(), m = o.mix || MIX; return k < m[0] ? 0 : k < m[0] + m[1] ? 1 : 2; }) }, snap ? { snap } : {}, o), rng(hash(seed, 99))); // each side plays in one of the three styles, the same one for every option in this world
   if (b0 && !x) x = measure(res.G, seat, s0 || b0);
   return { v: worth(res, seat), G: res.G, x };
 }
@@ -345,6 +345,11 @@ const DEF = { eps: 0.08, look: 10, lookTurns: 3, keep: 4, mid: 20, midTurns: 6, 
 const CUTERR = t => (!t ? 0 : t <= 2 ? 12.5 : t === 3 ? 8.7 : t <= 5 ? 6.3 : 4.9);
 const Z95 = 1.96, Z90 = 1.645;
 function stats(xs) { const n = xs.length; let m = 0; for (const x of xs) m += x; m /= n || 1; let s = 0; for (const x of xs) s += (x - m) * (x - m); return { n, m, se: n > 1 ? Math.sqrt(s / (n - 1) / n) : 0.5 }; }
+/* the win chance that is shown. Simulated games are too sure of themselves near 0 and 100%: in 1,111 everyday and 1,333 strong
+   games, sides given under 10% won more often than that. Pulling the number a little toward even made it more accurate in both
+   (docs/GAME_REVIEW.md). Only the shown chance changes; grades and costs still compare the simulated games themselves. */
+const FAIR = 0.75;
+function fair(p, se, n) { const q = Math.min(1, Math.max(0, (p * n + 0.5) / (n + 1))), w = 1 / (1 + Math.pow((1 - q) / q, FAIR)); return { win: w, se: (se || 0) * Math.min(1.5, FAIR * w * (1 - w) / (q * (1 - q))) }; }
 /* grades by win chance lost (in points, 0-100). Cut-offs follow the ones chess sites use for win chance; a grade also
    needs the low end of the likely range to back it up, or it drops to the next one down. */
 const GRADES = [['blunder', 20, 10], ['mistake', 10, 5], ['inaccuracy', 5, 0]];
@@ -469,6 +474,6 @@ function follow(job, a, n) {
   return steps;
 }
 
-const API = { init, MIX, style2, style3, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, featsN, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, batch, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, winAt, hasModel: () => !!MODEL };
+const API = { init, MIX, style2, style3, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, featsN, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, batch, fair, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, winAt, hasModel: () => !!MODEL };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RV = API;
 })(typeof self !== 'undefined' ? self : globalThis);

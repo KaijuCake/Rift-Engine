@@ -43,7 +43,7 @@ function read(r) {
   if (r.grade === 'only') return { kind: 'only', t: r.sug.t, head: 'Only one play here', body: `The only play you have is ${quote(r.sug.t)}.`, sure: '', win, a };
   const tight = !['clear', 'lean'].includes(r.sure);
   if (tight) {
-    const near = (r.opts || []).filter(o => o.t !== r.sug.t && o.final !== false && typeof o.win === 'number' && o.win >= (r.win || 0) - 0.05).map(o => o.t);
+    const near = (r.opts || []).filter(o => o.t !== r.sug.t && o.final !== false && typeof o.win === 'number' && o.win >= (((r.opts || []).find(x => x.t === r.sug.t) || r.sug).win || 0) - 0.05).map(o => o.t);
     const next = (r.opts || []).find(o => o.t !== r.sug.t); if (!near.length && next) near.push(next.t);
     const names = [r.sug.t, ...new Set(near)].slice(0, 3);
     return { kind: 'close', t: r.sug.t, names, head: 'Too close to call', body: names.length > 1 ? `${list(names.map(quote))} did about as well as each other. Pick the one you like.` : `${quote(names[0])} did about as well as anything else.`, sure: '', win, a };

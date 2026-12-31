@@ -9,9 +9,8 @@ A play is judged only on what the player could know when they made it, never on 
 1. **Take the player's own view.** Hidden cards are removed from the position first, with the same redaction that protects online games. Cards the player couldn't see never reach the review.
 2. **Fill in the unknown.** Each simulated game deals the unseen cards at random. The player's own deck list is known. The opponent's is guessed: decks run most cards in threes, so a card that has shown up most likely has copies still to come, and the rest comes from their legend's starter lists.
 3. **Try every legal play in the same games.** Each option starts from the same deals and the same shuffles, so a lucky draw helps every option equally and the gap between them is about the play.
-4. **Play it out.** Two simulated players carry on, each seeing only their own side. They mix three styles of play and sometimes make a random move, so one bot's habits don't decide the answer.
+4. **Play it out.** Two simulated players carry on, each seeing only their own side. They mix three styles of play, mostly the strongest one we have, and sometimes make a random move, so one bot's habits don't decide the answer.
 5. **Look closer where it matters.** Quick looks find the best few options. The numbers that are shown come from new games (120 per option) played to the end. If a play looks costly, it is checked again in 240 to 450 more games before it gets a bad grade.
-
 6. **Charge a missed play once.** If the better play could still be made right after the one you chose, that line is tried too, and the better of the two counts. The cost then lands on the step that gave the play up, not on every card played before it.
 
 Early looks stop after a few turns and use a small trained model to say who is ahead. Shown numbers don't, because stopping early was off by 5 to 9 points on the gap between two plays when we measured it. Hints stop after 6 turns to be quick, and their ranges are widened to allow for that error.
@@ -38,29 +37,34 @@ The 5, 10 and 20 point steps follow the ones chess sites use for lost win chance
 
 ## Accuracy
 
-**Win chances.** In 768 fresh games, the review's estimate was taken once per game and compared with who went on to win.
+**Win chances.** One estimate per game or a few, from fresh games, compared with who went on to win. Everyday games have the site's bot, the second style and random mistakes in them (1,111 positions). Strong games have both sides picking their plays by search, like a player who follows every hint (1,333 positions from 457 games).
 
-| Estimate | Games | Average estimate | Actually won |
-|---|---|---|---|
-| under 20% | 215 | 6% | 7% |
-| 20 to 40% | 115 | 29% | 31% |
-| 40 to 60% | 133 | 50% | 56% |
-| 60 to 80% | 119 | 69% | 72% |
-| over 80% | 186 | 93% | 95% |
+| Win chance shown | Everyday: average | Actually won | Strong: average | Actually won |
+|---|---|---|---|---|
+| under 20% | 8% | 8% | 9% | 15% |
+| 20 to 40% | 30% | 28% | 31% | 36% |
+| 40 to 60% | 50% | 52% | 50% | 50% |
+| 60 to 80% | 69% | 72% | 69% | 75% |
+| over 80% | 91% | 93% | 90% | 90% |
 
-**Grades.** 75 plays, half from the bot and half picked at random, were graded the way the site does it and then compared again in 400 new simulated games.
+The raw share of simulated games won is too sure of itself near 0% and 100%, so the shown chance is pulled a little toward even (`fair` in `review-core.js`). The amount was chosen on these same games: the average squared error went from .1479 to .1470 in everyday games and from .1850 to .1807 in strong ones. This is for 1v1 only, and it never changes a grade or a cost.
+
+**Grades.** 52 plays, half from the bot and half picked at random, were graded the way the site does it and then compared again in 400 new simulated games.
 
 | Grade | Plays | Cost shown | Cost on recheck | Suggested play really was better |
 |---|---|---|---|---|
-| Best | 32 | 0 | 0 | no cost of 5 points or more was missed |
-| Close call or Good | 5 | 3 | 4 | 5 of 5 |
-| Inaccuracy | 10 | 8 | 8 | 10 of 10 |
-| Mistake | 12 | 15 | 16 | 12 of 12 |
-| Blunder | 16 | 42 | 46 | 16 of 16 |
+| Best, Close call or Good | 36 | 1 | under 1 | no cost over 10 points was missed |
+| Inaccuracy | 4 | 7 | 14 | 4 of 4 |
+| Mistake | 4 | 17 | 23 | 4 of 4 |
+| Blunder | 8 | 37 | 40 | 8 of 8 |
 
-The recheck uses the same simulated players, so it tests the arithmetic and the luck, not whether a strong human would agree.
+Shown costs are lower than the recheck on purpose, see "Costs are pulled in a little". The recheck uses the same simulated players, so it tests the arithmetic and the luck, not whether a strong human would agree.
 
-**Hints.** A simulated player that followed only the hints won 24 of 26 games against the site's bot, with random decks on both sides. An earlier version won 46 of 48.
+**The simulated players.** The third style wins about 60% of games against the second and about 67% against the site's bot. The guess at the opponent's hidden cards is right for about 26% of cards on turn 3, 32% on turn 7 and 40% on turn 11.
+
+**Hints.** A simulated player that followed only the hints won 24 of 26 games against the site's bot, with random decks on both sides. The newer hints play no better than the first version: over 146 games between the two, they won about half. They answer sooner.
+
+**What didn't help.** More simulated games per hint (three times as many: 48% of 46 games), and a retrained model on strong games (average squared error .1976 against .1963 for the first one; it is a little better on ordinary games, .1785 against .1819).
 
 Measured on bot games, because there are no recorded human games to test against.
 
@@ -68,7 +72,7 @@ Measured on bot games, because there are no recorded human games to test against
 
 - It is as strong as the simulated players. It misses long plans, bluffs and reads on a person.
 - The opponent's deck is a guess from their legend, so a very unusual deck is judged less well.
-- Games with three or four players use fewer simulated games and have wider ranges. The trained model covers 1v1 only.
+- Games with three or four players stop their simulated games after about three rounds and let a second trained model say who is ahead. That was off by about 4 points on the gap between two plays, so their ranges are wider.
 - Attacks are compared as "which units, where to". Rare orderings within a turn may not be tried.
 
 ## Hints
@@ -85,9 +89,10 @@ Everything runs on the player's device, in background workers, so a live game st
 ## Files
 
 - `review-core.js`: views, options, simulated games, comparison and grades
-- `review-model.js`: the trained model, made with `tools/review-gen.js` (self-play) and `tools/review-train.py`
+- `review-model.js`: the trained models, made with `tools/review-gen.js` (1v1 self-play), `tools/review-gen-many.js` (three and four players) and `tools/review-train.py`
 - `review-words.js`: turns the numbers into sentences
-- `review.js`: records games and runs the workers
+- `review-worker.js`: the background worker
+- `review.js`: records games and shares the simulated games between workers
 - `review-ui.js`, `review.css`: the screen
 - `hints.js`: live hints and the online agreement
 - `?debug&demo=review` opens a sample review, `?debug&demo=review&fresh` analyses it again on the spot
