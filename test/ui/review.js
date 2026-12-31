@@ -91,11 +91,11 @@ UI.init({ RB, RR, RV, W: RVW, onClose: x => closed.push(x.id) });
   key('Escape'); ok($$('.rvw-dlg').length === 1 && doc.activeElement === bs[bs.length - 1], 'Esc closes only the top one, focus returns');
   key('Escape'); ok(!$('.rvw-dlg') && doc.activeElement === r('full') && !$('.rvw-scroll').hasAttribute('inert') && $('.rvw'), 'Esc again returns to the Full decision button');
   /* the fuller why, on a play that has one */
-  { const was = at(), i = rec.steps.findIndex(x => x.r && x.r.sug), q = rec.steps[i].r; q.because = { first: 'You score about 1.8 points at Minefield by the start of your next turn, against 0 after your play.', sets: ['You can also play Viktor this turn: that happens 92% of the time.'], stops: [], short: ['It doesn’t take Minefield this turn.'], clear: true }; q.why = [q.because.first];
+  { const was = at(), i = rec.steps.findIndex(x => x.r && x.r.sug), q = rec.steps[i].r; q.because = { first: 'You score about 1.8 points at Minefield by the start of your next turn, against 0 after your play.', sets: ['You can also play Viktor this turn: that happens 92% of the time.'], stops: [], short: ['It doesn’t take Minefield this turn.'], clear: true, tested: true }; q.why = [q.because.first];
     key('Home'); for (let k = 0; k < i; k++) click(r('next')); const more = r('more');
     ok(vis(more) && !more.open && txt(r('say')).startsWith('You score about 1.8 points') && txt(more.querySelector('summary')) === 'More on why', 'the one-line answer shows first, the rest is folded under "More on why"');
     ok(txt(r('moreB')) === 'What it sets upYou can also play Viktor this turn: that happens 92% of the time.Why your play fell shortIt doesn’t take Minefield this turn.', 'with a heading for each part, and none for an empty one: ' + txt(r('moreB')));
-    click(r('full')); ok(/Why the suggested play did better ?You score about 1\.8 points/.test(D()) && /What it sets up/.test(D()) && /Checked by playing on without each reason/.test(D()), 'the full decision has all of it, and how it was checked'); key('Escape');
+    click(r('full')); ok(/Why the suggested play did better ?You score about 1\.8 points/.test(D()) && /What it sets up/.test(D()) && /Checked by playing on without what’s named here/.test(D()), 'the full decision has all of it, and how it was checked'); key('Escape');
     click(r('next')); ok(!vis(more) || txt(r('moreB')) !== '', 'and it goes with the play it belongs to');
     key('Home'); while (at() < was) click(r('next')); }
   /* guide */

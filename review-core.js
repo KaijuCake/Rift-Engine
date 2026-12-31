@@ -331,6 +331,7 @@ function measure(G, seat, s0) {
   const m = { myPts: RB.teamScore(G, seat) - s0[0], opPts: oppScore(G, seat) - s0[1], iWin: G.win !== null && !RB.isEnemy(G, G.win, seat) ? 1 : 0, theyWin: G.win !== null && RB.isEnemy(G, G.win, seat) ? 1 : 0, myM: 0, opM: 0, myH: G.P[seat].hand.length, opH: 0 };
   for (const o of all(G, o => inPlay(o) && !o.fd && card(o.c).type === 'U')) { if (RB.isEnemy(G, o.ctl, seat)) m.opM += RB.might(G, o); else m.myM += RB.might(G, o); }
   G.P.forEach((p, q) => { if (RB.isEnemy(G, q, seat)) m.opH += p.hand.length; });
+  G.bfs.forEach((b, i) => { const at = G.win !== null && G.lastPt && G.lastPt.bf === i && !RB.isEnemy(G, G.lastPt.pi, G.win); m['wm' + i] = at && m.iWin ? 1 : 0; m['wo' + i] = at && m.theyWin ? 1 : 0; }); // where the winning point came from
   G.bfs.forEach((b, i) => { m['hold' + i] = b.ctrl !== null && !RB.isEnemy(G, b.ctrl, seat) ? 1 : 0; });
   return m;
 }

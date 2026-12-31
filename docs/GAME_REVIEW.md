@@ -43,7 +43,7 @@ The 5, 10 and 20 point steps follow the ones chess sites use for lost win chance
 2. **Take it away.** For each of the biggest differences, play the games again and undo that one thing as soon as it happens: hand the point back, put the lost unit back, or return the played card to the hand.
 3. **See if the gap closes.** A reason is shown only if the gap between the two plays shrinks clearly without it (more than 2.2 times its error, and at least 1 point and 12% of the gap). The one that closes the most comes first.
 
-The sentences about might, ready runes and used-up units are read off the board and the rules. If no difference passes, the review says that no clear reason stands out. Winning or losing the game within a few turns is its own reason and isn't tested this way.
+The sentences about might, ready runes and used-up units are read off the board and the rules. If no difference passes, the review says that no clear reason stands out. Winning or losing the game within a few turns is its own reason and isn't tested this way; the review adds where the winning point is scored when it's mostly one battlefield.
 
 **How often the reasons hold.** 163 fresh positions, checked again in 200 new games per play, played to the end, with and without each reason:
 

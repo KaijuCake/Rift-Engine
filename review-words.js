@@ -160,11 +160,14 @@ function because(G, seat, s, sug, you, hint) {
       case 'p': { const e = RV.card(O(i).c).e || 0, r = spent && spent.runes; return r !== null && r !== undefined && r < e && spent.had >= e ? `It leaves you ${r || 'no'} ready rune${r === 1 ? '' : 's'}, and ${nm(O(i))} costs ${e}, so it stays in your hand this turn.` : `${nm(O(i))} stays in your hand this turn ${p100(1 - b('pl' + i))}.`; }
     }
   };
-  const out = { first: '', sets: [], stops: [], short: [], clear: L.length > 0 };
+  const out = { first: '', sets: [], stops: [], short: [], clear: L.length > 0, tested: L.length > 0 };
   const win = ['iWin', 'theyWin'].find(k => m[k] && Math.abs(m[k].z) >= 1.96 && (k === 'iWin' ? 1 : -1) * (m[k].a - m[k].b) >= 0.1);
   const old = why(G, seat, s.why || m, hint); let rest = L.slice();
-  if (win) { out.first = why(G, seat, { [win]: m[win] }, hint)[0]; out.clear = true; }
-  else if (L.length) { out.first = lead(L[0]); rest = L.slice(1); }
+  if (win) { // and where the winning point is scored, when it's mostly one place
+    const k = win === 'iWin' ? 'wm' : 'wo', d = i => Math.abs(a(k + i) - b(k + i)), i = G.bfs.map((x, j) => j).sort((x, y) => d(y) - d(x))[0];
+    out.first = why(G, seat, { [win]: m[win] }, hint)[0]; out.clear = true;
+    if (d(i) >= 0.6 * Math.abs(m[win].a - m[win].b)) out.first = out.first.replace(/\.$/, `, mostly by scoring at ${bf(G, i)}.`);
+  } else if (L.length) { out.first = lead(L[0]); rest = L.slice(1); }
   else out.first = /^No single/.test(old[0]) ? 'No clear reason stands out: it came out ahead a little in several ways.' : old[0];
   // units and cards that share a reason share a sentence
   const rates = (cs, f) => { const r = cs.map(f), lo = Math.min(...r), hi = Math.max(...r); return pct(lo) === pct(hi) ? p100(lo) : `${pct(lo).slice(0, -1)} to ${pct(hi)} of the time`; };
