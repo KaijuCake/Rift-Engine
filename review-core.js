@@ -352,8 +352,9 @@ function sight(G, seat) {
 }
 /* cut: take one of these things back as soon as it has happened, to see how much of the difference it really made. 'm<i>' the
    seat's points from battlefield i, 'n<i>' the ones from taking it next turn, 'o<i>' an opponent's, 'l<u>' the loss of unit u (either side's), 'p<u>' playing card u this
-   turn, 'r' the runes the seat gave up. */
+   turn, 'r' the runes the seat gave up. Several at once, with spaces between, are taken back together. */
 function undoOf(G0, S, seat, cut) {
+  if (cut.includes(' ')) { const xs = cut.split(' ').map(c => undoOf(G0, S, seat, c)); return { points(...a) { for (const x of xs) x.points(...a); }, turnEnd(G) { for (const x of xs) x.turnEnd(G); }, back(G) { for (const x of xs) x.back(G); } }; }
   const k = cut[0], id = cut.slice(1), was = G0.O[id] ? JSON.stringify(G0.O[id]) : null, runes = G0.P[seat].runes.length;
   const drop = (G, u) => { for (const p of G.P) for (const z of ['hand', 'deck', 'trash', 'banish']) if (p[z]) { const i = p[z].indexOf(u); if (i >= 0) p[z].splice(i, 1); } };
   return {
@@ -462,7 +463,9 @@ function* study(job) {
   };
   /* Which of the things that differ between two plays really made the difference? Each one that differs enough is taken back in
      both lines, in the same worlds, and the games go on from there. If the gap shrinks, that's a reason; if it doesn't, it was
-     only something that happened along the way. Returns [{ k, d, eff, se }], the ones that matter most first; eff in points. */
+     only something that happened along the way. A swap has to count both ways: scoring at one battlefield is no reason when the
+     other play scores as much at another, so what the other play gets of the same kind (off) is taken back with it.
+     Returns [{ k, d, eff, se, off }], the ones that matter most first; eff in points. */
   const reasons = function* (A, B, f0, done, gap, o) {
     const C = contrast((A.x || []).slice(f0, done), (B.x || []).slice(f0, done)), d = k => C[k] ? C[k].a - C[k].b : 0, sure = k => C[k] && Math.abs(C[k].z) >= Z95;
     const own = [A.a.uid, B.a.uid].concat(A.a.uids || [], B.a.uids || []), L = [];
@@ -472,13 +475,24 @@ function* study(job) {
     for (const u of run.seen.my) put('l' + u, -d('ml' + u), m0(u), ['ml' + u]);
     for (const u of run.seen.en) put('l' + u, d('el' + u), m0(u), ['el' + u]);
     for (const u of run.seen.hand) if (!own.includes(u)) put('p' + u, d('pl' + u), Math.min(1.4, 0.3 + (card(V0.O[u].c).e || 0) / 5), ['pl' + u]);
+    const fam = k => k[0] === 'm' || k[0] === 'n' ? 'm' : k[0] === 'l' ? (run.seen.en.includes(k.slice(1)) ? 'e' : 'u') : k[0], swap = [];
+    V0.bfs.forEach((b, i) => { swap.push({ k: 'm' + i, d: d('cq' + i) + d('ho' + i), w: 1, on: ['cq' + i, 'ho' + i] }, { k: 'n' + i, d: d('cn' + i), w: 0.9, on: ['cn' + i] }, { k: 'o' + i, d: -(d('oc' + i) + d('oh' + i)), w: 0.85, on: ['oc' + i, 'oh' + i] }); });
+    for (const u of run.seen.my) swap.push({ k: 'l' + u, d: -d('ml' + u), w: m0(u), on: ['ml' + u] });
+    for (const u of run.seen.en) swap.push({ k: 'l' + u, d: d('el' + u), w: m0(u), on: ['el' + u] });
+    const cards = [A, B].every(x => x.a.t === 'play'); // each plays a card of its own: those two are the choice itself
+    for (const u of run.seen.hand) if (!(cards && own.includes(u))) swap.push({ k: 'p' + u, d: d('pl' + u), w: Math.min(1.4, 0.3 + (card(V0.O[u].c).e || 0) / 5), on: ['pl' + u] });
+    for (const c of L) {
+      c.off = swap.filter(x => fam(x.k) === fam(c.k) && x.d <= -0.12).sort((x, y) => x.d - y.d);
+      c.cut = [c.k].concat(c.off.map(x => x.k)).join(' '); c.all = c.on.concat(...c.off.map(x => x.on)); c.w += c.off.reduce((t, x) => t + x.d * x.w, 0);
+    }
+    for (let i = L.length; i--;) if (L[i].w <= 0.05) L.splice(i, 1);
     L.sort((x, y) => y.w - x.w); L.length = Math.min(L.length, o.keep);
     const r2 = { turns: rounds(4), eps: cfg.eps, measure: true, from: run.from, seen: run.seen }, n = Math.min(o.n, done - f0), base0 = [new Map(), new Map()], two = [A, B];
     const val = L.map(() => [new Map(), new Map()]), hit = (x, on, w) => x.x && x.x[w] && on.some(k => x.x[w][k]);
     let w0 = f0; const step = o.step;
     while (w0 < f0 + n && L.length) {
       const jobs = [], w1 = Math.min(f0 + n, w0 + step);
-      for (let w = w0; w < w1; w++) two.forEach((x, j) => { const on = L.map((c, i) => i).filter(i => !L[i].end && hit(x, L[i].on, w)); if (on.length) { jobs.push([j, w, null]); for (const i of on) jobs.push([j, w, L[i].k, i]); } });
+      for (let w = w0; w < w1; w++) two.forEach((x, j) => { const on = L.map((c, i) => i).filter(i => !L[i].end && hit(x, L[i].all, w)); if (on.length) { jobs.push([j, w, null]); for (const i of on) jobs.push([j, w, L[i].cut, i]); } });
       const as = two.map(x => x.a), th = two.map(x => x.then || null); let rows;
       if (!jobs.length) rows = []; else if (job.far) rows = yield { need: { as, jobs, from: 0, to: jobs.length, base, run: r2 } };
       else { rows = []; for (const q of jobs) { rows.push([one(Vs, seat, know, as, th, q, base, r2)]); yield { runs }; } }
@@ -493,7 +507,7 @@ function* study(job) {
       });
       if (o.stop && o.stop()) break;
     }
-    return { m: C, tried: L.map(c => ({ k: c.k, on: c.on, eff: c.eff, se: c.se })), L: L.filter(c => c.n && c.eff > 2.2 * c.se && c.eff >= Math.max(1, 0.12 * gap)).sort((x, y) => y.eff - x.eff).map(c => ({ k: c.k, d: c.d, eff: c.eff, se: c.se })) };
+    return { m: C, tried: L.map(c => ({ k: c.k, cut: c.cut, on: c.on, eff: c.eff, se: c.se })), L: L.filter(c => c.n && c.eff > 2.2 * c.se && c.eff >= Math.max(1, 0.12 * gap)).sort((x, y) => y.eff - x.eff).map(c => ({ k: c.k, d: c.d, eff: c.eff, se: c.se, off: c.off.map(x => x.k) })) };
   };
   const mean = (x, a, b) => { let s = 0, n = 0; for (let i = a; i < b; i++) if (x.v[i] !== undefined) { s += x.v[i]; n++; } return n ? s / n : -1; };
   if (O.length === 1) {

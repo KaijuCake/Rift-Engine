@@ -45,15 +45,17 @@ The 5, 10 and 20 point steps follow the ones chess sites use for lost win chance
 
 The sentences about might, ready runes and used-up units are read off the board and the rules. If no difference passes, the review says that no clear reason stands out. Winning or losing the game within a few turns is its own reason and isn't tested this way; the review adds where the winning point is scored when it's mostly one battlefield.
 
-**How often the reasons hold.** 163 fresh positions, checked again in 200 new games per play, played to the end, with and without each reason:
+**A swap counts both ways.** Scoring at one battlefield is no reason when the other play scores as much at another. So whatever the other play gets of the same kind (points, points against, units lost, cards played) is taken back together with it, and the difference has to matter after both are gone. When such a reason still passes, its sentence names both sides: "You score about 1.8 points, mostly at Minefield, against 1.2 with the next best play, mostly at Sigil of the Storm."
+
+**How often the reasons hold.** 233 suggestions from 708 fresh positions, checked again in 200 new games per play, played to the end, with and without each reason:
 
 | | Reasons shown | Gap shrank without it | Clearly (over 1.64 times its error) |
 |---|---|---|---|
-| Review | 36 | 36 | 33 |
-| Hints | 53 | 53 | 49 |
-| Differences the test threw out | 31 | 18 | 7 |
+| Review | 107 | 104 | 85 |
+| Hints | 110 | 104 | 81 |
+| Differences the test threw out | 171 | 99 | 39 |
 
-The shares in the sentences came back within 10 points in 50 of 50 cases for the review and 71 of 81 for hints, which play far fewer games, so hints round theirs to tens. A reason was found for 42 of 47 suggestions. Runes given up were tried as a reason too and dropped, because taking that away changed next to nothing. The check uses the same simulated players, so it shows that a reason matters in their games, not that a strong player would name the same one.
+The shares in the sentences came back within 10 points in 156 of 159 cases for the review and 145 of 159 for hints, which play far fewer games, so hints round theirs to tens. A reason was found for 60 of 88 suggestions in reviews and 74 of 145 in hints; for the rest the text says that no single thing explains it. Before swaps were counted both ways, more suggestions got a reason and nearly all of them "held", because taking away one side of a swap always closes the gap. Runes given up were tried as a reason too and dropped, because taking that away changed next to nothing. The check uses the same simulated players, so it shows that a reason matters in their games, not that a strong player would name the same one.
 
 ## Accuracy
 

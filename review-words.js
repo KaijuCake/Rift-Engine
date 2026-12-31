@@ -89,7 +89,7 @@ function why(G, seat, m, hint) {
   put('theyWin', 9, 0.03, -1, () => `Your opponent wins ${nx} ${pct(m.theyWin.a)} of the time, against ${pct(m.theyWin.b)} ${vs}.`);
   put('myPts', 2.2, 0.25, 1, () => `It scores you ${one(m.myPts.a)} points on average ${nx}, against ${one(m.myPts.b)} ${vs}.`);
   put('opPts', 2.2, 0.25, -1, () => `It holds your opponent to ${one(m.opPts.a)} points on average ${nx}, against ${one(m.opPts.b)} ${vs}.`);
-  G.bfs.forEach((b, i) => { const k = 'hold' + i; put(k, 1.6, 0.1, 1, () => `A few turns on, you hold ${bf(G, i)} more often: ${pct(m[k].a)} of the time, against ${pct(m[k].b)} ${vs}.`); });
+  G.bfs.forEach((b, i) => { const k = 'hold' + i; if (G.bfs.reduce((t, x, j) => t + d('hold' + j), 0) >= 0.1) put(k, 1.6, 0.1, 1, () => `A few turns on, you hold ${bf(G, i)} more often: ${pct(m[k].a)} of the time, against ${pct(m[k].b)} ${vs}.`); });
   put('myM', 0.12, 1.5, 1, () => `A few turns on, you have more might on the board: about ${whole(m.myM.a)}, against ${whole(m.myM.b)} ${vs}.`);
   put('opM', 0.12, 1.5, -1, () => `A few turns on, your opponent has less might on the board: about ${whole(m.opM.a)}, against ${whole(m.opM.b)} ${vs}.`);
   put('myH', 0.35, 0.5, 1, () => `A few turns on, you have more cards in hand: ${one(m.myH.a)} on average, against ${one(m.myH.b)} ${vs}.`);
@@ -115,9 +115,18 @@ function because(G, seat, s, sug, you, hint) {
   const twin = u => Object.keys(G.O).some(v => v !== u && G.O[v].zone === O(u).zone && G.O[v].own === O(u).own && nm(O(v)) === nm(O(u))) ? 'this ' : ''; // two copies in the same place
   const theirs = (u, cap) => `${cap ? (duel ? 'Your' : 'An') : duel ? 'your' : 'an'} opponent’s ${nm(O(u))}`;
   const kind = c => (c.k[0] === 'l' ? (RB.isEnemy(G, O(c.k.slice(1)).ctl, seat) ? 'e' : 'u') : c.k[0]), id = c => c.k.slice(1);
+  /* a swap: the other play gets something of the same kind, so both sides of it are named */
+  const swaps = c => (c.off || []).length > 0, onlyNow = c => ![c.k].concat(c.off).some(k => k[0] === 'n');
+  const sum = (c, f) => { const at = {}; for (const k of new Set([c.k].concat(c.off))) { const i = id({ k }); at[i] = (at[i] || 0) + (k[0] === 'n' ? f('cn' + i) : k[0] === 'o' ? foeAt(i, f) : f('cq' + i) + f('ho' + i)); } const is = Object.keys(at).sort((x, y) => at[y] - at[x]), n = is.reduce((t, i) => t + at[i], 0); return { n, at: n > 0.05 && at[is[0]] >= 0.6 * n ? bf(G, is[0]) : '' }; };
+  const scored = (c, f, who) => { const x = sum(c, f), when = c.k[0] === 'o' ? 'before your next turn' : onlyNow(c) ? 'by the start of your next turn' : 'by the end of your next turn'; return { x, t: `${who} about ${pts(x.n)} ${when}${x.at ? `, mostly at ${x.at}` : ''}` }; };
+  const versus = c => { const x = sum(c, b); return `, against ${one(x.n)} ${vs}${x.at && x.at !== sum(c, a).at ? `, mostly at ${x.at}` : ''}.`; };
+  const price = c => { // what the suggestion gives up for it
+    const k = c.off[0], i = id({ k }), n = nm(O(i));
+    return { u: ` ${n} is the one you’re more likely to lose.`, e: hint ? ` The next best play is likelier to get rid of ${n}.` : ` Your play is likelier to get rid of ${n}.`, p: ` In return, you’re less likely to play ${n} this turn.` }[kind(c)] || '';
+  };
   /* the suggestion's side of a reason: first with both numbers, then short */
   const lead = c => {
-    const i = id(c);
+    const i = id(c); if (swaps(c)) return 'mno'.includes(kind(c)) ? scored(c, a, kind(c) === 'o' ? `${Foe} scores` : 'You score').t + versus(c) : lead(Object.assign({}, c, { off: [] })) + price(c);
     switch (kind(c)) {
       case 'm': { const n = bf(G, i), cq = a('cq' + i), ho = a('ho' + i);
         if (cq - b('cq' + i) >= 0.1 && ho - b('ho' + i) >= 0.1) return `You score about ${pts(cq + ho)} at ${n} by the start of your next turn, against ${one(b('cq' + i) + b('ho' + i))} ${vs}.`;
@@ -132,7 +141,7 @@ function because(G, seat, s, sug, you, hint) {
   };
   const foeAt = (i, f) => Math.min(1, f('oc' + i) + f('oh' + i));
   const good = c => {
-    const i = id(c);
+    const i = id(c); if (swaps(c)) return 'mno'.includes(kind(c)) ? scored(c, a, kind(c) === 'o' ? `${Foe} scores` : 'You score').t + versus(c) : good(Object.assign({}, c, { off: [] })) + price(c);
     switch (kind(c)) {
       case 'm': { const cq = a('cq' + i), ho = a('ho' + i), n = bf(G, i); return ho >= 0.5 ? `${cq >= 0.5 ? `You take ${n} this turn and still` : 'You'} hold ${cq >= 0.5 ? 'it' : n} when your next turn starts ${p100(ho)}. That scores.` : `You score about ${pts(cq + ho)} at ${n} by the start of your next turn.`; }
       case 'n': return `You take ${bf(G, i)} on your next turn ${p100(a('cn' + i))}. That scores.`;
@@ -171,10 +180,10 @@ function because(G, seat, s, sug, you, hint) {
   else out.first = /^No single/.test(old[0]) ? 'No clear reason stands out: it came out ahead a little in several ways.' : old[0];
   // units and cards that share a reason share a sentence
   const rates = (cs, f) => { const r = cs.map(f), lo = Math.min(...r), hi = Math.max(...r); return pct(lo) === pct(hi) ? p100(lo) : `${pct(lo).slice(0, -1)} to ${pct(hi)} of the time`; };
-  const join = (cs, one1, many) => { const done = new Set(), xs = []; for (const c of cs) { if (done.has(c)) continue; const k = kind(c), same = 'uep'.includes(k) ? cs.filter(x => kind(x) === k && !done.has(x)).slice(0, 3) : [c]; same.forEach(x => done.add(x)); xs.push({ k, first: c, t: same.length > 1 ? many(k, group(same.map(x => O(id(x)))), same) : one1(c) }); } return xs; };
-  for (const x of join(rest, good, (k, n, cs) => k === 'u' ? `${n} are still in play when your next turn starts ${rates(cs, c => 1 - a('ml' + id(c)))}.` : k === 'e' ? `It gets ${n} off your opponent’s board by your next turn ${rates(cs, c => a('el' + id(c)))}.` : `You can also play ${n} this turn: that happens ${rates(cs, c => a('pl' + id(c)))}.`)) { const to = 'oe'.includes(x.k) ? out.stops : out.sets; if (to.length < 2) to.push(x.t); }
+  const join = (cs, one1, many) => { const done = new Set(), xs = []; for (const c of cs) { if (done.has(c)) continue; const k = kind(c), same = 'uep'.includes(k) && !swaps(c) ? cs.filter(x => kind(x) === k && !swaps(x) && !done.has(x)).slice(0, 3) : [c]; same.forEach(x => done.add(x)); xs.push({ k, first: c, t: same.length > 1 ? many(k, group(same.map(x => O(id(x)))), same) : one1(c) }); } return xs; };
+  for (const x of join(rest.filter(c => kind(c) !== 'u' || 1 - a('ml' + id(c)) >= 0.5), good, (k, n, cs) => k === 'u' ? `${n} are still in play when your next turn starts ${rates(cs, c => 1 - a('ml' + id(c)))}.` : k === 'e' ? `It gets ${n} off your opponent’s board by your next turn ${rates(cs, c => a('el' + id(c)))}.` : `You can also play ${n} this turn: that happens ${rates(cs, c => a('pl' + id(c)))}.`)) { const to = 'oe'.includes(x.k) ? out.stops : out.sets; if (to.length < 2) to.push(x.t); }
   const lock = you && sug ? shut(G, seat, sug, you, spent) : ''; if (lock) out.short.push(lock);
-  const lost = join(rest.concat(L.length && !win ? [L[0]] : []), bad, (k, n, cs) => k === 'u' ? `You lose ${n} before your next turn ${rates(cs, c => b('ml' + id(c)))}.` : k === 'e' ? `${n} stay on your opponent’s board ${rates(cs, c => 1 - b('el' + id(c)))}.` : `${n} stay in your hand this turn ${rates(cs, c => 1 - b('pl' + id(c)))}.`);
+  const lost = join(rest.concat(L.length && !win ? [L[0]] : []).filter(c => !(swaps(c) && 'mno'.includes(kind(c)))), bad, (k, n, cs) => k === 'u' ? `You lose ${n} before your next turn ${rates(cs, c => b('ml' + id(c)))}.` : k === 'e' ? `${n} stay on your opponent’s board ${rates(cs, c => 1 - b('el' + id(c)))}.` : `${n} stay in your hand this turn ${rates(cs, c => 1 - b('pl' + id(c)))}.`);
   for (const x of lost) { if (out.short.length >= 2) break; if (x.first === L[0] && out.short.length && x.k !== 'u' || x.k === 'p' && lock.includes(nm(O(id(x.first))))) continue; out.short.push(x.t); }
   return out;
 }

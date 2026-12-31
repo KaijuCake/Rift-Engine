@@ -31,6 +31,9 @@ ok(!bads.length, 'plain sentences, no hidden card named' + (bads.length ? ': ' +
   ok(x.first === `You score about 1.9 points at ${bf0} by the start of your next turn, against 0 after your play.`, 'points: ' + x.first);
   ok(x.stops[0] === `Your opponent scores at ${W.bf(G, 1)} before your next turn only 10% of the time.` && x.short[0] === `It lets your opponent score at ${W.bf(G, 1)} before your next turn 80% of the time.`, 'what it stops, and the other side of it: ' + x.short[0]);
   const y = W.because(G, 0, S([{ k: 'p' + u }], m('pl' + u, 0.94, 0)), null, null, true); ok(/^You also get to play .* this turn about 90% of the time, against 0% with the next best play\.$/.test(y.first), 'a hint rounds its shares: ' + y.first);
+  // points at one battlefield are no reason by themselves when the other play scores at another
+  const sw = W.because(G, 0, S([{ k: 'm0', off: ['m1'] }], m('cq0', 1, 0), m('ho0', 0.8, 0), m('cq1', 0, 1), m('ho1', 0, 0.2)), null, null, true);
+  ok(sw.first === `You score about 1.8 points by the start of your next turn, mostly at ${bf0}, against 1.2 with the next best play, mostly at ${W.bf(G, 1)}.` && !sw.short.length, 'a swap names both sides: ' + sw.first);
   const z = W.because(G, 0, S([]), null, null, false); ok(z.first === 'No clear reason stands out: it came out ahead a little in several ways.' && !z.clear && !W.parts(z, false).length, 'says so when no reason stands out');
 }
 console.log(fails ? `${fails} FAILED` : 'All why checks passed'); process.exit(fails ? 1 : 0);
