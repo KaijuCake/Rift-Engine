@@ -10,7 +10,7 @@ A play is judged only on what the player could know when they made it, never on 
 2. **Fill in the unknown.** Each simulated game deals the unseen cards at random. The player's own deck list is known. The opponent's is guessed from their legend's starter lists, minus the cards already seen.
 3. **Try every legal play in the same games.** Each option starts from the same deals and the same shuffles, so a lucky draw helps every option equally and the gap between them is about the play.
 4. **Play it out.** Two simulated players carry on, each seeing only their own side. They mix two styles of play and sometimes make a random move, so one bot's habits don't decide the answer.
-5. **Look closer where it matters.** Quick looks find the best few options. The numbers that are shown come from new games (200 per option) played to the end. If a play looks costly, it is checked again in 450 more games before it gets a bad grade.
+5. **Look closer where it matters.** Quick looks find the best few options. The numbers that are shown come from new games (120 per option) played to the end. If a play looks costly, it is checked again in 240 to 450 more games before it gets a bad grade.
 
 Early looks stop after a few turns and use a small trained model to say who is ahead. Shown numbers don't, because stopping early was off by 5 to 9 points on the gap between two plays when we measured it. Hints stop after 6 turns to be quick, and their ranges are widened to allow for that error.
 

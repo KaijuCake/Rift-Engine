@@ -178,14 +178,14 @@ const seedOf = (r, i) => RV.hash(parseInt(r.id, 10) || 1, i + 1);
    grade below "good" never rests on one short run. cb(progress) after each result. Returns { stop }. */
 function analyse(r, cb) {
   let off = false; const todo = gradable(r).filter(i => !r.steps[i].r), jobs = []; const total = gradable(r).length; let first = todo.length, second = 0;
-  const cfg = r.n > 2 ? { look: 5, keep: 3, mid: 10, final: 80 } : {}, deep = r.n > 2 ? { look: 5, keep: 3, mid: 16, final: 240 } : { look: 12, mid: 30, final: 450 };
+  const cfg = r.n > 2 ? { look: 5, keep: 3, mid: 10, final: 80 } : {}, deep = r.n > 2 ? { look: 5, keep: 3, mid: 16, final: 240 } : { look: 12, mid: 30, final: 450 }, sure = r.n > 2 ? deep : { look: 10, mid: 20, final: 240 }; // a play that already looks far worse needs less to settle it
   const tell = () => { if (!off && cb) cb({ total, left: first, second, done: total - first, over: first === 0 && second === 0 }); };
   const go = (i, c, again) => {
     const s = r.steps[i], j = work({ V: s.V, seat: r.seat, know: know(r), played: s.a, seed: seedOf(r, i) + (again ? 5e6 : 0), cfg: c }); jobs.push(j);
     j.promise.then(x => {
       if (off || x.stopped) return;
       if (x.r) { s.r = Object.assign(x.r, { deep: !!again }); } else s.err = x.err || 'error';
-      if (again) second--; else { first--; if (x.r && ['inaccuracy', 'mistake', 'blunder'].includes(x.r.grade) || x.r && x.r.sure === 'lean') { second++; go(i, deep, true); } }
+      if (again) second--; else { first--; if (x.r && ['inaccuracy', 'mistake', 'blunder'].includes(x.r.grade) || x.r && x.r.sure === 'lean') { second++; go(i, x.r.sure === 'clear' && x.r.lo >= 10 ? sure : deep, true); } }
       if (first === 0 && second === 0) { r.sum = summary(r); r.done = true; save(r); }
       tell();
     });

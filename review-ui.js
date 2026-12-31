@@ -269,8 +269,10 @@ const curve = () => { try { return RR.curve(st.rec); } catch (e) { return []; } 
 function drawGraph() {
   const el = st.$.graph, w = Math.max(220, el.clientWidth || 340), h = el.clientHeight || 128, L = 44, R = 10, T = 12, B = 24, n = Math.max(1, steps().length), cv = st.curve = curve();
   const X = i => L + (w - L - R) * i / n, Y = v => T + (h - T - B) * (1 - v), f = x => x.toFixed(1), base = Y(0);
-  let line = '', area = '';
-  if (cv.length > 1) { line = cv.map((p, k) => `${k ? 'L' : 'M'}${f(X(p.i))} ${f(Y(p.w))}`).join(''); area = `${line}L${f(X(cv[cv.length - 1].i))} ${f(base)}L${f(X(cv[0].i))} ${f(base)}Z`; }
+  let line = '', area = ''; // the line has a gap wherever a play is still being looked at, so it never draws a guess
+  const wait = st.gr.filter(i => !steps()[i].r && !steps()[i].err), runs = [];
+  cv.forEach((p, k) => { if (!k || wait.some(i => i > cv[k - 1].i && i < p.i)) runs.push([p]); else runs[runs.length - 1].push(p); });
+  for (const r of runs) { if (r.length < 2) { if (!r[0].end) line += `M${f(X(r[0].i) - 2)} ${f(Y(r[0].w))}h4`; continue; } const l = r.map((p, k) => `${k ? 'L' : 'M'}${f(X(p.i))} ${f(Y(p.w))}`).join(''); line += l; area += `${l}L${f(X(r[r.length - 1].i))} ${f(base)}L${f(X(r[0].i))} ${f(base)}Z`; }
   let lx = -99; const ticks = st.turns.filter(t => t.tn).map(t => { const x = X(t.i), show = x - lx >= (lx < 0 ? 0 : t.tn > 9 ? 30 : 24) && x < w - 12; const first = lx < 0; if (show) lx = first ? x + 24 : x; return `<path class="tk" d="M${f(x)} ${f(base)}v5"/>${show ? `<text x="${f(x)}" y="${h - 4}"${first ? '' : ' text-anchor="middle"'}>${first ? 'Turn ' : ''}${t.tn}</text>` : ''}`; }).join('');
   const pt = cv.filter(p => BAD.includes(p.g)).map(p => `<g class="pt g-${p.g}" transform="translate(${f(X(p.i) - 6.5)} ${f(Y(p.w) - 6.5)}) scale(.8125)">${SHAPE[p.g]}</g>`).join('');
   const now = cv.find(p => p.i === st.cur), cx = f(X(Math.min(st.cur, n)));
