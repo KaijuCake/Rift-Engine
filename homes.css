@@ -39,3 +39,6 @@
   .homeframe.homed .slot, .side.op.homed .slot { background: #050d1275; }
   .home.mine .home-art canvas { object-position: 50% 20%; }
 }
+
+/* the three choices stay on one line in Settings */
+.setrow .chips[aria-label="Home scenes"] { flex-wrap: nowrap; flex: none; }

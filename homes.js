@@ -193,7 +193,7 @@ const RiftHomes = (() => {
   return { sync, clear, pick, seats, files, PLACES };
 })();
 
-/* ?debug&demo=home[&me=Fury,Chaos][&op=Calm,Order][&pts=7][&oppts=3][&n=4][&units=3][&home=still]: opens a table on two chosen homes,
+/* ?debug&demo=home[&me=Fury,Chaos][&op=Calm,Order][&pts=7][&oppts=3][&n=4][&units=3][&home=still][&layout=lanes]: opens a table on two chosen homes,
    for looking at the art. Uses the same ?debug hook as the other demos in app.js. */
 if (/[?&]debug\b/.test(location.search) && /[?&]demo=home\b/.test(location.search)) (() => {
   const q = new URLSearchParams(location.search), num = (k, d) => q.has(k) ? +q.get(k) : d;
@@ -202,6 +202,7 @@ if (/[?&]debug\b/.test(location.search) && /[?&]demo=home\b/.test(location.searc
     const S = R.S, leg = (k, d) => { const w = (q.get(k) || d).split(','), all = RB.cards().filter(c => c.type === 'L'); return all.find(c => w.length > 1 ? c.dom.length === 2 && w.every(x => c.dom.includes(x)) : c.dom.includes(w[0])) || all[0]; };
     const others = ['Mind,Chaos', 'Body,Order'], n = Math.max(2, Math.min(4, num('n', 2))), legs = [leg('me', 'Fury,Mind'), leg('op', 'Calm,Chaos'), ...others.map(d => leg('', d))].slice(0, n);
     if (q.has('home')) S.home = q.get('home');
+    if (q.has('layout')) S.layout = q.get('layout');
     R.startGame(legs.map((l, k) => RB.buildStarter(l.i, k + 3)), ['You', 'Bot', 'Rowan', 'Sage'].slice(0, n), Array(n).fill(false), n === 2 ? 'duel' : 'ffa', { first: 0, pickBfs: false });
     S.mode = 'bot'; S.coverFor = 0;
     const G = S.G; for (let k = 0; k < 40 && G.pend; k++) RB.act(G, G.pend.pi, { t: 'answer', uids: [], auto: true });
