@@ -427,6 +427,18 @@
 
 /* One opposing player mat on phones; the shared battlefield still shows every seat. */
 .opponent-switch { display: none; }
+/* Dec 31: the Stack opponents setting does the same on any screen, with a button per opponent and larger cards */
+.opps.stack { grid-template-columns: minmax(0, 1fr); }
+.opps.stack > .side[data-opponent-selected="false"] { display: none; }
+.opps.stack > .side[data-opponent-selected="true"] { opacity: 1; filter: none; --cw: calc(var(--cw0) * .8); }
+.opps.stack .opponent-switch { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-inline: 4px; }
+.opp-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.opp-tab { border-left: 4px solid var(--sc); }
+.opp-tab[aria-pressed="true"] { background: color-mix(in srgb, var(--sc) 22%, transparent); box-shadow: inset 0 -3px 0 var(--sc); }
+.opp-tab .opp-flag { margin-left: 6px; padding: 0 6px; border-radius: 9px; font-size: 11px; font-weight: 700; background: color-mix(in srgb, var(--sc) 30%, transparent); }
+.opp-tab.needs { outline: 2px solid var(--acc); outline-offset: 2px; }
+.opps.stack .opponent-caption { display: none; }
+@media (max-width: 720px) { .opps.stack .opp-tabs { display: none; } .opps.stack .opponent-caption { display: inline; } }
 @media (max-width: 720px) {
   .opps { gap: 3px; }
   .opps > .side[data-opponent-selected="false"] { display: none; }
