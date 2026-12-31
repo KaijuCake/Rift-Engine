@@ -187,6 +187,42 @@ function modelWin(G, me) {
   return 1 / (1 + Math.exp(-(x[0] * (M.a || 1) + (M.c || 0))));
 }
 const quiet = G => G.phase === 'main' && !G.pend && !G.prio && !G.sd && !G.sdQ && !G.chain.length && !(G.q && G.q.length);
+/* The table's bots play every unit to their base before they move, and never defend what they hold. Lines judged only by
+   players like that come out wrong, so the simulated games also use a second style: it attacks first, plays units where the
+   next attack will land, and sends spare units back to hold. It falls back on the bot for everything else. */
+function threat(G, i, pi) { let m = 0, n = 0; for (const o of all(G, o => inPlay(o) && !o.fd && RB.isEnemy(G, o.ctl, pi) && (o.zone === 'base' || (o.bf !== i && RB.kwOf(G, o, 'ganking'))) && (card(o.c).type === 'U'))) { m += RB.might(G, o, 'att'); n++; } return n ? m : 0; }
+function guardOf(G, i, pi) { return RB.unitsAt(G, i, pi).reduce((s, o) => s + RB.might(G, o, 'def'), 0); }
+function planAttack(G, pi, spare) {
+  const ready = all(G, o => o.zone === 'base' && o.ctl === pi && !o.fd && !o.exh && card(o.c).type === 'U' && RB.moveOptions(G, pi, o.uid).length).sort((a, b) => RB.might(G, b, 'att') - RB.might(G, a, 'att'));
+  if (!ready.length) return null;
+  const at = G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl !== pi).map(i => { const D = RB.unitsAt(G, i).filter(o => RB.isEnemy(G, o.ctl, pi)); return { i, D, d: D.reduce((s, o) => s + RB.might(G, o, 'def'), 0), held: G.bfs[i].ctrl !== null }; }).sort((a, b) => a.d - b.d);
+  for (const x of at) {
+    const can = ready.filter(o => RB.moveOptions(G, pi, o.uid).includes(x.i)); if (!can.length) continue;
+    if (!x.D.length) { // walk in with the smallest unit that can hold it, or just the smallest
+      const t = threat(G, x.i, pi), up = can.slice().reverse(), u = up.find(o => RB.might(G, o, 'def') >= t) || up[0];
+      return { t: 'move', uids: [u.uid], dest: x.i };
+    }
+    let sum = 0; const grp = []; for (const o of can) { grp.push(o.uid); sum += RB.might(G, o, 'att'); if (sum > x.d + spare) break; }
+    if (sum > x.d) return { t: 'move', uids: grp, dest: x.i };
+  }
+  return null;
+}
+function style2(G, pi) {
+  if (G.pend || G.prio || G.sd || G.turn !== pi || G.phase !== 'main') return null;
+  const atk = planAttack(G, pi, 2); if (atk) return atk;
+  const p = G.P[pi], held = G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl === pi);
+  const gap = i => threat(G, i, pi) - guardOf(G, i, pi);
+  const x = RB.botAction(G, pi);
+  if (x && x.t === 'play' && x.dest === 'base' && !x.accel && card(G.O[x.uid].c).type === 'U' && held.length) {
+    const os = RB.playOptions(G, pi, x.uid).filter(o => held.includes(o.dest) && !o.hide && !o.accel && !!o.addl === !!x.addl && !o.repeat);
+    const m = card(G.O[x.uid].c).m, w = os.filter(o => gap(o.dest) >= 0 && gap(o.dest) < m + 1).sort((a, b) => gap(b.dest) - gap(a.dest))[0];
+    if (w) return Object.assign({ t: 'play', uid: x.uid }, w);
+  }
+  if (x && x.t === 'end') { // hold what we have: send a spare unit where it turns a loss into a stand
+    for (const i of held) { const g = gap(i); if (g < 0) continue; const u = all(G, o => o.zone === 'base' && o.ctl === pi && !o.fd && !o.exh && card(o.c).type === 'U' && RB.moveOptions(G, pi, o.uid).includes(i)).filter(o => RB.might(G, o, 'def') > g).sort((a, b) => RB.might(G, a) - RB.might(G, b))[0]; if (u) return { t: 'move', uids: [u.uid], dest: i }; }
+  }
+  return x;
+}
 /* let the bots play G on. eps: how often a side strays from the bot's choice, so a line isn't judged on one exact reply */
 function playOn(G, o, r) {
   const stop = o.turns && MODEL && G.P.length === 2 ? G.tn + o.turns : Infinity, cap = o.cap || 1500;
@@ -202,6 +238,7 @@ function playOn(G, o, r) {
       const a = RB.actor(G); if (a < 0) break;
       const xs = options(G, a); if (xs.length > 1) { const x = xs[Math.floor(r() * xs.length)]; if (!RB.act(G, a, x).err) continue; }
     }
+    if (o.style) { const a = RB.actor(G); if (a >= 0 && o.style[a]) { const x = style2(G, a); if (x && !RB.act(G, a, x).err) continue; } }
     if (!RB.botStep(G)) break;
   }
   return { win: G.win, G };
@@ -220,7 +257,7 @@ function tryOption(Vs, seat, know, a, seed, o) {
   if (a) { const r = RB.act(G, seat, a); if (r && r.err) return { err: r.err }; }
   const b0 = o.measure ? [RB.teamScore(G, seat), oppScore(G, seat)] : null, s0 = o.measure ? o.from : null;
   let x = null; const snap = b0 ? { tn: G.tn + 3, f: H => { x = measure(H, seat, s0 || b0); } } : null; // counted a few turns on, while the choice still shows
-  const res = playOn(G, snap ? Object.assign({ snap }, o) : o, rng(hash(seed, 99)));
+  const z = rng(hash(seed, 55)), res = playOn(G, Object.assign({ style: G.P.map(() => z() < 0.65) }, snap ? { snap } : {}, o), rng(hash(seed, 99))); // each side plays in one of the two styles, the same one for every option in this world
   if (b0 && !x) x = measure(res.G, seat, s0 || b0);
   return { v: worth(res, seat), G: res.G, x };
 }
@@ -357,6 +394,6 @@ function follow(job, a, n) {
   return steps;
 }
 
-const API = { init, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, hasModel: () => !!MODEL };
+const API = { init, style2, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, hasModel: () => !!MODEL };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RV = API;
 })(typeof self !== 'undefined' ? self : globalThis);

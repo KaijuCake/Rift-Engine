@@ -151,7 +151,7 @@ const store = w => w.localStorage;
   ok([H, A, C, V].every(x => pill(x) === 'Hints: on'), 'a player who drops and comes back changes nothing');
   // anyone turns them off, for good
   const PP = [H, A, C][H.RB.actor(HS.G)]; const other = PP === C ? A : C; if (PP.document.querySelector('#app [data-act="hint"]')) click(PP, '#app [data-act="hint"]'); await wait(5);
-  menu(other); click(other, '#sheet [data-act="hintoff"]'); await wait(80);
+  menu(other); click(other, '#sheet [data-act="hintoff"]'); await until(() => [H, A, C, V].every(x => pill(x) === 'Hints: off'), 4000); await wait(80);
   ok([H, A, C, V].every(x => pill(x) === 'Hints: off') && ![H, A, C, V].some(hb) && ![H, A, C].some(x => x.document.querySelector('#app [data-act="hint"]')), 'one player turning them off ends them for everyone, open hints too');
   ok(/off for the rest of this game/.test(menu(H)) && !H.document.querySelector('#sheet [data-act="hintask"]'), 'and nobody can ask again in this game'); shut(H);
   A.__rift.S.net.ep.send({ t: 'hints', v: 'ask' }, A.__rift.S.net.hostPeer); await wait(40); ok(pill(H) === 'Hints: off' && !hb(H) && HS.net.hintAgree.off, 'not even by sending the message');

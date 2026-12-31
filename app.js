@@ -5059,6 +5059,10 @@ window.addEventListener('beforeunload', e => { if (S.G && S.G.win === null && S.
 
 // test hook: ?debug exposes the UI state for automated checks
 if (/[?&]debug\b/.test(location.search)) window.__rift = { S, END, endReady, afterChange, hostWaiting, spellFx, LN, laneSync, M3DX, m3dFight, abilityFx, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
+// ?debug&demo=review: a finished sample game, already reviewed, to look at the review screen without playing one first
+if (/[?&]debug\b/.test(location.search) && /[?&]demo=review\b/.test(location.search)) {
+  const t = setInterval(() => { if (!RVU() || !RB.cards().length) return; clearInterval(t); fetch('review-sample.json').then(r => r.json()).then(r => { if (/[?&]fresh\b/.test(location.search)) { r.steps.forEach(s => { delete s.r; }); r.done = false; } RVU().openRec(r); }).catch(() => toast('The sample game could not load.')); }, 300);
+}
 // ?debug&demo=baron: once your first turn starts, put Baron Nashor in your hand with runes to pay for it (for checking its entrance)
 if (/[?&]debug\b/.test(location.search) && /[?&]demo=baron\b/.test(location.search)) {
   const iv = setInterval(() => {
