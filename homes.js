@@ -82,9 +82,9 @@ const RiftHomes = (() => {
       try {
         const [base, glow] = await Promise.all([file(pre + 'base'), file(pre + 'glow')]);
         if (h.sig !== sig || !seats.has(h.key)) return;
-        const lit = relight(base, w, ht, LIGHT[h.light], h.light === NATIVE[h.place] ? .8 : .42), L = { base: lit, glow }; if (!lit) return;
+        const lit = relight(base, w, ht, LIGHT[h.light], h.light === NATIVE[h.place] ? .8 : .5), L = { base: lit, glow }; if (!lit) return;
         for (const c of [h.low, h.high]) { c.width = w; c.height = ht; }
-        if (!paint(h.low, L, { base: .74, glow: .6 }) || !paint(h.high, L, { base: 1, glow: 1 })) return;
+        if (!paint(h.low, L, { base: .74, glow: .9 }) || !paint(h.high, L, { base: 1, glow: 1 })) return;
         h.ready = true; mark(h);
       } catch (e) { if (h.sig === sig) h.sig = ''; return; } // offline or missing file: the plain table stays
     }
