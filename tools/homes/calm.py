@@ -63,10 +63,10 @@ def build(PASS,view):
     ann=lambda M_,a,b,z0,z1,n=72,p0=0,p1=6.28318: M_.loft([[(math.cos(p0+k/n*(p1-p0))*q_,cy+math.sin(p0+k/n*(p1-p0))*q_,z) for k in range(n+(p1-p0<6))] for q_,z in ((a,z0),(a,z1),(b,z1),(b,z0),(a,z0))],cap=False,close=p1-p0>6)
     for rr,n0 in ((R0-.95,16),(R0*.52,10)):   # the carved disc: two rings of wedge stones and a hub
         for k in range(n0): g0=k/n0*6.283+.02; ann(m,rr*.62+.05 if rr>R0*.6 else .95,rr,-.3,.05+R.uniform(-.015,.015),5,g0+.0,g0+6.283/n0-.045)
-    for k in range(30): g0=k/30*6.283; ann(m,R0-.56,R0+.02,-.3,.10+R.uniform(-.03,.03),4,g0,g0+6.283/30-.02)
+    for k in range(30): g0=k/30*6.283; ann(m,R0-.56,R0+.02,-.3,.075+R.uniform(-.02,.02),4,g0,g0+6.283/30-.02)
     m.lathe((0,cy,0),[(.85,-.2),(.85,.09),(.7,.13)],20); m.make('paving',pave,bevel=.06)
     obj('soil',[(-40,-32,-.16),(40,-32,-.16),(40,-.2,-.16),(-40,-.2,-.16)],[[0,1,2,3]],stone('soil',hexc('0e1a10'),hexc('24401f'),2,.9,.6,.3))
-    g=Mesh(); ann(g,R0-.80,R0-.70,0,.115)
+    g=Mesh(); ann(g,R0-.80,R0-.70,0,.14)
     for q in range(3):   # three soft curls, like wind or water
         P_=[(math.cos(q*2.094+u*3.6)*(R0*.10+u*R0*.62),cy+math.sin(q*2.094+u*3.6)*(R0*.10+u*R0*.62),.085) for u in np.linspace(0,1,40)]; g.tube(P_,[.012+.075*math.sin(u*3.14)**1.2 for u in np.linspace(0,1,40)],6)
     g.make('spiral',emit('spiral',(.04,.9,.36),L*1.15)) if not K else g.make('spiral',pave)
@@ -186,7 +186,7 @@ def build(PASS,view):
     a=N('fall'); f=a.noise(.8,5,.6,a.n('Mapping',i={'Vector':a.pos(),'Scale':(1.6,1,.12)})); m.make('waterfall',a.surf(a.n('AddShader',i={0:a.n('Emission',i={'Color':(.6,.72,.78) if K else (.2,.9,.6),'Strength':a.math('MULTIPLY',a.ramp(f,[(.35,.15),(.7,1.)]),.5 if K else .22*L)}),1:a.n('BsdfDiffuse',i={'Color':(.5,.6,.62)})})),smooth=True)
     # mist cards over the lake
     for y,h,st in ((30,3.2,.10),(58,6,.16),(84,9,.22)):
-        a=N('mist'); P=a.pos(); s=a.n('SeparateXYZ',i={0:P}); v=a.n('MapRange',i={'Value':s.outputs[2],'From Min':LZ,'From Max':h+LZ}); al=a.math('MULTIPLY',a.math('POWER',a.math('SUBTRACT',1,v,clamp=True),1.6),a.ramp(a.noise(.05,5,.55,a.n('Mapping',i={'Vector':P,'Scale':(1,1,3)})),[(.38,0.),(.68,1.)]))
+        a=N('mist'); P=a.pos(); s=a.n('SeparateXYZ',i={0:P}); v=a.n('MapRange',i={'Value':s.outputs[2],'From Min':LZ,'From Max':h+LZ}); al=a.math('MULTIPLY',a.math('MULTIPLY',a.math('POWER',a.math('SUBTRACT',1,v,clamp=True),1.6),a.ramp(v,[(0,0.),(.34,1.)],'EASE')),a.ramp(a.noise(.05,5,.55,a.n('Mapping',i={'Vector':P,'Scale':(1,1,3)})),[(.38,0.),(.68,1.)]))
         o=obj('mist',[(-140,y,LZ),(140,y,LZ),(140,y,h+LZ),(-140,y,h+LZ)],[[0,1,2,3]],a.surf(a.n('MixShader',i={0:a.math('MULTIPLY',al,.75),1:a.n('BsdfTransparent'),2:a.n('Emission',i={'Color':(.8,.85,.9) if K else (.08,.5,.3),'Strength':st*1.6 if K else st*.55*L})}))); o.visible_shadow=False; o.visible_diffuse=False; o.visible_glossy=False
     # ---- sky: moon, stars and thin cloud (K), a breath of aurora (S)
     mx,mz,mr=(-30,54,31) if not port else (-34,112,40)
@@ -200,7 +200,7 @@ def build(PASS,view):
         c=a.mix(mm,c,a.mix(1.,a.mix(1.,cr,edge,'MULTIPLY'),1.7,'MULTIPLY')); c=a.mix(a.math('MULTIPLY',a.math('MULTIPLY',cl_,mm),.35),c,(.5,.5,.55)); st=1.
     else:
         wv=a.n('Mapping',i={'Vector':P,'Scale':(.012,0,.0016)}); au=a.math('ADD',a.math('MULTIPLY',a.noise(3.2,5,.6,wv,1.2),1.),0); band=a.math('MULTIPLY',a.ramp(au,[(.44,0.),(.70,1.)],'EASE'),a.ramp(zz,[(.12,0.),(.38,1.),(.95,.12)],'EASE')); c=a.mix(zz,(.12,1,.5),(.2,.6,.9)); c=a.mix(1.,c,a.math('ADD',band,.02),'MULTIPLY') if S else (0,0,0,1); st=1.
-        mm=a.math('SUBTRACT',1,a.n('MapRange',i={'Value':d,'From Min':mr-.6,'From Max':mr+.5})); cr=a.ramp(a.math('ADD',a.math('MULTIPLY',a.noise(.045,6,.55,P),.75),a.math('MULTIPLY',a.noise(.02,2,.5,P),.25)),[(.40,(.16,.18,.21)),(.5,(.42,.44,.46)),(.60,(.72,.72,.68))]); halo=a.math('MULTIPLY',a.math('POWER',a.math('SUBTRACT',1,a.math('DIVIDE',d,120),clamp=True),4),.22)
+        mm=a.math('SUBTRACT',1,a.n('MapRange',i={'Value':d,'From Min':mr-.6,'From Max':mr+.5})); cr=a.ramp(a.math('ADD',a.math('MULTIPLY',a.noise(.045,6,.55,P),.75),a.math('MULTIPLY',a.noise(.02,2,.5,P),.25)),[(.40,(.07,.08,.10)),(.5,(.20,.21,.22)),(.60,(.42,.42,.39))]); halo=a.math('MULTIPLY',a.math('POWER',a.math('SUBTRACT',1,a.math('DIVIDE',d,120),clamp=True),4),.22)
         c=a.mix(1.,a.mix(1.,c,a.mix(mm,(0,0,0),cr),'ADD'),a.math('MULTIPLY',halo,a.math('ADD',.5,cl_)),'ADD')
     sk=obj('sky',[(-600,330,-60),(600,330,-60),(600,330,460),(-600,330,460)],[[0,1,2,3]],a.surf(a.n('Emission',i={'Color':c,'Strength':st}))); sk.visible_diffuse=False; sk.visible_shadow=False
     w=bpy.context.scene.world; w.use_nodes=True; bg=w.node_tree.nodes.get('Background') or w.node_tree.nodes.new('ShaderNodeBackground')
