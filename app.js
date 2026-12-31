@@ -5,12 +5,23 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const DOMS = ['Fury', 'Calm', 'Mind', 'Body', 'Chaos', 'Order'];
 const RB = window.RB, NET = window.RiftNet;
 const IN_CLAUDE = !!(window.claude && window.claude.use);
+const BOT_DELAY_DEFAULT = 2800, BOT_DELAY_MIN = 150, BOT_DELAY_MAX = 6000;
+const botDelay = ms => Number.isFinite(ms) ? Math.max(BOT_DELAY_MIN, Math.min(BOT_DELAY_MAX, ms)) : BOT_DELAY_DEFAULT;
+const botDelayLabel = ms => `${ms / 1000} s`;
 const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rift.' + k, JSON.stringify(v)); } catch (e) {} } };
+// Carry over explicit pacing choices. A player already at an older
+// slider's slowest stop keeps that intent when the range expands.
+function savedBotDelay() {
+  const saved = store.get('botPaceMs', null);
+  if (Number.isFinite(saved)) return botDelay(saved);
+  const legacy = store.get('speed', null);
+  return legacy === 1400 || legacy === 2800 ? BOT_DELAY_MAX : botDelay(legacy);
+}
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: store.get('speed', 650), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: savedBotDelay(), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), pts: store.get('pts', 'std'), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
-  preview: null, previewName: '', importText: '', tempDeck: null, deckTab: store.get('decktab', 'build'), bd: null, gl: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
+  opponentView: null, preview: null, previewName: '', importText: '', tempDeck: null, deckTab: store.get('decktab', 'build'), bd: null, gl: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
 /* an Equipment's might bonus right now: its printed bonus, plus Brutalizer's +2 on the turn it was attached */
 const eqBon = g => (g.eqB || 0) + (card(g.c).name === 'Brutalizer' && S.G && g.attTn === S.G.tn ? 2 : 0);
 const sgn = n => (n >= 0 ? '+' : '') + n;
@@ -294,11 +305,15 @@ function seatRow(i, ref, label, isBot) {
   else { const d = resolveSeat(ref); if (!d) warn = 'Pick a deck'; else if (d.legend < 0) warn = 'This deck has no legend'; else { const L = card(d.legend), v = RB.validateDeck(d); sum = `${dots(L.dom)} <b>${esc(L.name.split(',')[0])}</b> · ${v.autoPct}% automatic${v.errs && v.errs.length ? ' · <span class="warn">' + esc(v.errs[0]) + '</span>' : ''}`; } }
   return `<div class="seatrow${warn ? ' bad' : ''}"><span class="av" style="--c:${seatColorAt(i)}">${isBot ? '⚙' : esc(String(label)[0])}</span><div class="seat"><label for="s${i}">${esc(label)}</label><select id="s${i}" data-seat="${i}">${seatOptions(ref)}</select><small class="dsum">${warn ? `<span class="warn">${warn}</span>` : sum}</small></div></div>`;
 }
+function botPaceControl() {
+  const delay = botDelay(S.speed);
+  return `<label class="setv" for="speed"><span>Bot pace <small>Move right for more time to read each play.</small></span><input id="speed" type="range" min="${BOT_DELAY_MIN}" max="${BOT_DELAY_MAX}" step="50" value="${delay}" aria-valuetext="${botDelayLabel(delay)} between actions"><b data-out="speed">${botDelayLabel(delay)}</b></label>`;
+}
 function localPanel() {
   const F = fmt(), botAt = i => S.mode === 'watch' || (S.mode === 'bot' && i > 0);
   const anyFixedBot = Array.from({ length: F.n }, (x, i) => i).some(i => botAt(i) && !(seatRef(i) && seatRef(i).src === 'random'));
   const seats = Array.from({ length: F.n }, (x, i) => seatRow(i, seatRef(i), seatLabel(i), botAt(i))).join('');
-  const bots = S.mode === 'bot' || S.mode === 'watch' ? suSec('Bots', `<label class="chk" for="speed">Speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>`) : '';
+  const bots = S.mode === 'bot' || S.mode === 'watch' ? suSec('Bots', botPaceControl()) : '';
   return `${suSec('Players', formatPicker() + seats, anyFixedBot ? '<button class="linkb" data-act="botsrandom">Make every bot random</button>' : '')}
     <details class="arena-advanced" id="arena-advanced"${S.arenaAdvanced ? ' open' : ''}><summary>Rules and options</summary><div>${rulesSec(false)}${bots}${prefSec()}</div></details>
     <div class="su-go"><p class="su-sum">${localSummary().map(esc).join(' · ')}</p>
@@ -988,12 +1003,27 @@ function loop() {
   if (!S.net) store.set('game', { G, mode: S.mode });
   if (G.win !== null) { if (S.match && !G.matchCounted) { G.matchCounted = true; S.match.wins[G.win]++; } render(); return; }
   if (G.autoHold === undefined || G.autoHold === false) G.autoHold = S.net ? 'all' : true; // games saved before Dec 31
+  scheduleBot();
+  render();
+}
+function scheduleBot() {
+  clearTimeout(S.timer);
+  const G = S.G;
+  if (!G || S.view !== 'game' || isGuest() || G.win !== null) return;
   const a = RB.actor(G);
   // Dec 31: a player with nothing to respond with sees "You can't respond" for a moment, then passes. The wait is the
   // same whether or not they could have responded, so the other players learn nothing from it.
-  if (a >= 0 && !G.bots[a] && G.noResp === a) { const k = respKey(G, a); S.timer = setTimeout(() => { const H = S.G; if (H !== G || H.noResp !== a || respKey(H, a) !== k || RB.actor(H) !== a) return; const r = RB.act(H, a, { t: 'pass' }); if (r && r.err) return; afterChange(); }, NORESP_MS); render(); return; }
-  if (a >= 0 && G.bots[a]) S.timer = setTimeout(() => { const first = G.pend && G.pend.kind === 'first'; RB.botStep(G); if (first && G.first >= 0 && !(S.mode === 'watch')) toast(`${G.names[a]} chose to ${G.first === a ? 'go first' : 'go second'}`); afterChange(); }, G.pend && G.pend.kind === 'first' ? Math.max(2600, (S.rollUntil || 0) - Date.now() + 1400) : Math.max(S.speed, (S.fxHold || 0) - Date.now()));
-  render();
+  if (a >= 0 && !G.bots[a] && G.noResp === a) { const k = respKey(G, a); S.timer = setTimeout(() => { const H = S.G; if (H !== G || H.noResp !== a || respKey(H, a) !== k || RB.actor(H) !== a) return; const r = RB.act(H, a, { t: 'pass' }); if (r && r.err) return; afterChange(); }, NORESP_MS); return; }
+  if (a < 0 || !G.bots[a]) return;
+  const first = G.pend && G.pend.kind === 'first';
+  const now = Date.now();
+  const delay = first ? Math.max(2600, (S.rollUntil || 0) - now + 1400, S.speed) : Math.max(S.speed, (S.fxHold || 0) - now);
+  S.timer = setTimeout(() => {
+    if (S.G !== G || S.view !== 'game') return;
+    RB.botStep(G);
+    if (first && G.first >= 0 && S.mode !== 'watch') toast(`${G.names[a]} chose to ${G.first === a ? 'go first' : 'go second'}`);
+    afterChange();
+  }, delay);
 }
 function afterChange() {
   const G = S.G; if (!G) return;
@@ -1401,14 +1431,43 @@ function laneRow(pi, objs, withGear, side) {
   const hero = `<div class="ln-hero">${hudHtml(pi, side)}<div class="ln-cards">${m.lc}${m.piles}</div>${runeRowHtml(pi)}</div>`;
   return `<div class="ln-row ${side}">${side === 'op' ? m.base + hero : hero + m.base}</div>`;
 }
+// The selected player is local UI state. Follow turn changes, not priority
+// passes or ordinary renders, so manual inspection does not immediately snap back.
+function opponentView(G, me, seats, live) {
+  let view = S.opponentView;
+  if (!view || view.gid !== G.gid || view.me !== me || !seats.includes(view.seat)) {
+    view = S.opponentView = { gid: G.gid, me, seat: seats[0], turn: null };
+  }
+  const turn = live ? G.tn + ':' + G.turn : null;
+  if (turn !== view.turn && live && seats.includes(G.turn)) view.seat = G.turn;
+  view.turn = turn;
+  return view;
+}
+function opponentCaption(G, me, seats, q) {
+  const n = seats.indexOf(q);
+  const ally = isAlly(G, q, me) ? ' · Teammate' : '';
+  const active = G.phase === 'main' && G.win === null && G.turn === q ? ' · Active turn' : '';
+  return (n + 1) + '/' + seats.length + ally + active;
+}
+function cycleOpponent(button, G, me) {
+  if (!G || G.P.length < 3) return;
+  const seats = others(G, me), view = opponentView(G, me, seats, G.win === null && G.phase === 'main');
+  view.seat = seats[(seats.indexOf(view.seat) + 1) % seats.length];
+  button.closest('.opps').querySelectorAll('[data-opponent-seat]').forEach(panel => {
+    panel.dataset.opponentSelected = String(+panel.dataset.opponentSeat === view.seat);
+  });
+  const label = button.parentElement.querySelector('.opponent-caption');
+  label.textContent = opponentCaption(G, me, seats, view.seat);
+  label.setAttribute('aria-label', G.names[view.seat] + ', ' + label.textContent);
+}
 function renderGame() {
   const G = S.G; if (!G) { nav('play'); return; }
   const me = humanSeat(); S.me = me; const opps = others(G, me), duel = G.P.length === 2, op = opps[0];
   if (!S.net && S.mode === 'hot' && !G.bots[me] && S.coverFor !== me && G.win === null && RB.actor(G) === me) { S.cover = true; S.coverFor = me; }
-  if (G.roll && !G.roll.chosen && S.rollKey !== rollKey()) startRoll(); // before drawing, so the dice show rolling from the first frame
   const animate = S.view === 'game' && document.querySelector('#app .table') && !RM();
   const before = animate ? snapAnim() : null;
   const scrolls = saveScrolls();
+  const cycleFocused = document.activeElement?.matches('[data-act="cycleopponent"]');
   const objs = Object.values(G.O);
   const P0 = G.pend;
   S.dmgPrev = P0 && P0.kind === 'dmg' && P0.pi === me && myTurnUI(G, me) && P0.need ? RB.dmgSplit(P0, S.picks.filter(u => P0.cands.includes(u))).res : null;
@@ -1425,13 +1484,12 @@ function renderGame() {
     const sd = G.sd && G.sd.bf === i ? 'sd' : '';
     const ctl = b.ctrl === null ? 'Open' : b.ctrl === me ? (G.names[me] === 'You' ? 'Yours' : poss(G.names[me])) : poss(G.names[b.ctrl]);
     const canGo = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).map(String).includes(String(i)));
-    const terr = S.terrain !== false && (!b.token || bc.name === 'Baron Pit'), sc = b.ctrl !== null ? ';--sc:' + seatColor(G, b.ctrl, me) : '';
+    const terr = S.terrain !== false, sc = b.ctrl !== null ? ';--sc:' + seatColor(G, b.ctrl, me) : '';
     const bg = terr ? (sc ? ` style="${sc.slice(1)}"` : '') : S.art && bc.img ? ` style="--bfimg:url('${esc(RB.imgUrl(bc, 900))}')${sc}"` : b.ctrl !== null ? ` style="--sc:${seatColor(G, b.ctrl, me)}"` : '';
     const top = opps.map(q => { const u = atBf(q, i); if (!u.length) return ''; const t = tot(q, i);
       return duel ? u.map(withGear).join('') : `<div class="grp" style="--sc:${seatColor(G, q, me)}"><span class="gl">${esc(G.names[q])}${t ? ' · ' + t : ''}</span>${u.map(withGear).join('')}</div>`; }).join('');
     const t1 = duel ? tot(op, i) : 0, t2 = tot(me, i);
-    const floor = terr && (duel || bc.name === 'Baron Pit') ? ` data-arena-floor="${i === 1 || bc.name === 'Baron Pit' ? 'pit' : 'court'}"` : '';
-    return `<section class="bf ${cls} ${sd} ${terr ? 'terrain ' + terrClass(bc) : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}${terrTheme(bc).gold ? ' goldbf' : ''}" data-bfi="${i}" data-drop="${i}"${bg}${floor} aria-label="${esc(bc.name)}">${terr ? terrainFx(bc) : ''}
+    return `<section class="bf ${cls} ${sd} ${terr ? 'terrain ' + terrClass(bc) : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}${terrTheme(bc).gold ? ' goldbf' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">${terr ? terrainFx(bc) : ''}
       <div class="half op-side">${top || LS}${t1 ? `<span class="tot t1">${t1} might</span>` : ''}</div>
       <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${bfUse.includes(i) ? `<button class="pill use" data-bf="${i}" aria-label="Use ${esc(bc.name)}">Use</button>` : ''}${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
       <div class="half my-side">${atBf(me, i).map(withGear).join('') || LS}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
@@ -1445,22 +1503,27 @@ function renderGame() {
   const handHtml = hand.map((u, k) => cardHtml(G.O[u], cardState(G.O[u]), `--r:${n > 1 ? ((k - (n - 1) / 2) * Math.min(3.5, 20 / n)).toFixed(2) : 0}deg;--lift:${n > 1 ? (Math.pow((k - (n - 1) / 2) / ((n - 1) / 2 || 1), 2) * 0.05).toFixed(3) : 0}`)).join('');
   const live = G.win === null && G.phase === 'main', act = RB.actor(G);
   const sideCls = q => live ? (G.turn === q ? ' act' : act === q ? ' acting' : G.P.length > 2 ? ' idle' : '') : '';
-  const oppSide = q => `<section class="side op${sideCls(q)}" style="--sc:${seatColor(G, q, me)}">${hudHtml(q, 'op')}${runeRowHtml(q)}${matHtml(q, objs, withGear)}
+  const shownOpponent = duel ? op : opponentView(G, me, opps, live).seat;
+  const oppSide = q => `<section class="side op${sideCls(q)}"${duel ? '' : ` data-opponent-seat="${q}" data-opponent-selected="${q === shownOpponent}"`} style="--sc:${seatColor(G, q, me)}">${hudHtml(q, 'op')}${runeRowHtml(q)}${matHtml(q, objs, withGear)}
       ${showOpHand ? `<div class="ophand">${G.P[q].hand.map(u => cardHtml(G.O[u], '')).join('')}</div>` : ''}</section>`;
+  const opponentPanels = duel ? '' : `<div class="opps" style="--k:${opps.length}">
+    <div class="opponent-switch"><span class="opponent-caption" role="status" aria-label="${esc(G.names[shownOpponent] + ', ' + opponentCaption(G, me, opps, shownOpponent))}">${esc(opponentCaption(G, me, opps, shownOpponent))}</span>
+    <button type="button" class="btn sm" data-act="cycleopponent">Next player <span aria-hidden="true">→</span></button></div>
+    ${opps.map(oppSide).join('')}</div>`;
   const match = S.match ? `<div class="matchbar">Game ${S.match.game} of 3 · ${esc(G.names[0])} ${S.match.wins[0]} – ${S.match.wins[1]} ${esc(G.names[1])}</div>` : '';
   const nb = G.bfs.length, cols = lanes ? nb : nb <= 3 ? nb : 2;
   const moveBase = canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : '';
   const tableCls = `table ${duel ? 'duel' : 'multi'}${lanes ? ' lanes' + (S.tilt !== false ? ' tilt' : '') : ''}`;
   const tableStyle = S.csz && S.csz !== 1 ? ` style="--csz:${S.csz}"` : '';
   if (lanes) $('#app').innerHTML = `<div class="game"><div class="${tableCls}"${tableStyle}>
-    ${turnbarHtml()}${match}${duel ? `<section class="side op${sideCls(op)}" style="--sc:${seatColor(G, op, me)}">${laneRow(op, objs, withGear, 'op')}${showOpHand ? `<div class="ophand">${G.P[op].hand.map(u => cardHtml(G.O[u], '')).join('')}</div>` : ''}</section>` : `<div class="opps" style="--k:${opps.length}">${opps.map(oppSide).join('')}</div>`}
+    ${turnbarHtml()}${match}${duel ? `<section class="side op${sideCls(op)}" style="--sc:${seatColor(G, op, me)}">${laneRow(op, objs, withGear, 'op')}${showOpHand ? `<div class="ophand">${G.P[op].hand.map(u => cardHtml(G.O[u], '')).join('')}</div>` : ''}</section>` : opponentPanels}
     <div class="ln-stage"><section class="arena ln-arena n${cols}" style="--nb:${cols}">${bfs}</section></div>
     <section class="side me${sideCls(me)}" style="--sc:var(--acc)">${moveBase}${laneRow(me, objs, withGear, 'me')}</section>
     <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
   </div><aside class="side-log" aria-label="Card history and game log">${sideHtml()}</aside></div>
   ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   else $('#app').innerHTML = `<div class="game"><div class="${tableCls}"${tableStyle}>
-    ${turnbarHtml()}${match}${duel ? oppSide(op) : `<div class="opps" style="--k:${opps.length}">${opps.map(oppSide).join('')}</div>`}
+    ${turnbarHtml()}${match}${duel ? oppSide(op) : opponentPanels}
     <section class="arena n${cols}" style="--nb:${cols}">${bfs}</section>
     <section class="side me${sideCls(me)}" style="--sc:var(--acc)">${matHtml(me, objs, withGear)}${canGoBase ? `<div class="row" style="justify-content:center"><button class="btn pri sm" data-act="mvsel" data-dest="base">Move ${S.sel.length} to base</button></div>` : ''}${runeRowHtml(me)}${hudHtml(me, 'me')}</section>
     <div class="handbar"><div class="hand" data-lane="hand" data-pile="hand${me}" data-z="hand" aria-label="${spec ? esc(poss(G.names[me])) : 'Your'} hand">${handHtml}</div></div>
@@ -1468,6 +1531,9 @@ function renderGame() {
   ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   const ph = performance.now(); document.documentElement.style.setProperty('--ph12', `-${(ph % 1200).toFixed(0)}ms`); document.documentElement.style.setProperty('--ph14', `-${(ph % 1400).toFixed(0)}ms`);
   restoreScrolls(scrolls);
+  if (cycleFocused) $('[data-act="cycleopponent"]')?.focus({ preventScroll: true });
+  const dice = $('#app .dice');
+  if (dice && typeof RiftDice !== 'undefined') RiftDice.mount(dice, S.rollUntil, diceImpact);
   fixBfArt();
   logBottom();
   refreshMatchMenu();
@@ -1776,10 +1842,8 @@ function reveal(o) {
   g.animate([{ opacity: 0, transform: 'translate(-50%,-50%) perspective(800px) rotateY(90deg) scale(.7)' }, { opacity: 1, transform: 'translate(-50%,-50%) perspective(800px) rotateY(0) scale(1)', offset: 0.25 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.8 }, { opacity: 0, transform: 'translate(-50%,-60%) scale(.9)' }], { duration: 1700, easing: EASE, fill: 'forwards' }).onfinish = () => g.remove();
 }
 /* ------------------------------------------------------------ battlefield terrain
-   Each battlefield on the board is drawn as an original top-down arena floor (ground, a stone lane, brush, rocks, water)
-   instead of its card art. The colors come from the card's own art when the browser can read it, and otherwise from a
-   theme guessed from the battlefield's name, so each floor stays on theme with its card. Tapping the battlefield still
-   shows the real card. */
+   Frame the card's illustration with a playing surface and effects in its own colors.
+   The procedural floor remains underneath for image-free play and failed loads. */
 const TERR = { pal: store.get('bfpal3', {}), tried: {}, svg: {} };
 const TERR_THEMES = [
   [/^Baron Pit$/i, { g: '#2d193d', f: '#160e24', p: '#9b75b8', a: '#c977ff', k: 'dark' }],
@@ -2094,7 +2158,8 @@ function terrainFx(c) {
     TERR_FX[c.i] = { k, pt, h };
   }
   const f = TERR_FX[c.i];
-  return `<div class="tfx k-${f.k} p-${f.pt}" style="--t0:${(-(performance.now() / 1000) % 3600).toFixed(2)}s" aria-hidden="true">${f.h}</div>`;
+  const scene = S.art && c.img ? `<div class="terrain-scene">${img(c, 1039)}</div>` : '';
+  return `<div class="tfx k-${f.k} p-${f.pt}" style="--gleam:${mixC(bfPalette(c).a, '#fff', .42)};--t0:${(-(performance.now() / 1000) % 3600).toFixed(2)}s" aria-hidden="true">${scene}${f.h}</div>`;
 }
 // kept for anything that still asks for the floor picture by itself
 function terrainSvg(c) { return terrSvgUrl(terrFloorSvg(c)); }
@@ -3793,31 +3858,54 @@ function refreshMatchMenu() {
   $('#sheetPn').innerHTML = markup;
   ($(`.match-menu [data-act="${action}"]:not(:disabled)`) || $('#match-menu-title')).focus({ preventScroll: true });
 }
-const DIE = (n, cls, id) => `<svg viewBox="0 0 100 100" aria-hidden="true"><path class="face" d="M50 3 93 27.5v45L50 97 7 72.5v-45z" fill="#163f42" stroke="#5fe0d3" stroke-width="3"/><path d="M50 3 27 40h46zM27 40 7 72.5M73 40l20 32.5M27 40 50 97l23-57" fill="none" stroke="#5fe0d3" stroke-opacity=".35" stroke-width="2"/><text class="num" ${id ? `id="${id}"` : ''} x="50" y="66" text-anchor="middle" fill="#fff">${n}</text></svg>`;
-function rollKey() { const G = S.G; return G && G.roll ? G.roll.r.join('-') + '|' + G.names.join('|') + '|' + (G.log[0] ? G.log[0].t : '') : ''; }
-function startRoll() {
-  const G = S.G; S.rollKey = rollKey(); S.rollUntil = RM() ? 0 : Date.now() + 1400;
-  if (!S.rollUntil) return;
-  clearInterval(S.rollIv);
-  S.rollIv = setInterval(() => {
-    const ds = document.querySelectorAll('[id^="die"]');
-    if (Date.now() >= S.rollUntil || S.view !== 'game') { clearInterval(S.rollIv); if (S.view === 'game') renderGame(); return; }
-    ds.forEach(d => { d.textContent = 1 + Math.floor(Math.random() * 20); });
-  }, 70);
+// The engine has already resolved all ties. Animate only the public, final roll.
+function startRoll(G) {
+  const key = G.gid + '|' + G.roll.r.join('-');
+  if (S.rollKey === key) return;
+  S.rollKey = key;
+  clearTimeout(S.rollTimer);
+  S.rollUntil = 0;
+  if (RM() || typeof RiftDice === 'undefined') return;
+  const duration = RiftDice.duration(G.P.length);
+  S.rollUntil = Date.now() + duration;
+  S.rollTimer = setTimeout(() => {
+    S.rollUntil = 0;
+    if (S.view === 'game' && S.G?.phase === 'roll') renderGame();
+  }, duration);
+}
+function diceImpact(bounce, slot) {
+  const ctx = audio();
+  if (!ctx || ctx.state !== 'running') return;
+  const time = ctx.currentTime, gain = ctx.createGain();
+  const click = ctx.createBufferSource(), filter = ctx.createBiquadFilter();
+  click.buffer = noiseBuf(ctx, .055, false);
+  filter.type = 'bandpass';
+  filter.frequency.value = 1100 + slot * 270 + bounce * 170;
+  filter.Q.value = 2;
+  gain.gain.setValueAtTime(.42 / bounce, time);
+  gain.gain.exponentialRampToValueAtTime(.001, time + .05);
+  click.connect(filter).connect(gain).connect(bus('fx'));
+  click.start(time);
 }
 function rollOverlay() {
   const G = S.G, me = humanSeat(), P = G.pend, R = G.roll, n = G.P.length;
+  if (!R.chosen) startRoll(G);
   const rolling = !R.chosen && S.rollUntil && Date.now() < S.rollUntil;
   const order = [me].concat(others(G, me));
-  const dice = R.chosen ? '' : `<div class="dice n${n}">${order.map((pi, k) => `<div class="die ${!rolling && R.w === pi ? 'win' : ''} ${rolling ? 'rolling' : ''}">${DIE(rolling ? '?' : R.r[pi], '', rolling ? 'die' + k : '')}<b>${esc(G.names[pi])}</b><small>${rolling ? 'Rolling…' : 'rolled ' + R.r[pi]}</small></div>`).join('')}</div>`;
+  const dice = R.chosen ? '' : `<div class="dice n${n}">${order.map(pi => {
+    const won = !rolling && R.w === pi;
+    return `<div class="die${won ? ' win' : ''}" style="--seat:${seatColor(G, pi, me)}">
+      <div class="die-well" aria-hidden="true"><canvas data-d20="${R.r[pi]}"></canvas></div>
+      <b>${esc(G.names[pi])}</b><small>${rolling ? 'Rolling…' : 'Rolled ' + R.r[pi]}</small>
+    </div>`;
+  }).join('')}</div>`;
   const chooser = P && P.kind === 'first' && P.pi === me && myTurnUI(G, me);
   const why = R.chosen ? 'lost the last game' : `rolled higher${R.rerolls ? ' after a tie' : ''}`;
   let foot;
-  if (rolling) foot = '<p class="muted">Rolling for turn order…</p>';
-  else if (chooser && n === 2) foot = `<p>${G.names[me] === 'You' ? 'You' : esc(G.names[me])} ${why}. Go first or second?</p><p class="muted" style="font-size:14px;margin-top:-6px">Going second, you channel an extra rune on your first turn.</p><div class="row" style="justify-content:center"><button class="btn pri" data-act="gofirst" data-first="1">Go first</button><button class="btn" data-act="gofirst" data-first="0">Go second</button></div>`;
+  if (chooser && n === 2) foot = `<p>${G.names[me] === 'You' ? 'You' : esc(G.names[me])} ${why}. Go first or second?</p><p class="muted" style="font-size:14px;margin-top:-6px">Going second, you channel an extra rune on your first turn.</p><div class="row" style="justify-content:center"><button class="btn pri" data-act="gofirst" data-first="1">Go first</button><button class="btn" data-act="gofirst" data-first="0">Go second</button></div>`;
   else if (chooser) foot = `<p>${G.names[me] === 'You' ? 'You' : esc(G.names[me])} ${why}. Who goes first?</p><p class="muted" style="font-size:14px;margin-top:-6px">Play goes around the table in seat order. ${G.P.length === 4 ? 'The first player’s battlefield is removed. ' : ''}The last player channels an extra rune.</p><div class="row" style="justify-content:center">${order.map((pi, k) => `<button class="btn ${k ? '' : 'pri'}" data-act="gofirst" data-seat="${pi}">${pi === me ? (G.names[me] === 'You' ? 'Me' : esc(G.names[me])) : esc(G.names[pi])}</button>`).join('')}</div>`;
   else foot = `<p class="muted">${esc(G.names[R.w])} ${why} and is choosing…</p>`;
-  return `<div class="cover roll"><div><h2 class="cn">${R.chosen ? 'Who goes first?' : 'Roll for turn order'}</h2><p class="muted" style="margin:0">${R.chosen ? `Game ${S.match ? S.match.game : 2} of the match.` : 'Each player rolls a d20. High roll picks who goes first.'}</p>${dice}${foot}</div></div>`;
+  return `<div class="cover roll"><div class="roll-panel"><h2 class="cn">${R.chosen ? 'Who goes first?' : 'Roll for turn order'}</h2><p class="muted" style="margin:0">${R.chosen ? `Game ${S.match ? S.match.game : 2} of the match.` : 'Highest roll chooses who goes first.'}</p>${dice}<div class="roll-choice" ${rolling ? 'inert style="visibility:hidden"' : ''}>${foot}</div></div></div>`;
 }
 function bfPickOverlay() {
   const G = S.G, me = humanSeat(), P = G.pend;
@@ -4286,12 +4374,12 @@ function settingsHtml() {
   <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
   <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
   <div class="setrow"><span>Score display <small class="muted">${S.score === 'lane' ? 'In 1v1 on a wide screen, each side sends a minion down a lane in the space beside the board, taking a tower, inhibitor or the nexus for every point. Elsewhere it shows inhibitors.' : S.score === 'simple' ? 'A plain row of points.' : 'Each point is an inhibitor, and the last one is the nexus.'}</small></span><span class="chips" role="group" aria-label="Score display">${[['rift', 'Inhibitors'], ['simple', 'Simple'], ['lane', 'Minion lane']].map(([v, t]) => `<button class="chip" data-act="score" data-v="${v}" aria-pressed="${S.score === v}">${t}</button>`).join('')}</span></div>
-  <div class="setrow"><span>Battlefield look <small class="muted">Terrain draws each battlefield as an arena floor in the colors of its card. Tap a battlefield to see its card either way.</small></span><span class="chips" role="group" aria-label="Battlefield look">${[[true, 'Terrain'], [false, 'Card art']].map(([v, t]) => `<button class="chip" data-act="terrain" data-v="${v ? 1 : 0}" aria-pressed="${(S.terrain !== false) === v}">${t}</button>`).join('')}</span></div>
+  <div class="setrow"><span>Battlefield look <small class="muted">Terrain adds arena markings and weather to the illustration. Tap a battlefield to read its card.</small></span><span class="chips" role="group" aria-label="Battlefield look">${[[true, 'Terrain'], [false, 'Card art']].map(([v, t]) => `<button class="chip" data-act="terrain" data-v="${v ? 1 : 0}" aria-pressed="${(S.terrain !== false) === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>3D unit models${M3DX.nogl ? '<small class="muted">3D is unavailable in this browser.</small>' : ''}</span><span class="chips" role="group" aria-label="3D unit models">${[[true, 'On'], [false, 'Off']].map(([v, t]) => `<button class="chip" data-act="m3d" data-v="${v ? 1 : 0}" aria-pressed="${(S.m3d !== false) === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>Cards others play pop up <small class="muted">${S.revpos === 'side' ? 'Shown above the buttons, under the log on wide screens.' : 'Shown big in the middle of the screen.'}</small></span><span class="chips" role="group" aria-label="Where played cards pop up">${[['middle', 'In the middle'], ['side', 'Above the buttons']].map(([v, t]) => `<button class="chip" data-act="revpos" data-v="${v}" aria-pressed="${(S.revpos || 'middle') === v}">${t}</button>`).join('')}</span></div>
   <h3 class="set-h">Gameplay</h3>
   <label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
-  ${S.net ? '' : `<label class="chk" for="speed">Bot speed <input id="speed" type="range" min="150" max="1400" step="50" value="${1550 - S.speed}" style="flex:1;accent-color:var(--acc)"></label>`}
+  ${S.net ? '' : botPaceControl()}
   <label class="chk"><input type="checkbox" id="coachpref" ${S.coach ? 'checked' : ''}> Tips while I play <span class="muted">(good for your first games)</span></label>
   <h3 class="set-h">Help</h3>
   <div class="row"><button class="btn sm" data-act="lrnsheet">How to play</button><button class="btn sm" data-act="tipreset">Show all tips again</button><button class="btn sm" data-act="setreset">Restore default settings</button></div>
@@ -4531,6 +4619,7 @@ document.addEventListener('click', async e => {
   const act = t.dataset.act;
   if (S.sheetKind === 'match-menu' && t.closest('.match-menu') && act !== 'close') closeSheet();
   switch (act) {
+    case 'cycleopponent': cycleOpponent(t, G, me); return;
     case 'matchmenu': {
       S.matchMenuMarkup = matchMenuHtml();
       openSheet(S.matchMenuMarkup); S.sheetKind = 'match-menu';
@@ -4682,10 +4771,10 @@ document.addEventListener('click', async e => {
     case 'logtog': { S.logOpen = !S.logOpen; store.set('logopen', S.logOpen); document.querySelectorAll('.side-log').forEach(x => { x.innerHTML = sideHtml(); }); if (S.sheet && S.sheetKind === 'log') openLog(); logBottom(); return; }
     case 'setreset': {
       if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
-      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: 650 });
+      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: BOT_DELAY_DEFAULT });
       S.art = S.artPref && S.artOk;
-      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['speed', 650]].forEach(([k, v]) => store.set(k, v));
-      setVolumes(); render(); refreshSettings(); toast('Settings restored'); return;
+      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['botPaceMs', BOT_DELAY_DEFAULT]].forEach(([k, v]) => store.set(k, v));
+      setVolumes(); scheduleBot(); render(); refreshSettings(); toast('Settings restored'); return;
     }
     case 'logsheet': openLog(t.dataset.v === 'log'); return;
     case 'copylog': copy(G.log.map(l => youFix(l.t)).join('\n')); return;
@@ -4759,6 +4848,7 @@ document.addEventListener('change', e => {
       $(`#s${k}`)?.focus({ preventScroll: true });
     }
   }
+  if (t.id === 'speed') { scheduleBot(); return; }
   if (t.id === 'autopass') { S.autoPass = t.checked; store.set('autopass', S.autoPass); if (S.G && S.net) { if (S.net.role === 'host') S.G.auto[0] = S.autoPass; else S.net.ep.send({ t: 'pref', autoPass: S.autoPass }, S.net.hostPeer); } }
   if (t.id === 'botfill' && S.net && S.net.role === 'host') { S.net.botFill = t.checked; hostRulesChanged(); }
   if (t.id === 'pickbfs') { S.pickBfs = t.checked; store.set('pickbfs2', S.pickBfs); hostRulesChanged(); }
@@ -4776,7 +4866,14 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.id === 'speed') { S.speed = 1550 - +t.value; store.set('speed', S.speed); }
+  if (t.id === 'speed') {
+    S.speed = botDelay(+t.value);
+    store.set('botPaceMs', S.speed);
+    const label = botDelayLabel(S.speed);
+    t.setAttribute('aria-valuetext', label + ' between actions');
+    const out = t.parentElement.querySelector('[data-out="speed"]');
+    if (out) out.textContent = label;
+  }
   if (t.id === 'vmaster' || t.id === 'vfx' || t.id === 'valert') { const k = { vmaster: 'master', vfx: 'fx', valert: 'alert' }[t.id]; S.vol[k] = (+t.value || 0) / 100; store.set('vol', S.vol); if (k === 'master' && S.vol.master > 0) audio(); setVolumes(); const o = document.querySelector(`[data-out="${t.id}"]`); if (o) o.textContent = t.value + '%'; }
   if (t.id === 'pname') { S.name = t.value.trim().slice(0, 24); store.set('name', S.name); }
   if (t.id === 'jcode') S.joinCode = t.value;
@@ -4800,7 +4897,9 @@ document.addEventListener('error', e => {
 /* Baron Pit and other token battlefields are stored portrait: the card turned a quarter turn. Wherever a battlefield card
    is shown whole (the hover zoom, the card sheet, the battlefield picker), draw it turned back so it reads upright. */
 function uprightLand(im) {
-  if (!(im instanceof HTMLImageElement) || !im.naturalWidth || im.naturalHeight <= im.naturalWidth || !im.closest('.zoom.land,.ci.land,.bftile')) return;
+  if (!(im instanceof HTMLImageElement) || !im.naturalWidth || im.naturalHeight <= im.naturalWidth) return;
+  if (im.closest('.terrain-scene')) { im.classList.add('portrait'); return; }
+  if (!im.closest('.zoom.land,.ci.land,.bftile')) return;
   const cv = document.createElement('canvas'); cv.width = im.naturalHeight; cv.height = im.naturalWidth;
   const x = cv.getContext('2d'); x.translate(cv.width, 0); x.rotate(Math.PI / 2); x.drawImage(im, 0, 0); // a quarter turn clockwise
   cv.className = (im.className + ' upr').trim(); cv.setAttribute('role', 'img'); if (im.alt) cv.setAttribute('aria-label', im.alt);
