@@ -25,7 +25,7 @@ function fakeNet(w, label) {
     hub.set(id, ep); return ep;
   };
 }
-const click = (w, sel) => { const el = w.document.querySelector(sel); if (!el) throw new Error('missing ' + sel); el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); };
+const click = (w, sel) => { const el = (function(d, sel){ let x = d.querySelector(sel); if (x) return x; const m = String(sel).match(/\[data-act="(\w+)"\]/); const mm = m && d.querySelector('[data-act="matchmenu"]'); if (!mm) return null; mm.dispatchEvent(new d.defaultView.MouseEvent('click', { bubbles: true })); return d.querySelector('.match-menu [data-act="' + m[1] + '"]'); })(w.document, sel); if (!el) throw new Error('missing ' + sel); el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); };
 const has = (w, sel) => !!w.document.querySelector(sel);
 async function until(f, ms) { for (let t = 0; t < (ms || 8000); t += 25) { if (f()) return true; await wait(25); } return false; }
 function sideDeck(w, legendRe, seed) {

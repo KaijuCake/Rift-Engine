@@ -1109,6 +1109,43 @@ for (const [n, ans, back] of [['The Good Stuff', 0, true], ['Demacian Standard',
   if (n === 'Demacian Standard') check(G._asked, 'Demacian Standard asks first (it says "you may")');
   check(back ? g.zone === 'hand' && G.P[0].hand.includes(g.uid) : g.zone === 'bf', n + (back ? ' returns to its owner\'s hand on hold' : ' stays when you decline') + ' (zone ' + g.zone + ')');
 }
+
+/* Dec 31: auto-pay uses simple mana sources on the board (Seals, Gold, Kai'Sa...) */
+{
+  const G = setup(); const seal = give(G, 0, 'Seal of Rage', 'base');
+  const sp = give(G, 0, 'Get Excited!'); const c = RB.card(sp.c); runes(G, 0, Array(c.e + 1).fill('Fury'));
+  const n0 = G.P[0].runes.length, plan = RB.planPay(G, 0, RB.playCost(G, 0, sp, false, false, false, false));
+  check(plan && plan.srcs && plan.srcs.length === 1 && !plan.recycle.length, 'auto-pay plans to tap Seal of Rage for Fury instead of recycling a rune');
+  cast(G, 0, sp);
+  check(seal.exh && G.P[0].runes.length === n0 && G.log.some(l => /uses Seal of Rage to add 1 Fury power/.test(l.t)), 'playing it taps the Seal and keeps every rune (log says what it added)');
+  const H = setup(); const s2 = give(H, 0, 'Seal of Focus', 'base'); const sp2 = give(H, 0, 'Get Excited!'); runes(H, 0, Array(RB.card(sp2.c).e + 1).fill('Fury')); H.O[H.P[0].legend].exh = true; // the legend (Kai'Sa) could pay it too
+  const pl2 = RB.planPay(H, 0, RB.playCost(H, 0, sp2, false, false, false, false));
+  check(pl2 && !pl2.srcs, 'a Seal of the wrong domain is left alone');
+  // no runes at all: a Gold token pays the power, and only when nothing else can
+  const K = setup(); const gold = give(K, 0, 'Gold', 'base'); gold.tok = true; const sp3 = RB.cards().find(x => x.type === 'S' && x.e === 0 && x.p === 1 && x.dom[0] !== 'Colorless');
+  const s3 = give(K, 0, sp3.name); runes(K, 0, []); const L = K.O[K.P[0].legend]; L.exh = true;
+  check(opts(K, 0, s3).length > 0, 'a spell that costs one power is playable with only a Gold token (' + sp3.name + ')');
+  cast(K, 0, s3);
+  check(gold.zone !== 'base' || !Object.values(K.O).includes(gold), 'the Gold is used up to pay for it (zone ' + gold.zone + ')');
+  // units are never exhausted to pay
+  const U = setup(); const sage = give(U, 0, 'Dragonsoul Sage', 'base'); const sp4 = give(U, 0, 'Get Excited!'); runes(U, 0, []); U.O[U.P[0].legend].exh = true;
+  check(!opts(U, 0, sp4).length && !sage.exh, 'a unit with a mana ability is not exhausted by auto-pay');
+}
+/* Dec 31: Hunt XP is logged when it's gained; autoHold makes a player with no response wait to be passed */
+{
+  const G = setup(); G.auto = [true, true];
+  const u = give(G, 0, 'Voracious Gromp', 'base'); u.zone = 'bf'; u.bf = 0; G.bfs[0].ctrl = 0;
+  RB.act(G, 0, { t: 'end' }); for (let k = 0; k < 30 && G.turn !== 0; k++) { const a = RB.actor(G); if (a === null || a === undefined) break; RB.act(G, a, G.pend ? { t: 'answer', auto: true } : a === G.turn && !G.prio && !G.sd ? { t: 'end' } : { t: 'pass' }); }
+  check(G.log.some(l => /Voracious Gromp has Hunt 3: You gains 3 XP/.test(l.t)) && G.P[0].xp >= 3, 'holding with a Hunt unit logs the XP it gives (xp ' + G.P[0].xp + ')');
+  const H = RB.newGame([RB.buildStarter(legends[0].i, 1), RB.buildStarter(legends[1].i, 2)], { seed: 11, bots: [false, false], first: 0, autoHold: true });
+  H.auto = [true, true]; RB.act(H, 0, { t: 'answer', uids: [] }); RB.act(H, 1, { t: 'answer', uids: [] });
+  const ray = give(H, 0, 'Hextech Ray'); payFor(H, 0, ray); const e = give(H, 1, 'Clockwork Keeper', 'base'); e.zone = 'bf'; e.bf = 0;
+  H.P[1].hand = []; cast(H, 0, ray); if (H.pend && H.pend.kind === 'target') RB.act(H, 0, { t: 'answer', uids: [e.uid] });
+  check(H.noResp === 1 && H.chain.length === 1 && RB.actor(H) === 1, 'with autoHold, the player with nothing to respond with is held, not passed at once');
+  check(RB.redact(H, 0).noResp === null && RB.redact(H, 1).noResp === 1, 'only that player is told');
+  RB.act(H, 1, { t: 'pass' });
+  check(!H.chain.length && e.zone === 'trash', 'their pass then resolves it');
+}
 if (require.main === module) { 
 /* Dec 12: cards that give Tank */
 function toCombat(G, pi) { for (let k = 0; k < 8 && RB.actor(G) !== pi; k++) RB.act(G, RB.actor(G), G.pend ? { t: 'answer', auto: true } : { t: 'pass' }); }

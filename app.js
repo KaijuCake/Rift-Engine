@@ -871,7 +871,7 @@ function hostNext() {
 }
 function hostLaunch(extra) {
   const n = S.net, F = fmt(), L = n.lineup;
-  const G = RB.newGame(L.decks, Object.assign({ names: L.names, bots: L.bots, format: F.f, pickBfs: S.pickBfs, target: matchTarget(F) }, extra));
+  const G = RB.newGame(L.decks, Object.assign({ names: L.names, bots: L.bots, format: F.f, pickBfs: S.pickBfs, target: matchTarget(F), autoHold: 'all' }, extra));
   G.auto = L.auto.slice(); G.tsec = S.turnSec || 0;
   S.G = G; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.chat = [];
   n.ep.send({ t: 'lobby', ...lobbyInfo() });
@@ -969,7 +969,7 @@ function leaveRoom(keep) {
 
 /* ------------------------------------------------------------ local game loop */
 function startGame(decks, names, bots, format, extra) {
-  const G = RB.newGame(decks, Object.assign({ names, bots, format: format || (decks.length === 2 ? 'duel' : 'ffa'), pickBfs: S.pickBfs, target: matchTarget({ f: format || (decks.length === 2 ? 'duel' : 'ffa') }) }, extra || {}));
+  const G = RB.newGame(decks, Object.assign({ names, bots, format: format || (decks.length === 2 ? 'duel' : 'ffa'), pickBfs: S.pickBfs, target: matchTarget({ f: format || (decks.length === 2 ? 'duel' : 'ffa') }), autoHold: true }, extra || {}));
   G.auto = decks.map(() => S.autoPass); G.tsec = S.turnSec || 0;
   S.G = G; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.me = 0; S.cover = false; S.coverFor = -1; S.chat = [];
   nav('game'); loop();
@@ -987,7 +987,11 @@ function loop() {
   const G = S.G; if (!G || S.view !== 'game' || isGuest()) return;
   if (!S.net) store.set('game', { G, mode: S.mode });
   if (G.win !== null) { if (S.match && !G.matchCounted) { G.matchCounted = true; S.match.wins[G.win]++; } render(); return; }
+  if (G.autoHold === undefined || G.autoHold === false) G.autoHold = S.net ? 'all' : true; // games saved before Dec 31
   const a = RB.actor(G);
+  // Dec 31: a player with nothing to respond with sees "You can't respond" for a moment, then passes. The wait is the
+  // same whether or not they could have responded, so the other players learn nothing from it.
+  if (a >= 0 && !G.bots[a] && G.noResp === a) { const k = respKey(G, a); S.timer = setTimeout(() => { const H = S.G; if (H !== G || H.noResp !== a || respKey(H, a) !== k || RB.actor(H) !== a) return; const r = RB.act(H, a, { t: 'pass' }); if (r && r.err) return; afterChange(); }, NORESP_MS); render(); return; }
   if (a >= 0 && G.bots[a]) S.timer = setTimeout(() => { const first = G.pend && G.pend.kind === 'first'; RB.botStep(G); if (first && G.first >= 0 && !(S.mode === 'watch')) toast(`${G.names[a]} chose to ${G.first === a ? 'go first' : 'go second'}`); afterChange(); }, G.pend && G.pend.kind === 'first' ? Math.max(2600, (S.rollUntil || 0) - Date.now() + 1400) : Math.max(S.speed, (S.fxHold || 0) - Date.now()));
   render();
 }
@@ -1100,7 +1104,7 @@ function doCancel(pi) {
 }
 
 /* ------------------------------------------------------------ turn timer: per-turn clock plus a short clock for responses */
-const RESP_SEC = 30;
+const RESP_SEC = 30, NORESP_MS = 1300;
 function clockState(G) {
   if (!G || !G.tsec || G.win !== null || G.phase !== 'main') return null;
   const a = RB.actor(G); if (a < 0 || G.bots[a]) return null;
@@ -1256,6 +1260,7 @@ function cardState(o) {
   if (S.hint && S.hint.includes(o.uid)) return 'hint';
   if (myTurnUI(G, me) && o.own === me && o.c !== HID()) {
     if ((o.zone === 'hand' || o.zone === 'champ' || o.fd) && RB.playOptions(G, me, o.uid).length) return 'can';
+    if ((G.prio || G.sd) && (o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend') && boardResp(G, me, o)) return 'can'; // a Reaction ability you could use now
     if (o.zone === 'base' && S.selMode && RB.moveOptions(G, me, o.uid).length) return 'can';
     // Empower is ready to pay for
     if ((o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend') && !o.emp && card(o.c).fx.abilities.some(a => a.emp) && RB.abilityOptions(G, me, o.uid).some(i => !String(i).startsWith('equip') && card(o.c).fx.abilities[i].emp)) return 'can';
@@ -3694,7 +3699,15 @@ function barHtml() {
   else if (P && P.kind === 'equip') { msg = esc(P.label); btns.push(['confirm', 'Attach', 'pri']); }
   else if (P && P.kind === 'choice') { msg = esc(P.label); (P.options || []).forEach((o, i) => btns.push(['choice', esc(o), i ? '' : 'pri', false, i])); }
   else if (P && P.kind === 'bfpick') msg = 'Choose your battlefield';
-  else if (G.prio) { const ch = chainTargets(G); msg = `Respond to ${esc(top)}?${ch.length ? ` <small>It chose ${esc(ch.map(u => card(G.O[u].c).name.split(',')[0]).join(', '))}</small>` : ''} <small>Reactions only</small>`; btns.push(['pass', 'Pass Priority', 'pri']); }
+  else if (G.prio) {
+    // Dec 31: say at once whether you can respond, and how many of your cards are lit up for it
+    const ch = chainTargets(G), can = RB.hasResponse(G, me), n = can ? respCount(G, me) : 0;
+    const by = tc && tc.ctl !== me ? `${esc(G.names[tc.ctl])} ${tc.abil !== undefined ? 'used' : 'played'} ` : '';
+    const chose = ch.length ? ` <small>It chose ${esc(ch.map(u => card(G.O[u].c).name.split(',')[0]).join(', '))}</small>` : '';
+    if (!can) { msg = `<span class="resp no">${by}${esc(top)}. You can’t respond</span>${chose} <small>${G.noResp === me ? 'Nothing you have can be played now, so it goes ahead…' : 'Nothing you have can be played now'}</small>`; if (G.noResp !== me) btns.push(['pass', 'Let it resolve', 'pri']); }
+    else { msg = `<span class="resp yes">${by}${esc(top)}. You can respond</span>${chose} <small>${n ? `${n} card${n > 1 ? 's' : ''} you can play now ${n > 1 ? 'are' : 'is'} lit up · ` : ''}Reactions only</small>`; btns.push(['pass', 'Pass Priority', 'pri']); }
+  }
+  else if (G.sd && G.noResp === me) msg = `${G.sd.combat ? 'Combat' : 'Showdown'} at ${esc(card(G.bfs[G.sd.bf].c).name)} <small>You have nothing to play here, so you pass…</small>`;
   else if (G.sd) { msg = `${G.sd.combat ? 'Combat' : 'Showdown'} at ${esc(card(G.bfs[G.sd.bf].c).name)} <small>play an Action or Reaction, or pass</small>`; btns.push(['pass', 'Pass Priority', 'pri']); }
   else if (S.selMode) msg = `Select units to move together <small>${S.sel.length} selected</small>`;
   else {
@@ -3709,9 +3722,43 @@ function barHtml() {
   if (S.net) controls.push(['chat', 'Chat']);
   controls.push(['matchmenu', 'More', 'match-more']);
   const decision = btns.length ? `<div class="row bar-decisions">${btns.map(matchButtonHtml).join('')}</div>` : '';
-  return `<div class="bar"><div class="msgl">${netp}${msg}</div><div class="bar-controls">${decision}<div class="row bar-utilities">${controls.map(matchButtonHtml).join('')}</div></div></div>`;
+  return `<div class="bar${G.prio && isMine ? ' inprio' : ''}">${chainHtml(G, me)}<div class="msgl">${netp}${msg}</div><div class="bar-controls">${decision}<div class="row bar-utilities">${controls.map(matchButtonHtml).join('')}</div></div></div>`;
 }
 
+/* Dec 31: the chain, laid out. While two or more things wait on it, every item shows top first: what resolves first,
+   what comes next, what resolves last, who played it and what it chose. Once it has all resolved, a short recap says
+   what each one did, in order, for a few seconds (or until closed). Everything here is already public: chain items
+   are face up, and the recap is made of the game log's own lines. */
+const RECAP_MS = 9000;
+function chainName(G, it) { const o = G.O[it.uid], c = o && card(o.c); return it.lbl || (c ? c.name.split(',')[0] + (it.abil !== undefined ? '’s ability' : '') : 'An ability'); }
+function chainText(G, it) { const o = G.O[it.uid], c = o && card(o.c); if (!c) return ''; const t = it.abil !== undefined ? ((c.fx.abilities || [])[it.abil] || {}).text || '' : c.text || ''; const x = t.replace(/\([^)]*\)/g, '').replace(/^(\s*\[(?:Action|Reaction|Hidden|Repeat|Legion)\][^\[]*?(?=\[|[A-Z]))+/, '').replace(/\s*\[>\]\s*/g, ': ').replace(/\{M\}/g, 'Might').replace(/\[([^\]]+)\]/g, '$1').replace(/\s+/g, ' ').trim(); return x.length > 96 ? x.slice(0, 94).replace(/\s\S*$/, '') + '…' : x; }
+function chainWhen(k, n) { return k === 0 ? 'First' : k === n - 1 ? 'Last' : 'Next'; }
+function chainHtml(G, me) {
+  const ch = G.chain || [];
+  if (ch.length < 2) return recapHtml(G, me);
+  const rows = ch.slice().reverse().map((it, k) => {
+    const tg = Object.values(it.tgs || {}).filter(Array.isArray).flat().filter(u => G.O[u]).map(u => card(G.O[u].c).name.split(',')[0]);
+    return `<li style="--sc:${seatColor(G, it.ctl, me)}"><span class="ck">${k + 1}</span><span class="cw">${chainWhen(k, ch.length)}</span><span class="cn2"><b>${esc(chainName(G, it))}</b> <span class="cby">${esc(G.names[it.ctl])}</span>${tg.length ? ` <span class="ctg">→ ${esc(tg.join(', '))}</span>` : ''}<span class="cx">${esc(chainText(G, it))}</span></span></li>`;
+  }).join('');
+  return `<div class="chainp" aria-label="The chain, top resolves first"><div class="chh">The chain <small>${ch.length} waiting · the top one resolves first</small></div><ol>${rows}</ol></div>`;
+}
+function recapHtml(G, me) {
+  const R = G.lastChain; if (!R || !R.steps || R.steps.length < 2 || S.recapX === R.id || (G.chain || []).length) return '';
+  if (!S.recapAt || S.recapAt.id !== R.id) S.recapAt = { id: R.id, t: Date.now() };
+  const left = RECAP_MS - (Date.now() - S.recapAt.t); if (left <= 0) return '';
+  clearTimeout(S.recapT); S.recapT = setTimeout(() => { if (S.view === 'game') render(); }, left + 60);
+  const rows = R.steps.map((st, k) => `<li style="--sc:${seatColor(G, st.by, me)}"><span class="ck">${k + 1}</span><span class="cw">${chainWhen(k, R.steps.length)}</span><span class="cn2"><b>${esc(st.t)}</b> <span class="cby">${esc(G.names[st.by])}</span>${st.lines.slice(0, 4).map(l => `<span class="cx">${esc(youFix(l.t))}</span>`).join('') || '<span class="cx">Nothing changed.</span>'}</span></li>`).join('');
+  return `<div class="chainp recap" aria-label="What the chain did, in order"><div class="chh">What happened, in order <button class="btn sm chx" data-act="recapx" aria-label="Close the recap">✕</button></div><ol>${rows}</ol></div>`;
+}
+/* how many of your cards you could play or use right now (only you see it) */
+function respCount(G, me) {
+  const p = G.P[me]; let n = 0;
+  const srcs = p.hand.concat(p.champ && G.O[p.champ] && G.O[p.champ].zone === 'champ' ? [p.champ] : []).concat(Object.values(G.O).filter(o => o.fd && o.ctl === me && o.zone === 'bf').map(o => o.uid));
+  for (const u of srcs) if (RB.playOptions(G, me, u).length) n++;
+  for (const o of Object.values(G.O)) if ((o.zone === 'legend' || o.zone === 'base' || o.zone === 'bf') && o.ctl === me && !o.fd && boardResp(G, me, o)) n++;
+  return n;
+}
+function boardResp(G, me, o) { const ab = card(o.c).fx.abilities || []; return RB.abilityOptions(G, me, o.uid).some(i => !String(i).startsWith('equip') && ab[i] && !ab[i].ops.every(x => x.op === 'add')); }
 function matchButtonHtml([action, label, cls, disabled, value, tip]) {
   return `<button class="btn sm ${cls || ''}" data-act="${action}" ${action === 'matchmenu' ? 'aria-haspopup="dialog" aria-label="More match options"' : ''} ${value !== undefined ? `data-v="${value}"` : ''} ${tip ? `title="${esc(tip)}"` : ''} ${disabled ? 'disabled' : ''}>${label}</button>`;
 }
@@ -4594,6 +4641,7 @@ document.addEventListener('click', async e => {
     case 'cancelc': cancelLocal(); return;
     case 'destc': doAct({ t: 'answer', dest: t.dataset.v === 'base' ? 'base' : +t.dataset.v }); return;
     case 'destauto': doAct({ t: 'answer', auto: true }); return;
+    case 'recapx': S.recapX = S.G && S.G.lastChain && S.G.lastChain.id; render(); return;
     case 'eqskip': S.eqm = null; doAct({ t: 'answer', skip: true }); return;
     case 'eqauto': S.eqm = null; doAct({ t: 'answer', auto: true }); return;
     case 'eqdetach': { const E = eqmState(), g = S.eqm && S.eqm.gear; if (!E || !g) return; S.eqm = null; if (E.hand) doAct({ t: 'manual', op: 'detach', uid: g }); else doAct({ t: 'answer', gear: g, detach: true }); return; }

@@ -35,7 +35,10 @@ const sideUnitsAt = (G, bf, pi) => unitsAt(G, bf).filter(o => isFriend(G, pi, o.
 /* 2v2: a seat may not move or deploy onto a battlefield its teammate controls or occupies */
 const allyBlocked = (G, pi, bf) => allies(G, pi).some(a => G.bfs[bf].ctrl === a || unitsAt(G, bf, a).length > 0);
 const baseUnits = (G, pi) => all(G, o => o.zone === 'base' && isUnit(o) && o.ctl === pi);
-function log(G, t, pi, note) { G.log.push(Object.assign({ t, pi: pi === undefined ? -1 : pi, n: G.tn }, note ? { note: 1 } : {})); if (G.log.length > 400) G.log.splice(0, 100); }
+function log(G, t, pi, note) { G.log.push(Object.assign({ t, pi: pi === undefined ? -1 : pi, n: G.tn }, note ? { note: 1 } : {})); if (G.log.length > 400) G.log.splice(0, 100);
+  // Dec 31: while a chain resolves, each line also goes under the item that caused it, for the "what happened, in order" recap
+  const R = G.cRec, st = R && R.steps[R.steps.length - 1]; if (R && R.skip) { R.skip = 0; return; } if (st && st.lines.length < 8 && !note) st.lines.push({ t, pi: pi === undefined ? -1 : pi }); }
+function recStep(G, t, by) { const R = G.cRec || (G.cRec = { id: (G.recN = (G.recN || 0) + 1), tn: G.tn, steps: [] }); if (R.steps.length < 16) R.steps.push({ t, by, lines: [] }); R.skip = 1; } // the step's own "resolves" line isn't repeated under it
 function nm(o) { return o.fd ? 'a face-down card' : C(o).name.split(',')[0]; }
 
 function mkObj(G, c, own, zone) {
@@ -99,7 +102,7 @@ function newGame(decks, opts) {
   const bots = Array.from({ length: n }, (x, i) => (opts.bots && opts.bots[i] !== undefined ? !!opts.bots[i] : i > 0));
   const teams = Array.from({ length: n }, (x, i) => (format === '2v2' ? i % 2 : i));
   const G = { v: 1, gid: opts.seed >>> 0, rs: opts.seed >>> 0, O: {}, nid: 1, P: [], bfs: [], tn: 0, turn: 0, phase: 'mull', chain: [], prio: null, sd: null,
-    pend: null, q: [], log: [], win: null, winTeam: null, names, bots, first: -1, auto: Array(n).fill(true),
+    pend: null, q: [], log: [], win: null, winTeam: null, names, bots, first: -1, auto: Array(n).fill(true), autoHold: (opts && opts.autoHold) || false, noResp: null,
     n, format, teams, target: Math.max(4, Math.min(20, +opts.target || (format === '2v2' ? 11 : WIN))), teamPts: Array(format === '2v2' ? 2 : n).fill(0) };
   for (let pi = 0; pi < n; pi++) {
     const d = decks[pi];
@@ -472,8 +475,52 @@ function trashToHand(G, pi, u, sn) { const o = G.O[u], q = G.P[o.own]; q.trash.s
 function spentP(G, pi) { const p = G.P[pi]; return p && p.spentP && p.spentP.tn === G.tn ? p.spentP.n : 0; }
 function recycleFromTrash(G, u, sn) { const o = G.O[u], q = G.P[o.own]; q.trash.splice(q.trash.indexOf(u), 1); resetObj(o); o.zone = 'deck'; q.deck.push(u); log(G, `${sn}: ${C(o).name} is recycled to the bottom of ${G.names[o.own] === 'You' ? 'your' : G.names[o.own] + "'s"} deck.`, o.own); }
 function emptyPool(G, pi) { G.P[pi].pool = { e: 0, p: {}, any: 0, lim: [] }; }
-/* cost = {e, reqs:[{doms:[..], n}]} -> plan or null. Pays from pool first, then recycles/exhausts runes. */
+/* Dec 31: mana from your own cards. When the pool and runes can't pay, or would have to recycle a rune for power,
+   auto-pay also uses the simple mana sources on your board: an ability that only exhausts (and maybe kills) its card to
+   [Add] resources, such as the Seals, Energy Conduit, Honeyfruit, Platewyrm Egg, Gold and legends like Kai'Sa. Gear and
+   legends come first, Gold only when nothing else will do (it's used up), and units are never exhausted for it, since an
+   exhausted unit can't move. The plan lists the sources it needs in plan.srcs and doPay uses them first. */
+function manaSrcs(G, pi) {
+  if (G._msrc || !G.O) return [];
+  G._msrc = true;
+  try {
+    const out = [];
+    for (const o of all(G, x => (x.zone === 'legend' || inPlay(x)) && x.ctl === pi && !x.fd && !x.exh && !isUnit(x))) {
+      const ab = abilsOf(G, o);
+      for (const i of abilityOptions(G, pi, o.uid)) {
+        if (String(i).startsWith('equip')) continue;
+        const a = ab[i]; if (!a || !a.ops.length || (a.manual || []).length || !a.ops.every(x => x.op === 'add' && !x.cond && !x.t)) continue;
+        const k = a.cost || {}; if (!k.tap || k.e || k.any || Object.values(k.p || {}).some(n => n) || k.discard || k.xp || k.killFriend || k.banTrash || k.exhFriend) continue;
+        out.push({ uid: o.uid, i, add: a.ops.map(x => ({ cost: x.empCost && o.emp ? x.empCost : x.cost, lim: x.lim })), rank: k.killThis ? 2 : o.zone === 'legend' ? 1 : 0 });
+        break; // every such ability exhausts its card, so one per card
+      }
+    }
+    return out.sort((a, b) => a.rank - b.rank);
+  } finally { G._msrc = false; }
+}
 function planPay(G, pi, cost) {
+  const base = planPay0(G, pi, cost);
+  if ((base && !base.recycle.length) || !G || !G.P || !G.O || G._msrc) return base;
+  const srcs = manaSrcs(G, pi); if (!srcs.length) return base;
+  const p = G.P[pi], save = JSON.stringify(p.pool);
+  const tryWith = list => { p.pool = JSON.parse(save); p.pool.lim = p.pool.lim || []; for (const s of list) for (const x of s.add) poolAdd(G, pi, x.cost, x.lim); const pl = planPay0(G, pi, cost); p.pool = JSON.parse(save); return pl; };
+  const better = (a, b) => a && (!b || a.recycle.length < b.recycle.length);
+  try {
+    let best = base, use = null;
+    for (let k = 1; k <= srcs.length; k++) {
+      if (base && srcs[k - 1].rank === 2) break; // Gold only when the runes can't pay at all
+      const pl = tryWith(srcs.slice(0, k));
+      if (better(pl, best)) { best = pl; use = srcs.slice(0, k); if (!pl.recycle.length) break; }
+      else if (!base && pl) { best = pl; use = srcs.slice(0, k); break; }
+    }
+    if (!use) return base;
+    // drop sources the payment doesn't need (a Calm Seal when only Fury was missing)
+    for (let j = use.length - 1; j >= 0; j--) { const less = use.filter((x, q) => q !== j), pl = tryWith(less); if (pl && pl.recycle.length <= best.recycle.length) { use = less; best = pl; } }
+    if (use.length) best.srcs = use.map(s => ({ uid: s.uid, i: s.i }));
+    return best;
+  } finally { p.pool = JSON.parse(save); }
+}
+function planPay0(G, pi, cost) {
   const p = G.P[pi], pool = { e: p.pool.e, p: Object.assign({}, p.pool.p), any: p.pool.any };
   const runes = p.runes.map((r, i) => ({ i, d: CARDS[r.c].dom[0], exh: r.exh, used: false }));
   const plan = { recycle: [], exhaust: [], pool: { e: 0, p: {}, any: 0 }, lim: {} };
@@ -534,6 +581,14 @@ function planPay(G, pi, cost) {
   return plan;
 }
 function doPay(G, pi, plan) {
+  // mana from cards first: each source is used like its own ability (it exhausts, logs, and adds to the pool)
+  if (plan.srcs) for (const x of plan.srcs) {
+    if (!G.O[x.uid] || !abilityOptions(G, pi, x.uid).includes(x.i)) continue;
+    const n0 = G.q.length; useAbility(G, pi, x.uid, x.i);
+    // its Add resolves now, before the payment takes from the pool; anything else it set off stays queued
+    const mine = G.q.slice(n0).filter(q => q.op === 'add' && q.src === x.uid); G.q = G.q.filter(q => !mine.includes(q));
+    for (const q of mine) runOp(G, q);
+  }
   const p = G.P[pi], pool = p.pool;
   pool.e -= plan.pool.e; pool.any -= plan.pool.any;
   for (const d in plan.pool.p) pool.p[d] -= plan.pool.p[d];
@@ -1549,7 +1604,9 @@ function useAbility(G, pi, uid, i) {
     if (G.bots[pi] || pool.length <= a.cost.discard) { const ds = botDiscard(G, pi, a.cost.discard, only); for (const u of ds) discardCard(G, pi, u); }
     else discardAsk = { pi, kind: 'discard', n: a.cost.discard, only, label: `Discard ${only === 'S' ? 'a spell' : a.cost.discard} to pay for ${C(o).name.split(',')[0]}` };
   }
-  log(G, `${G.names[pi]} uses ${C(o).name.split(',')[0]}: ${a.text.replace(/\{[^}]+\}[, ]*/g, '').replace(/^[:\s]+/, '')}${paid ? ' (' + paid + ')' : ''}`, pi);
+  const addOnly = a.ops.length && a.ops.every(x => x.op === 'add');
+  if (addOnly) log(G, `${G.names[pi]} uses ${C(o).name.split(',')[0]} to add ${a.ops.map(x => addWords(x.empCost && o.emp ? x.empCost : x.cost)).join(' and ')}${a.cost.killThis ? ' (it is used up)' : ''}.`, pi);
+  else log(G, `${G.names[pi]} uses ${C(o).name.split(',')[0]}: ${a.text.replace(/\{[^}]+\}[, ]*/g, '').replace(/^[:\s]+/, '')}${paid ? ' (' + paid + ')' : ''}`, pi);
   const here = o.zone === 'bf' ? o.bf : -1;
   bigPlayWatch(G, pi, o, 'abil', a.cost.e || 0);
   if (C(o).type === 'G') for (const x of all(G, y => inPlay(y) && isUnit(y) && !y.fd && y.ctl === pi && C(y).fx.statics.some(st => st.k === 'gearAbilM'))) { x.tmp += 1; log(G, `${nm(x)} gets +1 might this turn (a gear ability was used).`, pi); } // Prize of Progress
@@ -1867,13 +1924,15 @@ function resolveTop(G) {
   const it = G.chain.pop(), o = G.O[it.uid];
   const q0 = G.q.length, rid = it.guard ? (G.ridN = (G.ridN || 0) + 1) : 0, tagG = () => { if (it.guard) for (const x of G.q.slice(q0)) if (x.op !== '_toTrash') { x.guard = it.guard; x.rid = rid; } };
   if (it.abil !== undefined) {
+    recStep(G, it.lbl || `${o ? C(o).name.split(',')[0] : 'An'}${o ? '’s' : ''} ability`, it.ctl);
     log(G, it.lbl ? `${it.lbl} resolves.` : `${o ? C(o).name.split(',')[0] : 'An'} ability resolves.`, it.ctl);
     queueOps(G, it.ops, o, it.ctl, it.here); applyTgs(G, it, q0); tagG();
     G.prio = null; G.resolving = true;
     if (!G.q.length) afterChain(G);
     return;
   }
-  if (!o || o.zone !== 'chain') { afterChain(G); return; }
+  if (!o || o.zone !== 'chain') { if (o) { recStep(G, C(o).name, it.ctl); G.cRec.skip = 0; log(G, `${C(o).name} is no longer on the chain, so it does nothing.`, it.ctl); } afterChain(G); return; }
+  recStep(G, C(o).name, it.ctl);
   log(G, `${C(o).name} resolves.`, it.ctl);
   const c = C(o);
   if (c.type === 'S') { G.spRes = o.uid; G.spFired = false; } // screens play this spell's own animation as its effects land
@@ -2101,7 +2160,7 @@ function conquer(G, pi, bf) {
     if (o.rpTn === G.tn && !rr) G.q.push({ op: 'mayDo', label: `Relentless Pursuit: move ${nm(o)} to base?`, yes: 'Move it', botIf: false, ops: [{ op: 'recall', t: { self: true } }], src: o.uid, ctl: pi, here: bf });
     qCqHold(G, o, 'conquer', pi, bf); // its own, Empowered and Equipment conquer effects (Cull, Warmog's Armor ...)
     o.cqTn = G.tn; // Blighted Battleaxe
-    { const h = huntOf(G, o); if (h) p.xp += h; }
+    { const h = huntOf(G, o); if (h) { p.xp += h; log(G, `${nm(o)} has Hunt ${h}: ${G.names[o.ctl]} gains ${h} XP.`, o.ctl); } }
     manualNote(G, o, 'conquer');
   }
   // gear here: "When you play this or when you conquer here" (Pillaged Armory, Concert Poster)
@@ -3880,6 +3939,7 @@ function playRevealed(G, pi, o, dest, accel) {
 function bounceObj(G, o) { log(G, `${nm(o)} returns to hand.`, o.ctl); const own = o.own; G.lastBounceM = isUnit(o) ? might(G, o) : 0; G.lastBounceE = C(o).e || 0;
   // Ripper's Bay: "that player may pay {1} to channel 1 rune exhausted"
   if (o.zone === 'bf' && !o.tok && isUnit(o) && bfStat(G, o.bf, 'ripperBay').length) G.q.push({ op: 'mayPay', cost: { e: 1, p: {}, any: 0 }, ops: [{ op: 'channel', n: 1, exh: true }], src: null, ctl: own, here: o.bf, via: "Ripper's Bay" }); const tok = o.tok; leftBoard(G, o, o.ctl); trashObj(G, o); if (!tok) { const pp = G.P[own]; pp.trash.splice(pp.trash.indexOf(o.uid), 1); o.zone = 'hand'; pp.hand.push(o.uid); } }
+function addWords(k) { const w = []; if (k.e) w.push(`${k.e} energy`); for (const d in k.p || {}) if (k.p[d]) w.push(`${k.p[d]} ${d} power`); if (k.any) w.push(`${k.any} power of any domain`); return w.join(' and ') || 'nothing'; }
 function costText(k) { return (k.e ? `{${k.e}}` : '') + Object.entries(k.p || {}).map(([d, n]) => `{${d}}`.repeat(n)).join('') + '{A}'.repeat(k.any || 0) || '{0}'; }
 const HP_ACT = { recycle: 'recycle', discard: 'make them discard', banishHold: 'banish until they hold', discardDraw: 'make them discard (they draw 1)', playStun: 'have them play it stunned' };
 function hpOk(G, P, u) {
@@ -4262,7 +4322,7 @@ function beginRest(G, pi) {
       if (G.banHold && G.banHold.some(x => x.own === pi)) for (const x of G.banHold.filter(x => x.own === pi)) { const bo = G.O[x.uid]; if (bo && bo.zone === 'banish') { p.banish.splice(p.banish.indexOf(x.uid), 1); bo.zone = 'hand'; p.hand.push(x.uid); log(G, `${C(bo).name} returns to ${G.names[pi]}'s hand.`, pi); } G.banHold = G.banHold.filter(y => y !== x); }
       const hReps = 1 + unitsAt(G, i, pi).filter(x => !x.fd && C(x).fx.statics.some(st => st.k === 'holdExtraHere')).length; // round 17: Blue Sentinel
       for (let rr = 0; rr < hReps; rr++) { if (rr) log(G, `Blue Sentinel: hold effects trigger again.`, pi);
-      for (const o of unitsAt(G, i, pi)) { qCqHold(G, o, 'hold', pi, i); { const h = huntOf(G, o); if (h) p.xp += h; } manualNote(G, o, 'hold'); }
+      for (const o of unitsAt(G, i, pi)) { qCqHold(G, o, 'hold', pi, i); { const h = huntOf(G, o); if (h) { p.xp += h; log(G, `${nm(o)} has Hunt ${h}: ${G.names[o.ctl]} gains ${h} XP.`, o.ctl); } } manualNote(G, o, 'hold'); }
       for (const g of all(G, x => x.zone === 'bf' && x.bf === i && x.ctl === pi && C(x).type === 'G' && C(x).fx.gearHold)) queueOps(G, C(g).fx.gearHold, g, pi, i);
       if (CARDS[b.c].fx.bfHold) queueBf(G, i, CARDS[b.c].fx.bfHold, pi);
       for (const L2 of legendsOf(G, pi)) if (C(L2).fx.youHold) queueOps(G, C(L2).fx.youHold, L2, pi, i);
@@ -4376,7 +4436,7 @@ function karmaCheck(G) {
   return hit;
 }
 function settle(G) {
-  let guard = 0;
+  let guard = 0; G.noResp = null;
   while (guard++ < 200 && G.win === null) {
     processQ(G); cleanup(G); richesCheck(G); neekoCheck(G); if (karmaCheck(G)) continue;
     // Renekton, Brute: "When my Might becomes 10 or more, empower me."
@@ -4390,8 +4450,12 @@ function settle(G) {
       const s = G.sdQ; G.sdQ = null;
       if (unitsAt(G, s.bf, s.att).length && (enemyUnitsAt(G, s.bf, s.att).length || G.bfs[s.bf].ctrl === null || isEnemy(G, s.att, G.bfs[s.bf].ctrl))) { startShowdown(G, s.bf, s.att); continue; }
     }
+    if (G.cRec && !G.chain.length && !G.q.length && !G.resolving && !G.prio) { G.lastChain = G.cRec; G.cRec = null; } // the whole chain is done
     const a = actor(G);
-    if ((G.prio || G.sd) && G.auto[a] && !G.bots[a] && !hasResponse(G, a)) { pass(G, a); continue; }
+    // Dec 31: with autoHold (set by the app), a person with nothing to respond with is told so ("You can't respond to
+    // X") for a moment before the pass, and the pass waits the same as anyone's would, so an opponent can't tell from
+    // the speed whether they had a response. The app makes the pass. 'all' holds showdown windows too (online rooms).
+    if ((G.prio || G.sd) && G.auto[a] && !G.bots[a] && !hasResponse(G, a)) { if (G.autoHold && (G.prio || G.autoHold === 'all')) { G.noResp = a; return; } pass(G, a); continue; }
     if ((G.prio || G.sd) && G.bots[a] && !hasResponse(G, a)) { pass(G, a); continue; }
     return;
   }
@@ -4711,6 +4775,7 @@ function redact(G, seat, logN) {
     p.runeDeck = p.runeDeck.map(() => 0);
     if (pi !== seat) delete p.revealedHands;
   }
+  if (V.noResp !== seat) V.noResp = null; // whether a player had a response is theirs alone
   if (V.pend && V.pend.pi !== seat) V.pend = { pi: V.pend.pi, kind: V.pend.kind, n: V.pend.n, cands: [], label: V.pend.what === 'dig' ? 'Looking at cards from the deck' : V.pend.label };
   if (logN) V.log = V.log.slice(-logN);
   delete V.rs;
