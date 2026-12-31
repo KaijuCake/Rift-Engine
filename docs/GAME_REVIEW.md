@@ -35,6 +35,26 @@ A grade is the win chance the play gave up against the best play found, in point
 
 The 5, 10 and 20 point steps follow the ones chess sites use for lost win chance.
 
+## The reasons
+
+"More on why" says what the suggested play sets up, what it stops, and where the other play falls short. A reason has to pass a test before it is shown:
+
+1. **Find what differs.** In the same simulated games, count what happens before your next turn is over after each of the two plays: points scored at each battlefield (yours and the other side's), units in view that are lost, and cards from your hand that get played this turn. Only cards you can see are ever counted by name.
+2. **Take it away.** For each of the biggest differences, play the games again and undo that one thing as soon as it happens: hand the point back, put the lost unit back, or return the played card to the hand.
+3. **See if the gap closes.** A reason is shown only if the gap between the two plays shrinks clearly without it (more than 2.2 times its error, and at least 1 point and 12% of the gap). The one that closes the most comes first.
+
+The sentences about might, ready runes and used-up units are read off the board and the rules. If no difference passes, the review says that no clear reason stands out. Winning or losing the game within a few turns is its own reason and isn't tested this way.
+
+**How often the reasons hold.** 163 fresh positions, checked again in 200 new games per play, played to the end, with and without each reason:
+
+| | Reasons shown | Gap shrank without it | Clearly (over 1.64 times its error) |
+|---|---|---|---|
+| Review | 36 | 36 | 33 |
+| Hints | 53 | 53 | 49 |
+| Differences the test threw out | 31 | 18 | 7 |
+
+The shares in the sentences came back within 10 points in 50 of 50 cases for the review and 71 of 81 for hints, which play far fewer games, so hints round theirs to tens. A reason was found for 42 of 47 suggestions. Runes given up were tried as a reason too and dropped, because taking that away changed next to nothing. The check uses the same simulated players, so it shows that a reason matters in their games, not that a strong player would name the same one.
+
 ## Accuracy
 
 **Win chances.** One estimate per game or a few, from fresh games, compared with who went on to win. Everyday games have the site's bot, the second style and random mistakes in them (1,111 positions). Strong games have both sides picking their plays by search, like a player who follows every hint (1,333 positions from 457 games).

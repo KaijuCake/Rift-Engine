@@ -4974,7 +4974,7 @@ document.addEventListener('click', async e => {
       if (isGuest()) { const on = !G.bots[me]; S.net.ep.send({ t: 'pref', autopilot: on }, S.net.hostPeer); toast(on ? 'Autopilot on' : 'Autopilot off'); return; }
       G.bots[me] = !G.bots[me]; if (!G.bots[me]) S.coverFor = me; toast(G.bots[me] ? 'Autopilot on — the bot plays for you' : 'Autopilot off'); afterChange(); return;
     }
-    case 'hint': case 'hintagain': case 'hintstop': case 'hintx': case 'hintmore': case 'hintshow': case 'hintlater': if (HINTS()) HINTS().act(act); return;
+    case 'hint': case 'hintagain': case 'hintstop': case 'hintx': case 'hintmore': case 'hintwhy': case 'hintshow': case 'hintlater': if (HINTS()) HINTS().act(act); return;
     case 'hintask': hintSend('ask'); return;
     case 'hintyes': hintSend('yes'); return;
     case 'hintno': hintSend('no'); return;

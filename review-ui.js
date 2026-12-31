@@ -210,7 +210,7 @@ function frame(id) {
       <div class="rvw-graph" data-r="graph" data-rvw="graph" role="slider" tabindex="0" aria-label="Place in the game" aria-valuemin="1"></div>
       <div class="rvw-tbl" id="${id}tb" data-r="tbl" tabindex="0" role="region" aria-label="Win chance as a table" hidden></div></section>
     <section class="rvw-dec" data-r="dec" aria-labelledby="${id}dh"><div class="rtop"><p class="when" data-r="when"></p><span data-r="grade"></span></div><h3 id="${id}dh"><span class="lbl" data-r="lbl"></span> <span data-r="play"></span></h3>
-      <p class="sug" data-r="sug" hidden></p><div class="ft"><p class="cost" data-r="cost" hidden></p>${btn('full', 'Full decision', ' data-r="full" hidden')}${btn('playon', 'Play on from here', ' data-r="playon" hidden')}</div><p class="say" data-r="say" hidden></p><ul class="lines" data-r="lines" aria-label="What happened" hidden></ul></section>
+      <p class="sug" data-r="sug" hidden></p><div class="ft"><p class="cost" data-r="cost" hidden></p>${btn('full', 'Full decision', ' data-r="full" hidden')}${btn('playon', 'Play on from here', ' data-r="playon" hidden')}</div><p class="say" data-r="say" hidden></p><details class="more" data-r="more" hidden><summary>More on why</summary><div class="wy" data-r="moreB"></div></details><ul class="lines" data-r="lines" aria-label="What happened" hidden></ul></section>
     <section class="rvw-time" data-r="time" aria-labelledby="${id}th"><h3 id="${id}th">Timeline</h3><ol class="rvw-tl" data-r="tl">${timeline(id)}</ol>
       <details class="rvw-keys"><summary>Keys</summary><dl><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next step</dd></div><div><dt><kbd>Shift</kbd> with an arrow key</dt><dd>Previous or next turn</dd></div><div><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Start or end of the game</dd></div><div><dt><kbd>M</kbd></dt><dd>Next play to look at</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close</dd></div></dl></details></section>
   </div></div>
@@ -317,12 +317,13 @@ function verdictText(i) {
   const G = view(i); return G && G.pend && ['first', 'bfpick'].includes(G.pend.kind) ? 'Setup choices aren’t graded.' : st.gr.length || st.rec.done ? 'There was only one thing to do here, so it isn’t graded.' : '';
 }
 function when(i) { const s = steps()[i]; return s.tn ? `Turn ${s.tn}, ${low(s.ph || 'main phase')}` : s.ph || 'Setup'; }
+const whyParts = (r, tag) => (r.because && W.parts ? W.parts(r.because, false) : []).map(([h, xs]) => `${h ? `<${tag}>${esc(h)}</${tag}>` : ''}${xs.map(t => `<p>${esc(t)}</p>`).join('')}`).join('');
 const whyLine = r => (r.why || []).find(Boolean) || '';
 function drawDecision() {
   const $ = st.$, i = st.cur, s = steps()[i];
   if (!s) {
     $.when.textContent = 'Game over'; $.lbl.textContent = ''; $.play.textContent = outcome(st.rec); $.grade.innerHTML = '';
-    say('sug', ''); say('cost', ''); say('say', 'This is the final position.'); say('lines', ''); $.full.hidden = $.playon.hidden = true; return;
+    say('sug', ''); say('cost', ''); say('say', 'This is the final position.'); $.more.hidden = true; say('lines', ''); $.full.hidden = $.playon.hidden = true; return;
   }
   const r = s.r, sug = r && r.sug, c = sug && costText(r);
   $.when.textContent = when(i); $.grade.innerHTML = r ? badge(r.grade) : '';
@@ -331,6 +332,7 @@ function drawDecision() {
   say('cost', c ? `Cost: <b>${c.n} of win chance</b>${c.r ? ` (${c.r})` : ''}` : '');
   const G = s.mine && view(i), ask = G && G.pend && G.pend.pi === st.rec.seat && !['first', 'mull', 'bfpick', 'discard'].includes(G.pend.kind) && G.pend.label ? W.plain(G.pend.label) : '';
   say('say', [sug && whyLine(r) ? esc(whyLine(r)) : esc(verdictText(i)), ask ? `You were asked: ${esc(ask)}` : ''].filter(Boolean).join('<br>'));
+  const more = sug ? whyParts(r, 'h4') : ''; $.more.hidden = !more; if ($.moreB.dataset.i !== String(i) || $.moreB.dataset.t !== more) { $.moreB.innerHTML = more; $.moreB.dataset.i = i; $.moreB.dataset.t = more; }
   const own = s.mine && ['You ', `${st.rec.names[s.pi]} `].map(n => l => l.startsWith(n) && /^(?:plays?|moves?|hides?|keeps?|mulligans?|discards?|chooses?|pass(?:es)?)\b/.test(l.slice(n.length)));
   const ls = (s.lines || []).filter(l => !/^\s*[—–-]/.test(l.t)).map(l => logText(l.t)).filter(t => !t.startsWith(T(s)) && !(own && own.some(f => f(t)))); // not the play itself again
   say('lines', sug ? '' : ls.slice(0, r ? 3 : 5).map(t => `<li>${esc(t)}</li>`).join(''));
@@ -468,7 +470,7 @@ function fullBody(i) {
     <div class="two">${r.you ? lineHtml(r.you, 'Your play', 'you') : ''}${r.sug ? lineHtml(r.sug, 'Suggested play', 'sg') : ''}</div>
     ${c && r.you && Math.abs(100 * (r.sug.win - r.you.win) - r.gap) >= 1.5 ? `<p class="nt">The cost is a little ${100 * (r.sug.win - r.you.win) > r.gap ? 'smaller' : 'larger'} than the gap between these two numbers, because some of any gap is luck in the simulated games.</p>` : ''}
     ${next ? '<p class="nt">These next steps are one example. Cards you couldn’t see are guesses, so they can differ from the real game.</p>' : ''}
-    ${r.sug ? `<section><h3>Why the suggested play did better</h3>${why.length ? `<ul class="why">${why.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p>It won more of the simulated games, but no single reason stood out.</p>'}</section>` : ''}
+    ${r.sug ? `<section><h3>Why the suggested play did better</h3>${r.because ? `<div class="wy"><p class="w1">${esc(r.because.first)}</p>${whyParts(r, 'h4')}${r.because.clear ? '<p class="nt">Checked by playing on without each reason: every time, the gap between the two plays got smaller.</p>' : ''}</div>` : why.length ? `<ul class="why">${why.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p>It won more of the simulated games, but no single reason stood out.</p>'}</section>` : ''}
     ${(r.notes || []).length ? `<section><h3>Keep in mind</h3><ul class="why">${r.notes.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` : ''}
     <section><h3>Everything we compared</h3><ol class="rvw-opts">${r.opts.map(o => `<li class="${o.played ? 'you' : o.best && r.sug ? 'sg' : ''}"><span class="tx">${esc(o.t)} ${tag(o)}</span><b>${pct(o.win)}</b><span class="obar" aria-hidden="true"><i style="width:${Math.max(1, Math.min(100, 100 * o.win)).toFixed(1)}%"></i></span></li>`).join('')}</ol><p class="nt">The number is how often each play won in the simulated games.${quick ? ' Quick look means we only tried it in a few games, so that number is rough.' : ''}</p></section>
     <section><h3>How sure is this?</h3><p>${esc(sureText(r))}</p><p>Suggestions come from Rift Engine’s bots playing each line out. They can miss long-term plans, bluffs and reads on your opponent.</p></section>`;
