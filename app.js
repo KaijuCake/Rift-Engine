@@ -3567,6 +3567,7 @@ const m3dMotion = () => m3dOn() && !RM();
 function m3dSpec(o) {
   const c = o && C_(o); if (!c || c.type !== 'U' || o.fd) return null;
   if (c.sup === 'Token' && c.name === 'Tentacle') return { url: 'models/units/tentacle.glb', spec: { scale: .85 } };
+  if (c.sup === 'Token' && c.name === 'Sand Soldier') return { url: 'models/units/sand-soldier.glb', spec: { atk: ['Attack1'], die: ['Death'] } }; // Dec 31: the model Ken sent, trimmed to idle, attack and death
   if (c.sup === 'Token' && c.name === 'Shadow Clone') return { url: 'models/zed.glb', spec: { ...CHAMPION_ANIMATIONS.zed, shadow: true } };
   const model = JUNGLE_MODELS.get(c.name);
   if (model) {
@@ -4259,7 +4260,15 @@ function sbDone() {
   S.sb = null; closeSheet(); toast('Sideboard set for the next game.'); renderGame();
 }
 
-/* The match end screen: who won from this player's side, every final score, the best-of-3 standing, and what to do next */
+/* The match end screen: the result and score first, one line on how it ended, each player's final score and where
+   their points came from, the best-of-3 standing, then one main button and the rest quieter. Dec 31: it builds in a
+   short calm order (card, result, rows, buttons) and holds still when animations are off. */
+function endHow(G) {
+  const L = G.lastPt; if (!L || L.pi < 0) return '';
+  const who = esc(G.names[L.pi]), bf = L.bf >= 0 && G.bfs[L.bf] ? esc(card(G.bfs[L.bf].c).name) : '';
+  const how = L.why === 'conquer' ? `conquering ${bf || 'a battlefield'}` : L.why === 'hold' ? `holding ${bf || 'a battlefield'}` : L.why === 'burn out' ? 'an opponent burning out' : L.why === 'card effect' ? 'a card effect' : esc(L.why);
+  return `${who} scored the last point by ${how} on turn ${L.tn}.`;
+}
 function endScreen(G) {
   const M = S.match, mdone = M && !matchOn(), me = humanSeat();
   const spec = S.net && S.net.role === 'spec', localMany = !S.net && (S.mode === 'hot' || S.mode === 'watch');
@@ -4267,16 +4276,22 @@ function endScreen(G) {
   const side = spec || localMany ? 'neutral' : won ? 'win' : 'loss';
   const tag = side === 'neutral' ? 'Game over' : M && mdone ? (won ? 'Match won' : 'Match lost') : won ? 'Victory' : 'Defeat';
   const legendOf = i => { const u = G.P[i].legend, o = u != null && G.O[u]; return o ? esc(C_(o).name) : ''; };
-  // one row per player, or per team in 2v2, highest score first
+  // one row per player, or per team in 2v2, winner first, then highest score
   const groups = G.format === '2v2' ? [0, 1].map(t => ({ seats: G.P.map((p, i) => i).filter(i => G.teams[i] === t), pts: G.teamPts[t] }))
     : G.P.map((p, i) => ({ seats: [i], pts: p.pts }));
   groups.sort((a, b) => (teamOf(b.seats[0]) === teamOf(G.win)) - (teamOf(a.seats[0]) === teamOf(G.win)) || b.pts - a.pts);
-  const target = G.target || 8;
-  const rows = groups.map(gr => {
-    const w = teamOf(gr.seats[0]) === teamOf(G.win), c = seatColor(G, gr.seats[0], me);
-    return `<div class="erow ${w ? 'w' : ''}" style="--c:${c}"><span class="edot"></span><div class="ename"><b>${gr.seats.map(i => esc(G.names[i])).join(' & ')}</b><small>${gr.seats.map(legendOf).filter(Boolean).join(' & ')}</small></div>
-      <div class="ebar"><i style="width:${Math.min(100, Math.round(gr.pts / target * 100))}%"></i></div><span class="epts">${gr.pts}<small>/${target}</small></span>${w ? '<span class="ecrown" aria-label="Winner">♛</span>' : '<span class="ecrown"></span>'}</div>`;
+  const target = G.target || 8, names = gr => gr.seats.map(i => esc(G.names[i])).join(' & ');
+  const from = gr => { const t = { conquer: 0, hold: 0, other: 0 }; gr.seats.forEach(i => Object.entries(G.P[i].ptsBy || {}).forEach(([k, v]) => { t[k] = (t[k] || 0) + v; }));
+    return [t.conquer && `${t.conquer} from conquering`, t.hold && `${t.hold} from holding`, t.other && `${t.other} from cards`].filter(Boolean).join(' · '); };
+  const rows = groups.map((gr, k) => {
+    const w = teamOf(gr.seats[0]) === teamOf(G.win), c = seatColor(G, gr.seats[0], me), f = from(gr), leg = gr.seats.map(legendOf).filter(Boolean).join(' & ');
+    return `<div class="erow ${w ? 'w' : ''}" style="--c:${c};--i:${k}"><span class="edot"></span><div class="ename"><b>${names(gr)}${w ? ' <span class="ecrown" aria-label="Winner">♛</span>' : ''}</b><small>${[leg, f].filter(Boolean).join(' · ')}</small></div>
+      <div class="ebar" aria-hidden="true"><i style="width:${Math.min(100, Math.round(gr.pts / target * 100))}%"></i></div><span class="epts" aria-label="${gr.pts} of ${target} points">${gr.pts}<small>/${target}</small></span></div>`;
   }).join('');
+  // the line under the result says it in words: who won, and the score against the runner-up
+  const wg = groups[0], rg = groups[1];
+  const sub = !wg ? '' : side === 'win' && wg.seats.length === 1 && rg && groups.length === 2 ? `You beat ${names(rg)}, ${wg.pts} to ${rg.pts}.`
+    : `${wg.seats.length > 1 || G.names[wg.seats[0]] === 'You' ? names(wg) + ' win' : names(wg) + ' wins'}${groups.length > 2 ? ` with ${wg.pts} points` : rg ? `, ${wg.pts} to ${rg.pts}` : ''}.`;
   let series = '';
   if (M) {
     const pip = (n) => [0, 1].map(k => `<i class="${k < n ? 'on' : ''}"></i>`).join('');
@@ -4286,12 +4301,15 @@ function endScreen(G) {
   const main = matchOn() && !spec ? nextGameCtl(G, M) : isGuest() ? `<span class="muted ewait">${spec ? 'Waiting for the host.' : 'The host can start a rematch.'}</span>`
     : `<button class="btn pri" data-act="rematch">${M ? 'New match' : 'Rematch'}</button>`;
   const fxKey = `${G.win}|${G.tn}|${G.P.map(p => p.pts).join(',')}|${(G.log[G.log.length - 1] || {}).t}`;
-  if (side !== 'loss' && S.endFx !== fxKey) { S.endFx = fxKey; setTimeout(() => winFireworks(['#16b3a3', '#f0b429', '#4d9bff', '#ff6b5a']), 450); }
-  const confetti = side === 'loss' || RM() ? '' : `<div class="confetti" aria-hidden="true">${Array.from({ length: 36 }, (x, k) => `<i style="--x:${(k * 37) % 100}%;--d:${(k * 53) % 90 / 100 + 0.1}s;--r:${(k * 71) % 360}deg;--c:${['var(--acc)', '#e8c35a', 'var(--Mind)', 'var(--Fury)', '#fff'][k % 5]}"></i>`).join('')}</div>`;
-  return `<div class="cover endc ${side}">${confetti}<div class="endcard"><div class="etag">${tag}</div><h2 class="cn">${winText(G)}</h2>
-    <p class="muted emeta">${M ? `Game ${M.game} of 3 · ` : ''}${G.format === 'ffa' ? G.P.length + '-player free-for-all' : G.format === '2v2' ? '2v2' : '1v1'} · ${G.tn} turn${G.tn === 1 ? '' : 's'}</p>
+  // fireworks wait until the card has built, so the two don't fight for attention
+  if (side !== 'loss' && S.endFx !== fxKey) { S.endFx = fxKey; setTimeout(() => winFireworks(['#16b3a3', '#f0b429', '#4d9bff', '#ff6b5a']), 900); }
+  const confetti = side !== 'win' || RM() ? '' : `<div class="confetti" aria-hidden="true">${Array.from({ length: 28 }, (x, k) => `<i style="--x:${(k * 37) % 100}%;--d:${(k * 53) % 90 / 100 + 0.6}s;--r:${(k * 71) % 360}deg;--c:${['var(--acc)', '#e8c35a', 'var(--Mind)', 'var(--Fury)', '#fff'][k % 5]}"></i>`).join('')}</div>`;
+  const how = endHow(G), fmtTxt = G.format === 'ffa' ? G.P.length + '-player free-for-all' : G.format === '2v2' ? '2v2' : '1v1';
+  return `<div class="cover endc ${side}${RM() ? ' still' : ''}">${confetti}<div class="endcard" role="dialog" aria-modal="true" aria-labelledby="endh" style="--n:${groups.length}">
+    <div class="ehead"><p class="emeta">${M ? `Game ${M.game} of 3 · ` : ''}${fmtTxt} · ${G.tn} turn${G.tn === 1 ? '' : 's'}</p>
+    <h2 class="cn" id="endh">${tag}</h2><p class="esub">${sub}</p>${how ? `<p class="ehow">${how}</p>` : ''}</div>
     <div class="erows">${rows}</div>${series}
-    <div class="eacts">${main}${reviewBtns('rvgo')}<button class="btn" data-act="leave">Back to menu</button><button class="btn" data-act="logsheet" data-v="log">Game log</button></div></div></div>`;
+    <div class="eacts"><div class="emain">${main}${reviewBtns('rvgo')}</div><div class="esec"><button class="btn" data-act="logsheet" data-v="log">Game log</button><button class="btn" data-act="leave">Back to menu</button></div></div></div></div>`;
 }
 
 /* ------------------------------------------------------------ how to play: guide, keyword taps, coach tips */
@@ -5169,9 +5187,10 @@ if (/[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search)
   const iv = setInterval(() => {
     const G = S.G; if (!G || G.phase !== 'main' || RB.actor(G) !== 0 || G.turn !== 0 || G.pend) return;
     clearInterval(iv);
-    const put = (name, pi, where) => { const q = G.P[pi], u = q.deck.pop(), o = G.O[u], c = RB.cards().find(x => x.name.startsWith(name + ',') && x.type === 'U'); if (!c) return; o.c = c.i; o.own = pi; o.ctl = pi; o.exh = false; if (where === 'base') o.zone = 'base'; else { o.zone = 'bf'; o.bf = where; G.bfs[where].ctrl = pi; } };
-    put('Ahri', 0, 'base'); put('Yasuo', 0, 'base'); put('Darius', 1, 0); put('Jinx', 1, 0); put('Garen', 1, 1);
-    renderGame(); toast('Demo: move Ahri or Yasuo to a battlefield to start a fight');
+    const put = (name, pi, where) => { const q = G.P[pi], u = q.deck.pop(), o = G.O[u], c = RB.cards().find(x => (x.name === name || x.name.startsWith(name + ',')) && x.type === 'U'); if (!c) return; o.c = c.i; o.own = pi; o.ctl = pi; o.exh = false; if (where === 'base') o.zone = 'base'; else { o.zone = 'bf'; o.bf = where; G.bfs[where].ctrl = pi; } };
+    if (/[?&]sand\b/.test(location.search)) { put('Sand Soldier', 0, 'base'); put('Sand Soldier', 0, 'base'); } else { put('Ahri', 0, 'base'); put('Yasuo', 0, 'base'); }
+    put('Darius', 1, 0); put('Jinx', 1, 0); put('Garen', 1, 1);
+    renderGame(); toast(/[?&]sand\b/.test(location.search) ? 'Demo: move a Sand Soldier to a battlefield to start a fight' : 'Demo: move Ahri or Yasuo to a battlefield to start a fight');
   }, 400);
 }
 /* ------------------------------------------------------------ boot */

@@ -2171,7 +2171,7 @@ function conquer(G, pi, bf) {
     // teammate held at the scoring step)
     const everyBf = G.bfs.every((x, i) => cantScore(G, pi, i));
     if (teamScore(G, pi) + 1 >= G.target && !everyBf) { log(G, `Final point rule: ${G.names[pi]} draws 1 instead of scoring.`, pi); draw(G, pi, 1, true); }
-    else addPoints(G, pi, 1, 'conquer');
+    else addPoints(G, pi, 1, 'conquer', bf);
   } else if ((G.noScore || []).includes(bf) && !p.scored.includes(bf)) log(G, `${G.names[pi]}'s teammate held ${CARDS[b.c].name} this turn, so it can't be scored.`, pi);
   const Ls = legendsOf(G, pi);
   const cqReps = 1 + unitsAt(G, bf, pi).filter(x => !x.fd && C(x).fx.statics.some(st => st.k === 'cqExtraHere')).length; // round 17: Red Brambleback
@@ -2195,13 +2195,15 @@ function conquer(G, pi, bf) {
   for (const L of Ls) manualNote(G, L, 'youConquer');
 }
 /* points go to the seat and to its team total; the team wins at >= target and strictly more than every other team */
-function addPoints(G, pi, n, why) {
+function addPoints(G, pi, n, why, bf) {
   meta(G);
   // Otterpus: "If a player would score 1 point from conquering or holding during their first or second turn, they draw 1 instead."
   if (n === 1 && (why === 'conquer' || why === 'hold') && G.turn === pi && (G.P[pi].tc || 0) <= 2 && all(G, x => inPlay(x) && !x.fd && C(x).fx.statics.some(s => s.k === 'otterpus')).length) { log(G, `Otterpus: it's ${G.names[pi]}'s turn ${G.P[pi].tc || 1}, so they draw 1 instead of scoring.`, pi); draw(G, pi, 1); return; }
   // round 9: Tianna Crownguard ("While I'm at a battlefield, opponents can't gain points.")
   if (n > 0) { const ti = all(G, y => inPlay(y) && !y.fd && isUnit(y) && y.zone === 'bf' && isEnemy(G, y.ctl, pi) && C(y).fx.statics.some(st => st.k === 'noOppPoints'))[0]; if (ti) { log(G, `${nm(ti)} is at a battlefield, so ${G.names[pi]} can't gain points.`, ti.ctl); return; } }
   if (why === 'hold' && n > 0) { const q = G.P[pi]; if (!q.holdPts || q.holdPts.tn !== G.tn) q.holdPts = { tn: G.tn, n: 0 }; q.holdPts.n += n; }
+  // Dec 31: for the end screen, where each player's points came from and how the last one was scored
+  if (n > 0) { const q = G.P[pi], k = why === 'conquer' || why === 'hold' ? why : 'other'; q.ptsBy = q.ptsBy || {}; q.ptsBy[k] = (q.ptsBy[k] || 0) + n; G.lastPt = { pi, n, why, tn: G.tn, bf: bf === undefined ? -1 : bf }; }
   G.P[pi].pts += n; G.teamPts[teamOf(G, pi)] += n;
   log(G, `${G.names[pi]} scores ${n} (${why}) → ${teamScore(G, pi)}${G.format === '2v2' ? ' for the team' : ''}.`, pi);
   checkWin(G, pi, true);
@@ -4338,7 +4340,7 @@ function beginRest(G, pi) {
   G.noScore = G.bfs.map((b, i) => i).filter(i => allyBlocked(G, pi, i));
   G.bfs.forEach((b, i) => {
     if (b.ctrl === pi && unitsAt(G, i, pi).length) {
-      if (!p.scored.includes(i)) { p.scored.push(i); log(G, `${G.names[pi]} holds ${CARDS[b.c].name}.`, pi); addPoints(G, pi, 1, 'hold'); }
+      if (!p.scored.includes(i)) { p.scored.push(i); log(G, `${G.names[pi]} holds ${CARDS[b.c].name}.`, pi); addPoints(G, pi, 1, 'hold', i); }
       // Ashe, Focused: a card banished from this player's hand comes back when they hold
       if (G.banHold && G.banHold.some(x => x.own === pi)) for (const x of G.banHold.filter(x => x.own === pi)) { const bo = G.O[x.uid]; if (bo && bo.zone === 'banish') { p.banish.splice(p.banish.indexOf(x.uid), 1); bo.zone = 'hand'; p.hand.push(x.uid); log(G, `${C(bo).name} returns to ${G.names[pi]}'s hand.`, pi); } G.banHold = G.banHold.filter(y => y !== x); }
       const hReps = 1 + unitsAt(G, i, pi).filter(x => !x.fd && C(x).fx.statics.some(st => st.k === 'holdExtraHere')).length; // round 17: Blue Sentinel

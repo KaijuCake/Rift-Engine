@@ -390,30 +390,46 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .reveal img{width:100%;display:block;border-radius:14px;box-shadow:0 0 0 2px var(--warn),0 20px 50px rgba(0,0,0,.6),0 0 60px color-mix(in srgb,var(--warn) 40%,transparent)}
 .reveal .zt{background:var(--panel);border-radius:14px;padding:16px;box-shadow:0 0 0 2px var(--warn),0 20px 50px rgba(0,0,0,.6)}
 .reveal .zt b{font-size:22px;display:block;margin-bottom:6px}
-.endc{background-color:color-mix(in srgb,var(--felt) 90%,transparent);overflow:hidden}
-.endcard{position:relative;width:min(520px,100%);padding:22px 22px 18px;border-radius:18px;background:var(--panel);border:1px solid var(--line);box-shadow:0 24px 60px rgba(0,0,0,.45);text-align:left}
+.endc{background-color:color-mix(in srgb,var(--felt) 90%,transparent);overflow:hidden auto;place-items:safe center;padding:16px}
+/* Dec 31: the end screen reads top to bottom: result, how it ended, scores, one main button, the rest quieter */
+.endcard{position:relative;width:min(500px,100%);padding:20px 20px 16px;border-radius:18px;background:var(--panel);border:1px solid var(--line);box-shadow:0 24px 60px rgba(0,0,0,.45);text-align:left}
 .endc.win .endcard{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc),0 24px 60px rgba(0,0,0,.45),0 0 60px var(--glow)}
 .endc.loss .endcard{border-color:color-mix(in srgb,var(--warn) 60%,var(--line))}
-.etag{display:inline-block;font:800 13px/1 Barlow,sans-serif;letter-spacing:.18em;text-transform:uppercase;padding:6px 10px;border-radius:999px;background:var(--panel2);color:var(--mute)}
-.endc.win .etag{background:var(--acc);color:var(--accInk)}.endc.loss .etag{background:var(--warn);color:#fff}
-.endcard h2{font-size:40px;margin:10px 0 2px;text-align:left}
-.emeta{margin:0 0 14px;font-size:14px}
+.ehead{margin-bottom:14px}
+.emeta{margin:0;font:700 12px/1.3 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.endcard h2{font-size:44px;line-height:1;margin:6px 0 6px;text-align:left}
+.endc.win .endcard h2{color:var(--acc)}.endc.loss .endcard h2{color:color-mix(in srgb,var(--warn) 70%,var(--ink))}
+.esub{margin:0;font-size:17px;font-weight:600;color:var(--ink)}
+.ehow{margin:4px 0 0;font-size:14px;color:var(--mute)}
 .erows{display:grid;gap:8px}
-.erow{display:grid;grid-template-columns:12px minmax(0,1fr) 90px auto 20px;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--panel2);border:1px solid transparent}
+.erow{display:grid;grid-template-columns:10px minmax(0,1fr) minmax(48px,84px) auto;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--panel2);border:1px solid transparent}
 .erow.w{border-color:var(--c);background:color-mix(in srgb,var(--c) 14%,var(--panel2))}
-.edot{width:12px;height:12px;border-radius:50%;background:var(--c)}
-.ename{min-width:0}.ename b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ename small{display:block;color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ebar{height:6px;border-radius:3px;background:color-mix(in srgb,var(--ink) 12%,transparent);overflow:hidden}.ebar i{display:block;height:100%;background:var(--c);border-radius:3px;animation:ebar .9s cubic-bezier(.2,.8,.2,1) both .25s}
-@keyframes ebar{from{width:0}}
-.epts{font:800 26px/1 "Barlow Condensed","Arial Narrow",sans-serif}.epts small{font-size:14px;color:var(--mute);font-weight:600}
-.ecrown{color:#e8c35a;font-size:18px;text-align:center}
-.eseries{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.eseries .lab{margin-bottom:6px}
+.edot{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.ename{min-width:0}.ename b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ename small{display:block;color:var(--mute);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.ecrown{color:#e8c35a;font-size:15px;margin-left:2px}
+.ebar{height:6px;border-radius:3px;background:color-mix(in srgb,var(--ink) 12%,transparent);overflow:hidden}.ebar i{display:block;height:100%;background:var(--c);border-radius:3px}
+.epts{font:800 26px/1 "Barlow Condensed","Arial Narrow",sans-serif;text-align:right;min-width:2.6em}.epts small{font-size:14px;color:var(--mute);font-weight:600}
+.eseries{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}.eseries .lab{margin-bottom:6px}
 .epips{display:flex;flex-wrap:wrap;gap:16px;font-weight:600}.pips{display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle}.pips i{width:12px;height:12px;border-radius:50%;border:2px solid var(--c)}.pips i.on{background:var(--c)}
-.eacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.eacts .btn.pri{flex:1 1 auto}.ewait{flex:1;align-self:center}
+.eacts{display:grid;gap:8px;margin-top:16px}
+.emain{display:flex;flex-wrap:wrap;gap:8px}.emain .btn{min-height:50px}.emain .btn.pri{flex:1 1 60%;font-size:17px}.emain .btn:not(.pri){flex:1 1 auto}.ewait{flex:1;align-self:center}
+.esec{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}.esec .btn{min-height:44px;background:transparent}
+.eacts .emain .rvgo{flex:1 1 auto;white-space:nowrap;padding-inline:18px;border-color:var(--acc);box-shadow:none;color:var(--acc);background:transparent}
 .confetti{position:absolute;inset:0;pointer-events:none}.confetti i{position:absolute;top:-12px;left:var(--x);width:8px;height:14px;background:var(--c);border-radius:2px;opacity:0;animation:conf 2.4s cubic-bezier(.3,.6,.4,1) var(--d) forwards}
 @keyframes conf{0%{opacity:1;transform:translateY(0) rotate(var(--r))}100%{opacity:0;transform:translateY(105vh) rotate(calc(var(--r) + 540deg))}}
-.cover.still .confetti{display:none}.cover.still .ebar i{animation:none}
-@media (max-width:480px){.erow{grid-template-columns:10px minmax(0,1fr) 54px auto 16px;gap:8px}.endcard h2{font-size:32px}}
+/* the build: card, then the result, then each score row in turn with its bar filling, then the buttons */
+@keyframes eIn{from{opacity:0;transform:translateY(10px)}}
+@keyframes eCard{from{opacity:0;transform:translateY(16px) scale(.98)}}
+@keyframes ebar{from{width:0}}
+.endc .endcard{animation:eCard .32s cubic-bezier(.2,.8,.2,1) both}
+.endc .ehead{animation:eIn .3s ease-out both .12s}
+.endc .erow{animation:eIn .28s ease-out both calc(.28s + var(--i,0) * .09s)}
+.endc .ebar i{animation:ebar .7s cubic-bezier(.2,.8,.2,1) both calc(.4s + var(--i,0) * .09s)}
+.endc .eseries{animation:eIn .28s ease-out both calc(.36s + var(--n,2) * .09s)}
+.endc .eacts{animation:eIn .28s ease-out both calc(.42s + var(--n,2) * .09s)}
+.cover.still .confetti{display:none}.cover.still.endc,.cover.still .endcard,.cover.still .ehead,.cover.still .erow,.cover.still .ebar i,.cover.still .eseries,.cover.still .eacts{animation:none}
+@media (prefers-reduced-motion:reduce){.endc,.endc *{animation:none!important}}
+@media (max-width:480px){.endc{padding:12px}.endcard{padding:16px 14px 14px}.endcard h2{font-size:36px}.esub{font-size:16px}.erow{grid-template-columns:8px minmax(0,1fr) 40px auto;gap:8px;padding:9px 10px}.epts{font-size:23px}}
 .dnotes{font-style:italic;color:var(--mute);margin:4px 0}
 .dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 18px;margin-top:6px}.dlist{list-style:none;padding:0;margin:4px 0 10px}.dlist li{padding:2px 0;font-size:14px}.dlq{display:inline-block;min-width:24px;font-weight:700;color:var(--acc)}.dlc{cursor:help;border-bottom:1px dotted var(--line)}
 .ring{position:fixed;z-index:86;pointer-events:none;border-radius:50%;border:3px solid var(--rc);box-shadow:0 0 18px var(--rc),inset 0 0 12px var(--rc)}
