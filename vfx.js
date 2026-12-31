@@ -30,9 +30,12 @@ const RiftVFX = (() => {
       const [W, H] = m.files[g], k = e.k = small() ? .6 : 1, w = e.w = Math.round(W * k), h = Math.round(H * k), dr = KIND.has(g);
       const [a, b] = await Promise.all([picture(g), dr ? picture(g + '-m') : null]); await quiet(); [e.V, e.A] = planes(a, w, h, [0, 3]);
       if (dr) { await quiet(); e.mw = w >> 1; [e.G, e.M, e.N] = planes(b, w >> 1, h >> 1, [0, 1, 2]); }
-      e.ok = true; return true;
+      e.ok = true; if (g === 'core') dress(); return true;
     }).catch(err => { console.warn('Painted effects: ' + g, err); delete G[g]; return false; });
     return e.p;
+  }
+  function dress() { // the page's own style sheet can use the painted ember too (the sparks that climb an Empowered card)
+    try { const c = frame('bits', man.bits.ember, 'white'), u = c.toDataURL && c.toDataURL(); if (u && u.length > 200) { document.documentElement.style.setProperty('--fxember', `url(${u})`); document.documentElement.classList.add('paintfx'); } } catch (e) { /* the plain sparks stay */ }
   }
   const KIND = new Set(['brute', 'drake', 'wyrm']);
   const has = n => !dead && !!man && !!man.s[n] && !!G[man.s[n].f] && G[man.s[n].f].ok;
@@ -45,7 +48,7 @@ const RiftVFX = (() => {
 
   /* ---------------------------------------------------------------- color: dark, shade, body, bright, hot, white */
   const RAMP = {
-    fire: '0a0608 2a1216 7a1c10 e0501c ffb03a fff6d0', frost: '060b18 0f2444 1c5f96 4fc0ea b4f2ff ffffff', void: '08040f 221044 5a2aa4 a85cf2 e6aeff fff4ff', holy: '17110c 4a3418 a8762a f4c24a ffeaa0 fffdf0',
+    fire: '0a0608 2a1216 7a1c10 e0501c ffb03a fff6d0', frost: '060b18 0d1f3e 18548a 3aa8de 98e8ff ffffff', void: '08040f 221044 5a2aa4 a85cf2 e6aeff fff4ff', holy: '17110c 4a3418 a8762a f4c24a ffeaa0 fffdf0',
     storm: '070a1a 1a2a5e 3c64c8 86b2ff d4e8ff ffffff', moon: '0a0c1e 262e60 5a68b8 a4b2f6 dfe6ff ffffff', wind: '0a1a1a 1c4a48 3f9488 92dcc4 dcfff0 ffffff', nature: '07120c 14381e 2c7a38 6cc454 d4f58a fdfff0',
     blood: '0e0408 3a0a16 8e1426 e03a48 ff9c94 fff0ea', tech: '0e0c14 3a2a1a 8c5a1e f09a30 ffd884 fffbe6', shadow: '050409 181228 3c2e60 7a64ae c4b0f0 f6f0ff', sand: '150f0a 4a331c 96703c deb46a fbe6b0 fffdf0',
     Fury: '0c0507 3a0c12 981c18 f0502e ffb05c fff4d4', Calm: '05120f 0e3a34 1f8260 5cd68a c8f8b4 fbfff0', Mind: '060a1c 152a62 2a62c4 62a8ff bfe2ff ffffff', Body: '120b06 46280e a05a18 f59a38 ffd98c fffbea',
@@ -75,10 +78,10 @@ const RiftVFX = (() => {
     c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), I = x.createImageData(w, h), d = I.data, V = g.V, A = g.A, W = g.w;
     if (typeof p === 'string') { const L = lut(p); for (let y = 0, o = 0; y < h; y++) for (let q = (Y + y) * W + X, e = q + w; q < e; q++, o += 4) { const a = A[q]; if (a) { const v = V[q] * 3; d[o] = L[v]; d[o + 1] = L[v + 1]; d[o + 2] = L[v + 2]; d[o + 3] = a; } } }
     else { // a dragon: hide, wing skin and horn each take their own colors, and its own light is laid over them
-      const B = p.body, S = p.skin, H = p.horn, [r, gg, b] = p.glow, mw = g.mw;
+      const B = p.body, S = p.skin, H = p.horn, [r, gg, b] = p.glow, mw = g.mw, dim = /_fly$/.test(name) ? .74 : 1; // seen from above it catches all the light, so its hide is held back
       for (let y = 0, o = 0; y < h; y++) for (let xx = 0, q = (Y + y) * W + X; xx < w; xx++, q++, o += 4) {
         const m = ((Y + y) >> 1) * mw + ((X + xx) >> 1), gl = g.G[m], a = A[q]; if (!a && gl < 5) continue;
-        const v = V[q] * 3, ms = g.M[m] / 255, mh = g.N[m] / 255, mb = Math.max(0, 1 - ms - mh), e = gl / 255; let c0 = B[v] * mb + S[v] * ms + H[v] * mh, c1 = B[v + 1] * mb + S[v + 1] * ms + H[v + 1] * mh, c2 = B[v + 2] * mb + S[v + 2] * ms + H[v + 2] * mh;
+        const v0 = V[q], v = v0 * 3, vb = (v0 * dim | 0) * 3, ms = g.M[m] / 255, mh = g.N[m] / 255, mb = Math.max(0, 1 - ms - mh), e = gl / 255; let c0 = B[vb] * mb + S[v] * ms + H[v] * mh, c1 = B[vb + 1] * mb + S[v + 1] * ms + H[v + 1] * mh, c2 = B[vb + 2] * mb + S[v + 2] * ms + H[v + 2] * mh;
         const hot = e > .7 ? (e - .7) * 2.6 : 0, u = a / 255, al = Math.max(u, e * .9), f = al ? u / al : 0; // light outside the silhouette carries its own cover
         c0 = c0 * f + r * (1 - f); c1 = c1 * f + gg * (1 - f); c2 = c2 * f + b * (1 - f);
         d[o] = 255 - (255 - c0) * (1 - e * r / 255) + hot * (255 - r); d[o + 1] = 255 - (255 - c1) * (1 - e * gg / 255) + hot * (255 - gg); d[o + 2] = 255 - (255 - c2) * (1 - e * b / 255) + hot * (255 - b); d[o + 3] = al * 255;

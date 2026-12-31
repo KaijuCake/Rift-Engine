@@ -35,12 +35,13 @@ async function game(p) { const { w } = p; for (let i = 0; i < 60 && !w.__rift; i
   const thrown = [], run = (n, f) => { try { f(); } catch (e) { thrown.push(n + ': ' + e.message); } }, rect = { left: 300, top: 200, right: 360, bottom: 284, width: 60, height: 84 }, pt = { x: 330, y: 240 }, els = ['fire', 'frost', 'void', 'holy', 'storm', 'moon', 'wind', 'nature', 'blood', 'tech', 'shadow', 'sand', undefined];
   const styles = Object.keys(SC.SPELL); els.forEach((el, i) => styles.forEach(s => { for (const tg of [[rect], [], [rect, rect, rect]]) run(`${s}/${el}`, () => SC.SPELL[s]({ e: { c: 0 }, L: { A: '#ff5a47', B: '#fff', el }, tg, center: pt, from: { x: 80, y: 500 }, src: i % 2 ? rect : null })); }));
   for (const d of ['Fury', 'Calm', 'Mind', 'Body', 'Chaos', 'Order', 'Colorless', undefined]) for (const k of [1, 2]) run('arrive ' + d, () => SC.arrive(rect, d, k));
-  for (const f of Object.keys(SC.FIGHT)) run(f, () => SC.FIGHT[f](pt, { x: 400, y: 90 }, rect)); run('death', () => SC.death(rect, '#ff5a47')); run('wound', () => SC.wound(rect, 4)); run('voidPit', () => SC.voidPit(pt, rect)); run('voidBurst', () => SC.voidBurst(pt, rect));
+  for (const f of Object.keys(SC.FIGHT)) run(f, () => SC.FIGHT[f](pt, { x: 400, y: 90 }, rect)); run('death', () => SC.death(rect, '#ff5a47')); run('wound', () => SC.wound(rect, 4)); run('rim', () => SC.rim(300, 180)); run('brand', () => SC.brand(rect)); run('ripple', () => SC.ripple(rect, '#5fd38a', 1)); run('voidPit', () => SC.voidPit(pt, rect)); run('voidBurst', () => SC.voidBurst(pt, rect));
   const G = R.S.G, RB = w.RB, dr = RB.cards().filter(c => c.type === 'U' && (c.tags || []).includes('Dragon')); let n = 0;
   for (const c of dr) { const u = G.P[0].deck[n++], o = G.O[u]; o.c = c.i; o.zone = 'base'; run('dragon ' + c.name, () => { G.vfxN = (G.vfxN || 0) + 1; G.vfx = [{ id: G.vfxN, k: c.name === 'Elder Dragon' ? 'elder' : 'dragon', uid: u, by: 0 }]; R.renderGame(); }); }
   for (let i = 0; i < 60; i++) { await wait(200); if (i > 12 && !w.document.querySelector('.drgfx, .drgroar')) break; } ok(!thrown.length, `${styles.length} spell styles in ${els.length} elements, arrivals, attacks, deaths, the void and ${dr.length} dragons all play${thrown.length ? ': ' + thrown.slice(0, 4).join('; ') : ''}`);
   ok(!w.document.querySelector('#app .cd.landing'), 'no dragon card stays hidden after the landing'); ok(!w.document.querySelector('.drgfx'), 'nothing of the flight is left on the page');
   ok(!B.asked.some(u => /img\/fx/.test(u)), 'with Animations off no effect picture is fetched');
+  for (let i = errs.length; i--;) if (/3D renderer unavailable/.test(errs[i])) errs.splice(i, 1); // no 3D here
   ok(!errs.length, 'no page errors' + (errs.length ? ': ' + [...new Set(errs)].slice(0, 4).join(' || ') : ''));
   console.log(fails ? fails + ' failed' : 'all passed'); process.exit(fails ? 1 : 0);
 })();
