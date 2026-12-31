@@ -178,7 +178,7 @@ const seedOf = (r, i) => RV.hash(parseInt(r.id, 10) || 1, i + 1);
    grade below "good" never rests on one short run. cb(progress) after each result. Returns { stop }. */
 function analyse(r, cb) {
   let off = false; const todo = gradable(r).filter(i => !r.steps[i].r), jobs = []; const total = gradable(r).length; let first = todo.length, second = 0;
-  const cfg = r.n > 2 ? { look: 5, keep: 3, mid: 10, final: 80 } : {}, deep = r.n > 2 ? { look: 5, keep: 3, mid: 16, final: 240 } : { look: 12, mid: 30, final: 450 }, sure = r.n > 2 ? deep : { look: 10, mid: 20, final: 240 }; // a play that already looks far worse needs less to settle it
+  const cfg = r.n > 2 ? { look: 6, keep: 3, mid: 12, final: 100, finalTurns: 6 } : {}, deep = r.n > 2 ? { look: 6, keep: 3, mid: 16, final: 300 } : { look: 12, mid: 30, final: 450 }, sure = r.n > 2 ? deep : { look: 10, mid: 20, final: 240 }; // a play that already looks far worse needs less to settle it
   const tell = () => { if (!off && cb) cb({ total, left: first, second, done: total - first, over: first === 0 && second === 0 }); };
   const go = (i, c, again) => {
     const s = r.steps[i], j = work({ V: s.V, seat: r.seat, know: know(r), played: s.a, seed: seedOf(r, i) + (again ? 5e6 : 0), cfg: c }); jobs.push(j);
@@ -210,7 +210,7 @@ function curve(r) { const pts = []; r.steps.forEach((s, i) => { if (s.r && s.r.w
    a device with more cores gives a surer hint in the same time. Resolves to a report (review-words.js) or null. */
 function hint(G, seat, lst, ms) {
   const n = cores(), big = G.P.length > 2, job = { V: viewStr(G, seat), seat, know: { lists: lst ? { [seat]: lst } : {} }, seed: RV.hash(mark(G), 3),
-    cfg: Object.assign(big ? { look: 4, keep: 3, mid: 8, final: 60 * n, ms: ms || 5000 } : { look: 8, keep: 4, mid: 12 + 6 * n, midTurns: 4, final: 200 * n, finalTurns: 6, ms: ms || 3000 }, API.tune) };
+    cfg: Object.assign(big ? { look: 6, keep: 3, mid: 12, midTurns: 4, final: 100 * n, finalTurns: 6, ms: ms || 3500 } : { look: 8, keep: 4, mid: 12 + 6 * n, midTurns: 4, final: 200 * n, finalTurns: 6, ms: ms || 2200 }, API.tune) };
   let off = false, on = [];
   const ask = x => { const j = work(x, true); on.push(j); return j.promise.then(r => { if (off || r.stopped) throw null; if (!r.r) throw new Error(r.err || 'worker'); return r.r; }); };
   const promise = (async () => {
