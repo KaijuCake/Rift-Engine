@@ -19,10 +19,10 @@ const boot = async (reduce, saved) => {
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
-  let w = await boot(false), doc = w.document, R = w.__rift, S = R.S, RB = w.RB;
+  let w = await boot(false, 'moving'), doc = w.document, R = w.__rift, S = R.S, RB = w.RB;
   const click = sel => { const x = doc.querySelector(sel); if (!x) throw new Error('missing ' + sel); x.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); };
   const Homes = w.eval('RiftHomes'), leg = n => RB.cards().find(c => c.type === 'L' && c.dom.length === 2 && c.dom.includes(n[0]) && c.dom.includes(n[1]));
-  ok(S.home === 'moving' && !asked.length, 'Moving is the default, and the menu loads no scene');
+  ok(S.home === 'moving' && !asked.length, 'a saved Moving is kept, and the menu loads no scene');
   // every legend gets a painted place with its files on disk
   const L = RB.cards().filter(c => c.type === 'L'), bad = L.filter(c => { const p = Homes.pick(c.dom); return !['wide', 'tall'].every(s => ['base', 'glow', 'surge'].every(k => fs.existsSync(path + `img/homes/${p.place}-${s}-${k}.webp`))); });
   ok(L.length > 40 && !bad.length, `all ${L.length} legends have a scene on disk`);
@@ -55,10 +55,18 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); 
   S.layout = 'lanes'; R.renderGame(); await wait(10); ok(mine().parentElement.querySelector('.ln-row.me') && theirs().length === 1, 'the Lanes board has scenes too'); S.layout = 'classic';
   await play([A, B, L[0], L[5]], 'ffa'); ok(!!mine() && theirs().length === 3 && doc.querySelectorAll('.opps > .side').length === 3, 'four players: every seat has its own scene');
   R.nav('play'); await wait(10); ok(Homes.seats.size === 0, 'leaving the table lets go of the scenes');
-  // Off from the start: nothing is ever requested. Reduced motion: still by default
+  // Resetting the settings goes back to Off
+  S.home = 'moving'; open(); await wait(10); click('#sheetPn [data-act="setreset"]'); click('#sheetPn [data-act="setreset"]'); await wait(20); ok(S.home === 'off' && w.localStorage.getItem('rift.home') === '"off"', 'resetting the settings turns scenes off');
+  // Nothing saved, a new player or one who never touched the setting: Off, no art, and Settings shows it so. Then a pick is kept
+  asked.length = 0; w.close(); w = await boot(false); doc = w.document; R = w.__rift; S = R.S; RB = w.RB; await play([A, B], 'duel');
+  ok(S.home === 'off' && w.localStorage.getItem('rift.home') === null && doc.querySelector('.table > .side.me') && !doc.querySelector('.home, .homeframe') && !asked.length, 'Off is the default: a whole game on the plain table loads no scene art');
+  open(); await wait(10); ok(doc.querySelector('#sheetPn [data-act="home"][data-v="off"]').getAttribute('aria-pressed') === 'true', 'and Settings shows Off as chosen');
+  click('#sheetPn [data-act="home"][data-v="moving"]'); await wait(40); ok(doc.querySelector('.home.mine.moving') && w.localStorage.getItem('rift.home') === '"moving"', 'turning it on in Settings brings the scenes and saves the pick');
+  w.close(); w = await boot(false, 'still'); ok(w.__rift.S.home === 'still', 'a saved Still is kept');
+  // Off from the start: nothing is ever requested. Reduced motion: Moving is shown still
   asked.length = 0; w.close(); w = await boot(false, 'off'); doc = w.document; R = w.__rift; S = R.S; RB = w.RB; await play([A, B], 'duel');
   ok(doc.querySelector('.table') && !doc.querySelector('.home') && !asked.length, 'with Off saved, a whole game loads no scene art');
-  w.close(); w = await boot(true); doc = w.document; R = w.__rift; S = R.S; RB = w.RB; await play([A, B], 'duel');
+  w.close(); w = await boot(true, 'moving'); doc = w.document; R = w.__rift; S = R.S; RB = w.RB; await play([A, B], 'duel');
   ok(doc.querySelector('.home.mine.still') && !doc.querySelector('.home.moving'), 'a device that asks for less motion gets it still');
   console.log(fails ? fails + ' FAILED' : 'all passed', '· ERRORS', errs.length); errs.slice(0, 5).forEach(e => console.log(e));
   process.exit(fails || errs.length ? 1 : 0);
