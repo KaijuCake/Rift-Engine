@@ -1423,7 +1423,7 @@ function cardState(o) {
   if (P && P.pi === me && myTurnUI(G, me)) {
     if ((P.kind === 'target' || P.kind === 'equip' || P.kind === 'dmg') && (P.cands || []).includes(o.uid)) return S.picks.includes(o.uid) ? 'pick' : P.sameLocation && S.picks.length && !RB.sameLocation(o, G.O[S.picks[0]]) ? '' : 'tgt';
     if (P.kind === 'discard' && o.zone === 'hand' && o.own === me && discardOk(P, o)) return S.picks.includes(o.uid) ? 'pick discard-pick' : 'tgt';
-    if (P.kind === 'dest' && o.uid === P.uid) return 'pick';
+    if (P.kind === 'dest' && (P.uids || [P.uid]).includes(o.uid)) return 'pick';
     return '';
   }
   if (S.selMode && S.sel.includes(o.uid)) return 'sel';
@@ -1550,7 +1550,7 @@ function matParts(pi, objs, withGear) {
   const baseTot = base.some(o => C_(o).type === 'U' || o.oriU) ? `<span class="btot"> · ${baseMight} might</span>` : '';
   // a card moving a unit (Charm, Skyward Strike...) can send it to its own base: that base gets a button too, not just the bar
   const DP = G.pend && G.pend.kind === 'dest' && G.pend.pi === me && myTurnUI(G, me) ? G.pend : null, mv = DP && G.O[DP.uid];
-  const toBase = mv && mv.ctl === pi && DP.dests.includes('base') ? `<button class="btn pri godest" data-act="destc" data-v="base">Move ${esc(card(mv.c).name.split(',')[0])} here</button>` : '';
+  const toBase = mv && mv.ctl === pi && DP.dests.includes('base') ? `<button class="btn pri godest" data-act="destc" data-v="base">Move ${(DP.uids || []).length > 1 ? DP.uids.length + ' units' : esc(card(mv.c).name.split(',')[0])} here</button>` : '';
   const top = p.trash.length ? G.O[p.trash[p.trash.length - 1]] : null;
   const topImg = top && S.art && card(top.c) && card(top.c).img ? img(card(top.c), 160) : '';
   return {
@@ -1640,7 +1640,7 @@ function renderGame() {
   const atBf = (pi, i) => objs.filter(o => o.zone === 'bf' && o.ctl === pi && o.bf === i && !o.att);
   const tot = (pi, i) => atBf(pi, i).filter(o => (C_(o).type === 'U' || o.oriU) && !o.fd).reduce((s, o) => s + RB.might(G, o, RB.combatRole(G, o)), 0);
   const DP = G.pend && G.pend.kind === 'dest' && G.pend.pi === me && myTurnUI(G, me) ? G.pend : null;
-  const destHere = i => DP && DP.dests.some(d => String(d) === String(i)) ? `<button class="btn pri go" data-act="destc" data-v="${i}">Move ${esc(card(G.O[DP.uid].c).name.split(',')[0])} here</button>` : '';
+  const destHere = i => DP && DP.dests.some(d => String(d) === String(i)) ? `<button class="btn pri go" data-act="destc" data-v="${i}">Move ${(DP.uids || []).length > 1 ? DP.uids.length + ' units' : esc(card(G.O[DP.uid].c).name.split(',')[0])} here</button>` : '';
   const lanes = S.layout === 'lanes', LS = lanes ? '<span class="lslot" aria-hidden="true"></span>' : '';
   const bfUse = RB.bfAbilOptions && myTurnUI(G, me) ? RB.bfAbilOptions(G, me).map(x => x.bf) : [];
   const selTo = selDests(G, me);
@@ -4862,6 +4862,7 @@ document.addEventListener('click', async e => {
     if (P && P.pi === me && myTurnUI(G, me) && (((P.kind === 'target' || P.kind === 'equip') && (P.cands || []).includes(u)) || (P.kind === 'discard' && o.zone === 'hand' && o.own === me))) {
       const n = P.kind === 'equip' ? 1 : P.n;
       if (P.sameLocation && S.picks.length && !RB.sameLocation(o, G.O[S.picks[0]])) { toast('Choose units at the same location.'); return; }
+      if (P.sameCtl && S.picks.length && !S.picks.includes(u) && o.ctl !== G.O[S.picks[0]].ctl) { toast(`Choose units of one player: ${poss(G.names[G.O[S.picks[0]].ctl])}.`); return; }
       if (P.maxTotM !== undefined && !S.picks.includes(u) && S.picks.reduce((s, x) => s + RB.might(G, G.O[x]), RB.might(G, o)) > P.maxTotM) { toast(`That would go over ${P.maxTotM} total might.`); return; }
       if (S.picks.includes(u)) S.picks = S.picks.filter(x => x !== u); else { S.picks.push(u); if (S.picks.length > n) S.picks.shift(); }
       renderGame(); return;
@@ -5216,6 +5217,22 @@ if (/[?&]debug\b/.test(location.search) && /[?&]demo=showoff\b/.test(location.se
     const rc = d => RB.cards().find(c => c.type === 'R' && c.dom[0] === d).i;
     p.runes = ['Fury', 'Mind', 'Body', 'Order', 'Calm'].flatMap(d => Array(5).fill(0).map(() => ({ c: rc(d), exh: false })));
     renderGame(); toast('Demo: Show Off and Predict cards added to your hand');
+  }, 400);
+}
+// ?debug&demo=tricksy: Tricksy Tentacles and Bard, Mercurial in your hand with runes for both, two of your units at base,
+// four enemy units at the first battlefield (2, 3, 2 and 5 might)
+if (/[?&]debug\b/.test(location.search) && /[?&]demo=tricksy\b/.test(location.search)) {
+  const iv = setInterval(() => {
+    const G = S.G; if (!G || G.phase !== 'main' || RB.actor(G) !== 0 || G.turn !== 0 || G.pend) return;
+    clearInterval(iv);
+    const put = (c, pi, where) => { const q = G.P[pi], u = q.deck.pop(), o = G.O[u]; if (!c) return; o.c = c.i; o.own = pi; o.ctl = pi; o.exh = false; if (where === 'hand') { o.zone = 'hand'; q.hand.push(u); } else if (where === 'base') o.zone = 'base'; else { o.zone = 'bf'; o.bf = where; G.bfs[where].ctrl = pi; } };
+    const named = n => RB.cards().find(x => x.name === n), plain = m => RB.cards().find(x => x.type === 'U' && x.m === m && !(x.text || '').trim());
+    put(named('Tricksy Tentacles'), 0, 'hand'); put(named('Bard, Mercurial'), 0, 'hand');
+    put(plain(2), 0, 'base'); put(plain(3), 0, 'base');
+    [2, 3, 2, 5].forEach(m => put(plain(m), 1, 0)); G.bfs[1].ctrl = null;
+    const rc = d => RB.cards().find(c => c.type === 'R' && c.dom[0] === d).i;
+    G.P[0].runes = ['Calm', 'Mind'].flatMap(d => Array(5).fill(0).map(() => ({ c: rc(d), exh: false })));
+    renderGame(); toast('Demo: Tricksy Tentacles and Bard added to your hand');
   }, 400);
 }
 // ?debug&demo=3d: your Ahri and Yasuo are ready at base, enemy Darius and Jinx hold the first battlefield and Garen the second
