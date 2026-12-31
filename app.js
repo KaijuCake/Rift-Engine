@@ -4698,7 +4698,7 @@ document.addEventListener('keydown', e => {
     if (to !== undefined) { e.preventDefault(); setTab(ks[(to + ks.length) % ks.length]); return; }
   }
   if (e.key === 'Tab') {
-    const f = [...pn.querySelectorAll('button,input,select,a[href],[tabindex="0"]')].filter(x => !x.disabled && x.tabIndex >= 0), a = document.activeElement; if (!f.length) return;
+    const f = [...pn.querySelectorAll('button,input,select,a[href],[tabindex="0"]')].filter(x => !x.disabled && x.tabIndex >= 0 && (x.type !== 'radio' || x.checked)), a = document.activeElement; if (!f.length) return; // of a row of choices, Tab stops only at the picked one
     if (!pn.contains(a)) { e.preventDefault(); f[0].focus(); } else if (e.shiftKey && a === f[0]) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
   }
 });
