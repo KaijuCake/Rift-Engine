@@ -38,6 +38,8 @@
   .homeframe > .home, .homeframe.homed.act::before { inset: -2px -2px -6px; }
   .homeframe.homed .slot, .side.op.homed .slot { background: #050d1275; }
   .home.mine .home-art canvas { object-position: 50% 20%; }
+  /* an opponent's header covers the top of their scene here, so the sword, tree or star moves down into the base strip under it */
+  .home.theirs .home-art { top: 44%; -webkit-mask-image: linear-gradient(transparent, #000 16%); mask-image: linear-gradient(transparent, #000 16%); }
 }
 
 /* the three choices stay on one line in Settings */
