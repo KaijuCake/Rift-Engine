@@ -1,0 +1,215 @@
+/* Home scenes: the illustrated place behind each player's base and hand.
+
+   The legend's first domain picks the place, the second one its light and weather. Every place is one original
+   painting (made in tools/homes, no card art) saved as light layers that this file mixes in the browser:
+     sky   - the scene under plain white weather light, tinted here with the second domain's color
+     fire  - only the scene's own light: lava, lanterns, glowing mushrooms, the moon
+     surge - the same place at its most dramatic, for a player one point from winning
+   Each seat gets two stacked pictures (calm and bright) and a third once it is one point away. Motion is only a change
+   of opacity between them plus a small canvas of sparks, so nothing here lays out or repaints the board.
+
+   app.js calls RiftHomes.sync() after every render. Off (or an empty seat list) removes everything and loads nothing. */
+const RiftHomes = (() => {
+  const DIR = 'img/homes/';
+  const PLACES = { fury: { name: 'Volcano forge', wide: [2070, 900], tall: [900, 1395] }, calm: { name: 'Moonlit grove', wide: [2070, 900], tall: [900, 1395] } };
+  // Places still to be painted borrow the nearest one for now, in their own light.
+  const HOME = { Fury: 'fury', Calm: 'calm', Body: 'fury', Order: 'fury', Mind: 'calm', Chaos: 'calm' };
+  const DRAWN = { Fury: 1, Calm: 1 };
+  const LIGHT = {
+    Fury: { tint: [255, 128, 104], w: .62, spark: '#ff8a3c', kind: 'ember' },
+    Calm: { tint: [112, 236, 178], w: .66, spark: '#9dffc4', kind: 'leaf' },
+    Mind: { tint: [120, 176, 255], w: .8, spark: '#a9d2ff', kind: 'star' },
+    Body: { tint: [255, 178, 104], w: .72, spark: '#ffd08a', kind: 'pollen' },
+    Chaos: { tint: [182, 124, 255], w: .78, spark: '#cda2ff', kind: 'rain' },
+    Order: { tint: [255, 226, 142], w: .7, spark: '#ffe9a6', kind: 'gold' },
+    none: { tint: [196, 210, 220], w: .66, spark: '#dfeaf0', kind: 'star' },
+  };
+  const OWN = { fury: { spark: '#ff9a45', kind: 'ember' }, calm: { spark: '#c9ff9a', kind: 'firefly' } };
+  const seats = new Map(), files = new Map();
+  let raf = 0, last = 0, wake = null;
+
+  function pick(doms) {
+    const d = (doms || []).filter(x => LIGHT[x]);
+    // a painted place wins over a borrowed one, so a Mind and Calm legend gets the real grove
+    const first = d.find(x => DRAWN[x]) || d[0], second = d.find(x => x !== first) || first;
+    return { place: HOME[first] || 'calm', light: second || 'none' };
+  }
+  function file(name) {
+    if (!files.has(name)) files.set(name, new Promise((ok, no) => {
+      const im = new Image(); im.decoding = 'async';
+      im.onload = () => ok(im); im.onerror = () => { files.delete(name); no(new Error(name)); };
+      im.src = DIR + name + '.webp';
+    }));
+    return files.get(name);
+  }
+  // one picture from the layers: sky in the second domain's color, then the scene's own light, then the surge
+  function paint(cv, L, light, k) {
+    const x = cv.getContext('2d'); if (!x) return false;
+    const w = cv.width, h = cv.height, t = light.tint.map(v => Math.round(v * light.w * k.sky));
+    x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.drawImage(L.sky, 0, 0, w, h);
+    x.globalCompositeOperation = 'multiply'; x.fillStyle = `rgb(${t})`; x.fillRect(0, 0, w, h);
+    x.globalCompositeOperation = 'screen';
+    x.globalAlpha = Math.min(1, k.fire); x.drawImage(L.fire, 0, 0, w, h);
+    if (k.fire > 1) { x.globalAlpha = k.fire - 1; x.drawImage(L.fire, 0, 0, w, h); }
+    if (k.surge) { x.globalAlpha = k.surge; x.drawImage(L.surge, 0, 0, w, h); }
+    x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+    return true;
+  }
+  const el = (tag, cls, to) => { const e = document.createElement(tag); e.className = cls; to.appendChild(e); return e; };
+  function make(key) {
+    const root = document.createElement('div'); root.className = 'home'; root.setAttribute('aria-hidden', 'true');
+    const art = el('div', 'home-art', root), low = el('canvas', 'home-low', art), high = el('canvas', 'home-high', art), top = el('canvas', 'home-top', art);
+    const spark = el('canvas', 'home-spark', root); el('div', 'home-shade', root);
+    return { key, root, art, low, high, top, spark, sig: '', ready: false, topSig: '', anims: [], ps: [], score: null, near: false, box: [0, 0], burst: 0 };
+  }
+  async function dress(h) {
+    const [bw, bh] = h.box, P = PLACES[h.place]; if (!bw || !bh) return;
+    const shape = bw / bh < 1.15 ? 'tall' : 'wide', [aw, ah] = P[shape], scale = Math.max(bw / aw, bh / ah) * Math.min(2, window.devicePixelRatio || 1);
+    const q = Math.min(1, [.4, .55, .75, 1].find(v => v >= scale * .92) || 1), w = Math.round(aw * q), ht = Math.round(ah * q);
+    const sig = [h.place, h.light, shape, q].join(), pre = h.place + '-' + shape + '-';
+    if (sig !== h.sig) {
+      h.sig = sig; h.topSig = '';
+      try {
+        const [sky, fire] = await Promise.all([file(pre + 'sky'), file(pre + 'fire')]);
+        if (h.sig !== sig || !seats.has(h.key)) return;
+        const L = { sky, fire }, light = LIGHT[h.light];
+        for (const c of [h.low, h.high]) { c.width = w; c.height = ht; }
+        if (!paint(h.low, L, light, { sky: .82, fire: .74 }) || !paint(h.high, L, light, { sky: 1.06, fire: 1.3 })) return;
+        h.ready = true; mark(h);
+      } catch (e) { if (h.sig === sig) h.sig = ''; return; } // offline or missing file: the plain table stays
+    }
+    if (h.near && h.ready && h.topSig !== sig) {
+      h.topSig = sig;
+      try {
+        const [sky, fire, surge] = await Promise.all([file(pre + 'sky'), file(pre + 'fire'), file(pre + 'surge')]);
+        if (h.sig !== sig || !seats.has(h.key)) return;
+        h.top.width = w; h.top.height = ht;
+        paint(h.top, { sky, fire, surge }, LIGHT[h.light], { sky: 1, fire: 1.1, surge: .92 }); h.root.classList.add('near'); level(h);
+      } catch (e) { h.topSig = ''; }
+    }
+  }
+  const mark = h => { h.root.classList.toggle('ready', h.ready); if (h.frame) h.frame.classList.toggle('homed', h.ready); };
+  // how bright the place is: it warms up with every point
+  function level(h) {
+    const k = h.target ? Math.min(1, h.score / h.target) : 0, base = .16 + .52 * k;
+    h.root.style.setProperty('--glow', base.toFixed(3)); h.root.classList.toggle('near', h.near && h.topSig === h.sig);
+    h.anims.forEach(a => { try { a.cancel(); } catch (e) {} }); h.anims = [];
+    if (!h.moving) return;
+    const run = (n, frames, opt) => { try { const a = n.animate(frames, Object.assign({ iterations: Infinity, easing: 'ease-in-out' }, opt)); if (a) h.anims.push(a); } catch (e) {} };
+    // firelight wavers, moonlight breathes; the picture itself drifts a few pixels
+    const f = h.place === 'fury' ? [0, .13, .04, .17, .07, .2, .03, .11, 0] : [0, .1, .16, .08, 0];
+    run(h.high, f.map(v => ({ opacity: Math.min(1, base + v) })), { duration: h.place === 'fury' ? 3400 : 9000 });
+    run(h.top, [.74, 1, .82, .95, .74].map(o => ({ opacity: o })), { duration: h.place === 'fury' ? 2600 : 5200 });
+    run(h.art, [{ transform: 'scale(1.035) translate(-.7%,.3%)' }, { transform: 'scale(1.035) translate(.7%,-.5%)' }], { duration: 26000, direction: 'alternate' });
+  }
+
+  /* ---- sparks: embers, fireflies, leaves, stars, pollen, rain and gold, drawn from small ready-made sprites */
+  const sprites = {};
+  function sprite(kind, col) {
+    const key = kind + col; if (sprites[key]) return sprites[key];
+    const c = document.createElement('canvas'), x = (c.width = c.height = 32, c.getContext('2d')); if (!x) return null;
+    if (kind === 'leaf') { x.fillStyle = col; x.beginPath(); x.moveTo(4, 16); x.quadraticCurveTo(16, 4, 28, 16); x.quadraticCurveTo(16, 24, 4, 16); x.fill(); x.strokeStyle = '#0006'; x.beginPath(); x.moveTo(6, 16); x.lineTo(27, 16); x.stroke(); }
+    else { const g = x.createRadialGradient(16, 16, 0, 16, 16, 16); g.addColorStop(0, '#fff'); g.addColorStop(.16, col); g.addColorStop(.4, col + '55'); g.addColorStop(1, col + '00'); x.fillStyle = g; x.fillRect(0, 0, 32, 32); }
+    return (sprites[key] = c);
+  }
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  function born(h, kind, col, p, first) {
+    const [w, ht] = h.box; Object.assign(p, { kind, col, t: 0, ph: rnd(0, 6.3), x: rnd(0, w) });
+    if (kind === 'ember') Object.assign(p, { y: ht * rnd(.35, 1.02), vx: rnd(-6, 12), vy: rnd(-46, -16), s: rnd(3, 9), life: rnd(2.5, 6) });
+    else if (kind === 'firefly') Object.assign(p, { y: ht * rnd(.2, .95), vx: rnd(-9, 9), vy: rnd(-6, 6), s: rnd(7, 15), life: rnd(4, 9) });
+    else if (kind === 'leaf') Object.assign(p, { y: -8, vx: rnd(8, 26), vy: rnd(14, 30), s: rnd(6, 12), life: ht / 16 });
+    else if (kind === 'rain') Object.assign(p, { y: rnd(-ht, 0), vx: -70, vy: rnd(420, 620), s: rnd(9, 20), life: 4 });
+    else if (kind === 'gold') Object.assign(p, { y: -6, vx: rnd(-6, 6), vy: rnd(10, 26), s: rnd(3, 8), life: ht / 12 });
+    else Object.assign(p, { y: ht * rnd(.02, .9), vx: rnd(-5, 5), vy: rnd(-4, 3), s: rnd(3, 9), life: rnd(4, 9) });
+    if (first) { p.t = rnd(0, p.life * .8); p.x += p.vx * p.t; p.y += kind === 'rain' ? 0 : p.vy * p.t; }
+    return p;
+  }
+  const crowd = h => { const area = h.box[0] * h.box[1], base = Math.min(h.mine ? 54 : 16, area / (h.mine ? 8200 : 13000)); return Math.round(base * (innerWidth < 700 ? .6 : 1) * (h.near ? 1.7 : 1)); };
+  function draw(h, dt) {
+    const cv = h.spark, x = cv.getContext('2d'), [w, ht] = h.box; if (!x || !w) return;
+    if (cv.width !== w || cv.height !== ht) { cv.width = w; cv.height = ht; }
+    const n = crowd(h) + h.burst, own = OWN[h.place], light = LIGHT[h.light], same = own.kind === light.kind;
+    while (h.ps.length < n) { const second = !same && h.ps.length % 5 > 2; h.ps.push(born(h, second ? light.kind : own.kind, second ? light.spark : own.spark, { second }, true)); }
+    if (h.ps.length > n) h.ps.length = n;
+    x.clearRect(0, 0, w, ht);
+    for (const p of h.ps) {
+      p.t += dt; p.x += (p.vx + (p.kind === 'rain' ? 0 : Math.sin(p.t * 1.7 + p.ph) * (p.kind === 'leaf' ? 22 : 9))) * dt; p.y += (p.vy + (p.kind === 'firefly' ? Math.cos(p.t * 1.3 + p.ph) * 9 : 0)) * dt;
+      if (p.t > p.life || p.y > ht + 24 || (p.vy < 0 && p.y < -12)) { born(h, p.kind, p.col, p); continue; }
+      const u = p.t / p.life, fade = Math.min(1, u * 5, (1 - u) * 3);
+      if (p.kind === 'rain') { x.globalCompositeOperation = 'source-over'; x.globalAlpha = .2; x.strokeStyle = p.col; x.beginPath(); x.moveTo(p.x, p.y); x.lineTo(p.x - p.s * .16, p.y + p.s); x.stroke(); continue; }
+      const im = sprite(p.kind, p.col); if (!im) return;
+      if (p.kind === 'leaf') { x.globalCompositeOperation = 'source-over'; x.globalAlpha = .62 * fade; x.save(); x.translate(p.x, p.y); x.rotate(p.t * 1.1 + p.ph); x.scale(1, .45 + .5 * Math.abs(Math.sin(p.t * 1.9 + p.ph))); x.drawImage(im, -p.s / 2, -p.s / 2, p.s, p.s); x.restore(); continue; }
+      x.globalCompositeOperation = 'lighter';
+      x.globalAlpha = fade * (p.kind === 'firefly' ? .25 + .6 * Math.pow(Math.max(0, Math.sin(p.t * 1.4 + p.ph)), 2) : p.kind === 'star' ? .3 + .45 * Math.abs(Math.sin(p.t * 1.1 + p.ph)) : .75);
+      x.drawImage(im, p.x - p.s / 2, p.y - p.s / 2, p.s, p.s);
+    }
+    x.globalAlpha = 1;
+  }
+  function tick(t) {
+    raf = requestAnimationFrame(tick); if (document.hidden || t - last < 32) return;
+    const dt = Math.min(.08, (t - last) / 1000); last = t;
+    for (const h of seats.values()) if (h.moving && h.ready && h.shown) { draw(h, dt); if (h.burst) h.burst = Math.max(0, h.burst - dt * 26 | 0); }
+  }
+  const pump = () => { const go = [...seats.values()].some(h => h.moving); if (go && !raf) { last = 0; raf = requestAnimationFrame(tick); } else if (!go && raf) { cancelAnimationFrame(raf); raf = 0; } };
+  function measure(h) {
+    const w = h.root.clientWidth, ht = h.root.clientHeight; h.shown = w > 0 && ht > 0; // a phone hides the opponents you aren't looking at
+    if (h.shown) { h.box = [w, ht]; dress(h); }
+  }
+  const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(list => { for (const e of list) for (const h of seats.values()) if (h.root === e.target) measure(h); });
+
+  function drop(h) { if (watch) watch.unobserve(h.root); h.anims.forEach(a => { try { a.cancel(); } catch (e) {} }); h.root.remove(); for (const c of [h.low, h.high, h.top, h.spark]) c.width = c.height = 0; seats.delete(h.key); }
+  function clear() { for (const h of [...seats.values()]) drop(h); files.clear(); pump(); }
+
+  /* sync({ mode, gid, seats: [{ pi, mine, doms, score, target, side, hand, act }] })
+     side is the player's section on the board; for your own seat, hand is the hand below it and both share one scene. */
+  function sync(o) {
+    if (!o || o.mode === 'off' || !o.seats || !o.seats.length) { if (seats.size) clear(); return; }
+    const keep = new Set();
+    for (const s of o.seats) {
+      if (!s.side) continue;
+      const key = o.gid + ':' + s.pi; keep.add(key);
+      let h = seats.get(key); const fresh = !h; if (fresh) { h = make(key); seats.set(key, h); if (watch) watch.observe(h.root); }
+      const p = pick(s.doms), moving = o.mode === 'moving', was = h.score, near = s.target > 0 && s.score >= s.target - 1;
+      const change = fresh || h.moving !== moving || h.place !== p.place || h.light !== p.light || was !== s.score || h.near !== near;
+      if (h.place !== p.place || h.light !== p.light) h.ps = [];
+      Object.assign(h, p, { mine: !!s.mine, moving, score: s.score, target: s.target, near });
+      h.root.className = `home ${h.mine ? 'mine' : 'theirs'} ${moving ? 'moving' : 'still'}${h.ready ? ' ready' : ''}`; h.root.dataset.place = p.place; h.root.dataset.light = p.light;
+      // put the scene behind the seat: your base and hand share a frame, an opponent's section is its own frame
+      if (s.hand) { const f = document.createElement('div'); f.className = 'homeframe' + (s.act ? ' act' : ''); s.side.before(f); f.append(h.root, s.side, s.hand); h.frame = f; }
+      else { s.side.prepend(h.root); h.frame = s.side; }
+      mark(h); if (change) level(h);
+      if (!fresh && moving && was !== null && s.score > was) { // a point: the whole place flares, then settles a little brighter
+        h.burst = h.mine ? 40 : 14;
+        try { h.high.animate([{ opacity: 1 }, { opacity: 1, offset: .25 }, { opacity: .3 }], { duration: 1700, easing: 'ease-out' }); } catch (e) {}
+      }
+      if (change && h.shown) dress(h);
+      if (!moving && h.spark.width) h.spark.width = h.spark.height = 0;
+    }
+    for (const h of [...seats.values()]) if (!keep.has(h.key)) drop(h);
+    pump();
+    // sizes are known once the board has laid out; without an observer, measure on the next frame
+    if (!watch) { clearTimeout(wake); wake = setTimeout(() => seats.forEach(measure), 0); }
+  }
+  return { sync, clear, pick, seats, files, PLACES };
+})();
+
+/* ?debug&demo=home[&me=Fury,Chaos][&op=Calm,Order][&pts=7][&oppts=3][&n=4][&units=3][&home=still]: opens a table on two chosen homes,
+   for looking at the art. Uses the same ?debug hook as the other demos in app.js. */
+if (/[?&]debug\b/.test(location.search) && /[?&]demo=home\b/.test(location.search)) (() => {
+  const q = new URLSearchParams(location.search), num = (k, d) => q.has(k) ? +q.get(k) : d;
+  const iv = setInterval(() => {
+    const R = window.__rift, RB = window.RB; if (!R || !RB || !RB.cards || !RB.cards().length) return; clearInterval(iv);
+    const S = R.S, leg = (k, d) => { const w = (q.get(k) || d).split(','), all = RB.cards().filter(c => c.type === 'L'); return all.find(c => w.length > 1 ? c.dom.length === 2 && w.every(x => c.dom.includes(x)) : c.dom.includes(w[0])) || all[0]; };
+    const others = ['Mind,Chaos', 'Body,Order'], n = Math.max(2, Math.min(4, num('n', 2))), legs = [leg('me', 'Fury,Mind'), leg('op', 'Calm,Chaos'), ...others.map(d => leg('', d))].slice(0, n);
+    if (q.has('home')) S.home = q.get('home');
+    R.startGame(legs.map((l, k) => RB.buildStarter(l.i, k + 3)), ['You', 'Bot', 'Rowan', 'Sage'].slice(0, n), Array(n).fill(false), n === 2 ? 'duel' : 'ffa', { first: 0, pickBfs: false });
+    S.mode = 'bot'; S.coverFor = 0;
+    const G = S.G; for (let k = 0; k < 40 && G.pend; k++) RB.act(G, G.pend.pi, { t: 'answer', uids: [], auto: true });
+    const units = RB.cards().filter(c => c.type === 'U' && c.img && c.might >= 2);
+    G.P.forEach((p, pi) => {
+      for (let k = 0; k < num('units', 2) && p.deck.length; k++) { const o = G.O[p.deck.pop()], mine = units.filter(c => c.dom.some(d => legs[pi].dom.includes(d))); o.c = mine[(k * 37 + pi * 11) % mine.length].i; o.zone = 'base'; o.own = o.ctl = pi; o.exh = false; }
+      const pts = num(pi ? 'oppts' : 'pts', 0); p.pts = pts; if (G.teamPts) G.teamPts[G.teams ? G.teams[pi] : pi] = pts;
+    });
+    S.cover = false; S.rollUntil = 0; G.names[0] = 'You'; R.nav('game');
+  }, 150);
+})();

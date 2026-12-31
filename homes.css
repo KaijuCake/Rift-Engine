@@ -1,0 +1,41 @@
+/* Home scenes (homes.js). The board keeps its plain look until a scene has loaded: every change below hangs on .homed. */
+.home { position: absolute; inset: 0; overflow: hidden; border-radius: 16px; pointer-events: none; opacity: 0; contain: strict; }
+.home.ready { opacity: 1; }
+.home-art, .home-shade, .home-art canvas, .home-spark { position: absolute; inset: 0; width: 100%; height: 100%; }
+.home-art canvas { object-fit: cover; object-position: 50% 34%; }
+.home.theirs .home-art canvas { object-position: 50% 12%; }
+.home.moving .home-art { transform: scale(1.035); will-change: transform; }
+.home-high { opacity: var(--glow, .2); }
+.home.moving .home-high, .home.moving .home-top { will-change: opacity; }
+.home-top { opacity: 0; visibility: hidden; }
+.home.near .home-top { opacity: .88; visibility: visible; }
+.home-shade { background: radial-gradient(ellipse 75% 95% at 50% 45%, transparent 40%, #03080c8c 108%), linear-gradient(#04090d59, #04090d26 40%, #04090d4d); }
+.home.theirs .home-shade { background: linear-gradient(#04090d9c, #04090d7a 60%, #04090d94); }
+
+.homeframe { position: relative; display: flex; flex-direction: column; gap: 6px; border-radius: 16px; }
+.homeframe > .home { inset: -2px -4px -12px; }
+.side.op.homed > :not(.home) { position: relative; }
+.homed { --mute: #d3e0dc; }
+
+/* glass over the picture, so cards, numbers and buttons keep their contrast */
+.homeframe.homed > .side.me { background: none; }
+.homeframe.homed .slot, .side.op.homed .slot { background: #050d129e; border-color: #ffffff2e; box-shadow: inset 0 1px 0 #ffffff14; }
+.homeframe.homed .slot.base { background: linear-gradient(#050d1266, #050d1238); }
+.homeframe.homed .slot.base.destok { border-color: var(--acc); }
+.side.op.homed .mat .slot.base { background: #050d1261; }
+.homed .slot > label, .homed .slot .empty-hint, .homed .rlab { color: #e6efec; text-shadow: 0 1px 2px #000, 0 0 6px #000c; }
+.homed .slot .empty-hint { justify-self: start; padding: 5px 10px; border-radius: 8px; background: #050d12a6; }
+.game .homed .hud, .game .homed .ln-hero .hud { background: none; border-color: transparent; }
+.homed .hud, .homed .runerow { text-shadow: 0 1px 3px #000, 0 0 8px #000a; }
+.game .table:not(.lanes) .homed .hud, .game .table:not(.lanes) .homed .runerow { background: linear-gradient(90deg, #050d12c7, #050d1299 45%, #050d1266); border-radius: 9px; }
+.lanes .homed .ln-hero { background: linear-gradient(160deg, color-mix(in srgb, var(--sc) 20%, #071216d9), #071216c4); }
+.game .homeframe.homed .handbar { background: none; border-color: transparent; }
+
+/* whose turn: your ring goes around the whole home */
+.homeframe.homed > .side.me.act { box-shadow: none; animation: none; }
+.homeframe.homed.act > .home { box-shadow: 0 0 0 2px var(--acc); }
+.homeframe.homed.act::before { content: ""; position: absolute; inset: -2px -4px -12px; border-radius: 16px; pointer-events: none; box-shadow: 0 0 0 2px var(--acc), 0 0 26px color-mix(in srgb, var(--acc) 40%, transparent); }
+@media (max-width: 700px) {
+  .homeframe > .home { inset: -2px -4px -6px; }
+  .home.mine .home-art canvas { object-position: 50% 30%; }
+}

@@ -18,7 +18,7 @@ function savedBotDelay() {
   return legacy === 1400 || legacy === 2800 ? BOT_DELAY_MAX : botDelay(legacy);
 }
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: savedBotDelay(), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: savedBotDelay(), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), home: store.get('home', 'moving'), score: store.get('score', 'rift'), tilt: store.get('tilt', true), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), pts: store.get('pts', 'std'), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   opponentView: null, preview: null, previewName: '', importText: '', tempDeck: null, deckTab: store.get('decktab', 'build'), bd: null, gl: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
@@ -208,6 +208,7 @@ function render() {
   closeTools();
   laneHide();
   if (M3DX.mod) M3DX.mod.clear();
+  homeSync(); // away from the table: let go of the scenes
   const app = $('#app');
   if (S.view === 'decks') app.innerHTML = viewDecks();
   else if (S.view === 'community') app.innerHTML = viewComm();
@@ -1530,6 +1531,7 @@ function renderGame() {
   </div><aside class="side-log" aria-label="Card history and game log">${sideHtml()}</aside></div>
   ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   const ph = performance.now(); document.documentElement.style.setProperty('--ph12', `-${(ph % 1200).toFixed(0)}ms`); document.documentElement.style.setProperty('--ph14', `-${(ph % 1400).toFixed(0)}ms`);
+  homeSync();
   restoreScrolls(scrolls);
   if (cycleFocused) $('[data-act="cycleopponent"]')?.focus({ preventScroll: true });
   const dice = $('#app .dice');
@@ -1585,6 +1587,16 @@ function chime(kind) {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(kind === 'turn' ? 0.12 : 0.1, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
     o.connect(g); g.connect(bus('alert')); o.start(t); o.stop(t + 0.35);
   });
+}
+/* the illustrated home behind each player's base and hand (homes.js): their legend's domains pick it, their score lights it */
+const homeMode = () => S.home === 'off' ? 'off' : S.home === 'still' || RM() ? 'still' : 'moving';
+function homeSync() {
+  if (typeof RiftHomes === 'undefined') return;
+  const G = S.G, live = G && S.view === 'game', table = live && document.querySelector('#app .table');
+  if (!table || homeMode() === 'off') { RiftHomes.clear(); return; }
+  const me = S.me, sides = [...table.querySelectorAll('.side.op')], order = G.P.length === 2 ? [others(G, me)[0]] : others(G, me);
+  const seat = (pi, side, hand) => { const L = G.O[G.P[pi].legend]; return { pi, side, hand, mine: pi === me, doms: L ? card(L.c).dom : [], score: scoreOf(G, pi), target: G.target || RB.WIN, act: G.win === null && G.phase === 'main' && G.turn === pi }; };
+  RiftHomes.sync({ mode: homeMode(), gid: G.gid, seats: [seat(me, table.querySelector('.side.me'), table.querySelector('.handbar')), ...order.map((q, k) => seat(q, sides[k]))] });
 }
 /* the strip at the top of the table: whose turn, the clock, who must answer, and the last few cards played */
 function turnbarHtml() {
@@ -3660,7 +3672,7 @@ function lnSnd(big) {
 }
 addEventListener('resize', () => { if (S.view === 'game') { logBottom(); laneSync(); } });
 function syncMotionPreference() {
-  if (S.G && S.view === 'game') { m3dSync(); laneSync(); }
+  if (S.G && S.view === 'game') { rerenderForSettings(); m3dSync(); laneSync(); }
 }
 motionPreference?.addEventListener?.('change', syncMotionPreference);
 
@@ -4375,6 +4387,7 @@ function settingsHtml() {
   <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
   <div class="setrow"><span>Score display <small class="muted">${S.score === 'lane' ? 'In 1v1 on a wide screen, each side sends a minion down a lane in the space beside the board, taking a tower, inhibitor or the nexus for every point. Elsewhere it shows inhibitors.' : S.score === 'simple' ? 'A plain row of points.' : 'Each point is an inhibitor, and the last one is the nexus.'}</small></span><span class="chips" role="group" aria-label="Score display">${[['rift', 'Inhibitors'], ['simple', 'Simple'], ['lane', 'Minion lane']].map(([v, t]) => `<button class="chip" data-act="score" data-v="${v}" aria-pressed="${S.score === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>Battlefield look <small class="muted">Terrain adds arena markings and weather to the illustration. Tap a battlefield to read its card.</small></span><span class="chips" role="group" aria-label="Battlefield look">${[[true, 'Terrain'], [false, 'Card art']].map(([v, t]) => `<button class="chip" data-act="terrain" data-v="${v ? 1 : 0}" aria-pressed="${(S.terrain !== false) === v}">${t}</button>`).join('')}</span></div>
+  <div class="setrow"><span>Home scenes <small class="muted">${S.home === 'off' ? 'Bases and hands sit on the plain table.' : S.home !== 'still' && RM() ? 'Shown still, because animations are off here or on your device.' : 'A place behind each base and hand, chosen by the legend’s domains. It lights up as that player scores.'}</small></span><span class="chips" role="group" aria-label="Home scenes">${[['moving', 'Moving'], ['still', 'Still'], ['off', 'Off']].map(([v, t]) => `<button class="chip" data-act="home" data-v="${v}" aria-pressed="${S.home === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>3D unit models${M3DX.nogl ? '<small class="muted">3D is unavailable in this browser.</small>' : ''}</span><span class="chips" role="group" aria-label="3D unit models">${[[true, 'On'], [false, 'Off']].map(([v, t]) => `<button class="chip" data-act="m3d" data-v="${v ? 1 : 0}" aria-pressed="${(S.m3d !== false) === v}">${t}</button>`).join('')}</span></div>
   <div class="setrow"><span>Cards others play pop up <small class="muted">${S.revpos === 'side' ? 'Shown above the buttons, under the log on wide screens.' : 'Shown big in the middle of the screen.'}</small></span><span class="chips" role="group" aria-label="Where played cards pop up">${[['middle', 'In the middle'], ['side', 'Above the buttons']].map(([v, t]) => `<button class="chip" data-act="revpos" data-v="${v}" aria-pressed="${(S.revpos || 'middle') === v}">${t}</button>`).join('')}</span></div>
   <h3 class="set-h">Gameplay</h3>
@@ -4765,15 +4778,16 @@ document.addEventListener('click', async e => {
     case 'sndtest': { if (!audio()) { toast('Sound is off or the volume is at 0'); return; } if (t.dataset.k === 'alert') chime('turn'); else sfxScore(false); return; }
     case 'tipreset': S.tipSeen = []; store.set('tipseen', []); toast(S.coach ? 'Tips will show again as things come up' : 'Tips will show again once you turn on Tips while I play'); return;
     case 'score': S.score = ['rift', 'simple', 'lane'].includes(t.dataset.v) ? t.dataset.v : 'rift'; store.set('score', S.score); if (S.G && S.view === 'game') render(); refreshSettings(); return;
+    case 'home': S.home = ['still', 'off'].includes(t.dataset.v) ? t.dataset.v : 'moving'; store.set('home', S.home); rerenderForSettings(); refreshSettings(); return;
     case 'terrain': S.terrain = t.dataset.v === '1'; store.set('terrain', S.terrain); if (S.G && S.view === 'game') renderGame(); refreshSettings(); return;
     case 'm3d': S.m3d = t.dataset.v === '1'; store.set('m3d', S.m3d); if (S.G && S.view === 'game') m3dSync(); refreshSettings(); return;
     case 'revpos': S.revpos = t.dataset.v === 'side' ? 'side' : 'middle'; store.set('revpos', S.revpos); document.querySelectorAll('.playrev').forEach(x => x.remove()); refreshSettings(); return;
     case 'logtog': { S.logOpen = !S.logOpen; store.set('logopen', S.logOpen); document.querySelectorAll('.side-log').forEach(x => { x.innerHTML = sideHtml(); }); if (S.sheet && S.sheetKind === 'log') openLog(); logBottom(); return; }
     case 'setreset': {
       if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
-      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: BOT_DELAY_DEFAULT });
+      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, home: 'moving', tilt: true, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: BOT_DELAY_DEFAULT });
       S.art = S.artPref && S.artOk;
-      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['botPaceMs', BOT_DELAY_DEFAULT]].forEach(([k, v]) => store.set(k, v));
+      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['home', 'moving'], ['tilt', true], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['botPaceMs', BOT_DELAY_DEFAULT]].forEach(([k, v]) => store.set(k, v));
       setVolumes(); scheduleBot(); render(); refreshSettings(); toast('Settings restored'); return;
     }
     case 'logsheet': openLog(t.dataset.v === 'log'); return;
