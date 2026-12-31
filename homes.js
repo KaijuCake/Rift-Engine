@@ -1,8 +1,8 @@
 /* Home scenes: the illustrated place behind each player's base and hand.
 
-   The legend's first domain picks the place, the second one its light and weather. Every place is one original flat
-   illustration (drawn in tools/homes and kept as layers in Figma, no card art) saved as light layers that this file mixes:
-     base  - the scene in its drawn colors, relit here with the second domain's palette
+   The legend's first domain picks the place, the second one its light and weather. Every place is one original
+   painting (made in tools/homes/paint, no card art) saved as light layers that this file mixes:
+     base  - the scene in its painted colors, relit here with the second domain's palette
      glow  - only the scene's own light: lava, lanterns, glowing mushrooms, the moon
      surge - extra light for a player one point from winning
    Each seat gets two stacked pictures (calm and bright) and a third once it is one point away. Motion is only a change
@@ -82,7 +82,7 @@ const RiftHomes = (() => {
       try {
         const [base, glow] = await Promise.all([file(pre + 'base'), file(pre + 'glow')]);
         if (h.sig !== sig || !seats.has(h.key)) return;
-        const lit = relight(base, w, ht, LIGHT[h.light], h.light === NATIVE[h.place] ? .8 : .5), L = { base: lit, glow }; if (!lit) return;
+        const lit = relight(base, w, ht, LIGHT[h.light], h.light === NATIVE[h.place] ? .92 : .62), L = { base: lit, glow }; if (!lit) return;
         for (const c of [h.low, h.high]) { c.width = w; c.height = ht; }
         if (!paint(h.low, L, { base: .74, glow: .9 }) || !paint(h.high, L, { base: 1, glow: 1 })) return;
         h.ready = true; mark(h);

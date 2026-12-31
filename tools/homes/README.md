@@ -1,5 +1,15 @@
 # Home scenes
 
+`paint/` makes the pictures the site shows: Fury (a mountain-sized sword chained in a volcano) and Calm (the oldest tree, in still water).
+Each scene is laid in by hand-placed shapes, lit from one strong source, then repainted stroke by stroke (`brush.py`).
+Needs Python with numpy, scipy, opencv-python-headless and numba.
+
+    mkdir -p out && python3 run.py fury wide      # also: fury tall, calm wide, calm tall; writes out/*-{base,glow,surge,final}.png
+
+Save base (quality 84), glow (80) and a half-size surge (72) as webp in `img/homes/`.
+
+The earlier flat version, also kept as layers in Figma, is made by the .mjs files here:
+
 Flat vector illustrations for the places behind each base and hand. All shapes are our own: no card art, no image generator.
 
 - `lib.mjs` small drawing kit. Every shape is placed once and lands in three pictures at the same depth: `base` (the scene), `glow` (only its own light, on black) and `surge` (extra light one point from winning, on black).
