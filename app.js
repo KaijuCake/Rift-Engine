@@ -289,7 +289,7 @@ function lobbyDeckHtml() {
 function viewPlay() {
   defaultSeats();
   const modes = [['bot', 'Vs Bot', 'Pick the decks'], ['online', 'Online Room', 'Host or join with a code'], ['hot', 'Same Device', 'Pass and play'], ['watch', 'Watch Bots', 'Spectate a bot match']];
-  return `<section class="wrap arena-lobby" id="setup" aria-labelledby="setup-title">
+  return `<section class="wrap arena-lobby${openMatches().length ? ' has-open' : ''}" id="setup" aria-labelledby="setup-title">
     <div class="setup-head"><h1 id="setup-title">Match setup</h1></div>
     <div class="setup">
       <div>

@@ -269,6 +269,7 @@
 .saved-match small { color: var(--mute); font-size: 13px; }
 .saved-match .row { flex-wrap: nowrap; gap: 8px; }
 .saved-match .btn { min-height: 44px; }
+@media (min-width: 721px) { .arena-lobby.has-open .deck-scene { aspect-ratio: auto; height: 244px; } } /* a shorter picture, so the match below it shows without scrolling */
 .arena-lobby .setup { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 24px; }
 .lobby-deck:empty { display: none; }
 .deck-scene {
