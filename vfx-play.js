@@ -2,6 +2,8 @@
    Pictures and colors come from vfx.js. Timing, sounds and what happened come from app.js, which also supplies the small
    helpers used here (pAdd, pSparks, pMotes, mid, rnd ...). Every scene clears off its cards within about a second. */
 const RiftScenes = (() => {
+  let FX_SLOW = 1, S, FX, RM, PHONE, lite, rnd, mid, ptRect, spAt, card, pAdd, pSparks, pMotes, pShake, pStun, spGlyphFly, shake; // app.js's own helpers, handed over once by use()
+  const use = h => { ({ FX_SLOW, S, FX, RM, PHONE, lite, rnd, mid, ptRect, spAt, card, pAdd, pSparks, pMotes, pShake, pStun, spGlyphFly, shake } = h); V.slow = FX_SLOW; };
   const V = RiftVFX, TAU = Math.PI * 2, C = (x, y) => ({ x, y }), later = (f, ms) => setTimeout(f, ms * FX_SLOW), big = () => innerWidth < 700 ? .82 : 1;
   /* one painted picture on the canvas: name, place, width in px, how long, colors, and how it moves */
   const art = (name, c, w, ms, pal, o) => pAdd(Object.assign({ shape: 'art', art: name, x: c.x, y: c.y, w: w * (o && o.full ? 1 : big()), life: ms, pal: V.pal(pal), a: 1, vx: 0, vy: 0, drag: 1, keep: true }, o));
@@ -178,6 +180,6 @@ const RiftScenes = (() => {
     guillotine(a, t, r) { const w = Math.max(r.width, 54); art('axe', C(t.x + w * .8, t.y + w * .6), w * 2.7, 620, 'blood', { ax: .62, ay: .92, fin: .12, fout: .3, swing: [1.7, -.3, .30], halo: 1.2 }); later(() => { art('slash', t, w * 4.2, 340, 'blood', { rot: 1.25, ay: .36, fin: 0, fout: 0, span: 1.05 }); blow(r, 'blood', 1.15); art('cracks', foot(r), w * 3.2, 900, 'blood', { sy: .56, fin: 0, fout: .5 }); pShake(8); }, 190); },
     cut(a, t, r) { art('slash', t, Math.max(r.width, 50) * 3.4, 320, 'gold', { rot: rnd(-.9, .9), ay: .36, fin: 0, fout: 0, span: 1.05 }); pSparks(t, 'gold', 9, { speed: 6, g: .12 }); },
   };
-  const ok = () => V.on() && !RM();
-  return { ok, art, ring, hit, blow, arrive, death, wound, clash, flag, power, gate, landed, voidPit, voidBurst, burrow, SPELL, FIGHT, bits, strike };
+  const ok = () => !!S && V.on() && !RM();
+  return { use, ok, art, ring, hit, blow, arrive, death, wound, clash, flag, power, gate, landed, voidPit, voidBurst, burrow, SPELL, FIGHT, bits, strike };
 })();
