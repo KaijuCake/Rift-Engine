@@ -8,7 +8,7 @@ const boot = async (reduce, saved) => {
     beforeParse(w) {
       if (saved) w.localStorage.setItem('rift.home', JSON.stringify(saved));
       const ctx = new Proxy({}, { get: (t, k) => k in t ? t[k] : () => ({ addColorStop() {} }), set: (t, k, v) => (t[k] = v, true) });
-      w.scrollTo = () => {}; w.HTMLCanvasElement.prototype.getContext = function () { return this.closest('.home') || this.width === 32 ? ctx : null; };
+      w.scrollTo = () => {}; w.HTMLCanvasElement.prototype.getContext = function () { return this.closest('.home') || this.className === 'home-lit' || this.width === 32 ? ctx : null; };
       const RealImage = w.Image; w.Image = function () { const im = new RealImage(); let src = ''; Object.defineProperty(im, 'src', { get: () => src, set(v) { src = v; if (/img\/homes/.test(v)) { asked.push(v); setTimeout(() => im.onload && im.onload(), 0); } } }); return im; };
       for (const [k, v] of [['clientWidth', 1100], ['clientHeight', 420]]) Object.defineProperty(w.HTMLElement.prototype, k, { configurable: true, get() { return v; } });
       w.fetch = async () => ({ ok: true, body: null, text: async () => fs.readFileSync(path + 'cards.json', 'utf8') });
@@ -24,7 +24,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); 
   const Homes = w.eval('RiftHomes'), leg = n => RB.cards().find(c => c.type === 'L' && c.dom.length === 2 && c.dom.includes(n[0]) && c.dom.includes(n[1]));
   ok(S.home === 'moving' && !asked.length, 'Moving is the default, and the menu loads no scene');
   // every legend gets a painted place with its files on disk
-  const L = RB.cards().filter(c => c.type === 'L'), bad = L.filter(c => { const p = Homes.pick(c.dom); return !['wide', 'tall'].every(s => ['sky', 'fire', 'surge'].every(k => fs.existsSync(path + `img/homes/${p.place}-${s}-${k}.webp`))); });
+  const L = RB.cards().filter(c => c.type === 'L'), bad = L.filter(c => { const p = Homes.pick(c.dom); return !['wide', 'tall'].every(s => ['base', 'glow', 'surge'].every(k => fs.existsSync(path + `img/homes/${p.place}-${s}-${k}.webp`))); });
   ok(L.length > 40 && !bad.length, `all ${L.length} legends have a scene on disk`);
   ok(JSON.stringify([Homes.pick(['Fury', 'Mind']), Homes.pick(['Mind', 'Calm']), Homes.pick(['Calm']), Homes.pick([]), Homes.pick(undefined)]) === JSON.stringify([{ place: 'fury', light: 'Mind' }, { place: 'calm', light: 'Mind' }, { place: 'calm', light: 'Calm' }, { place: 'calm', light: 'none' }, { place: 'calm', light: 'none' }]), 'domains pick place and light; one domain or none still works');
   const A = leg(['Fury', 'Chaos']), B = leg(['Calm', 'Order']);

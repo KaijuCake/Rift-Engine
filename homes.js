@@ -1,10 +1,10 @@
 /* Home scenes: the illustrated place behind each player's base and hand.
 
-   The legend's first domain picks the place, the second one its light and weather. Every place is one original
-   painting (made in tools/homes, no card art) saved as light layers that this file mixes in the browser:
-     sky   - the scene under plain white weather light, tinted here with the second domain's color
-     fire  - only the scene's own light: lava, lanterns, glowing mushrooms, the moon
-     surge - the same place at its most dramatic, for a player one point from winning
+   The legend's first domain picks the place, the second one its light and weather. Every place is one original flat
+   illustration (drawn in tools/homes and kept as layers in Figma, no card art) saved as light layers that this file mixes:
+     base  - the scene in its drawn colors, relit here with the second domain's palette
+     glow  - only the scene's own light: lava, lanterns, glowing mushrooms, the moon
+     surge - extra light for a player one point from winning
    Each seat gets two stacked pictures (calm and bright) and a third once it is one point away. Motion is only a change
    of opacity between them plus a small canvas of sparks, so nothing here lays out or repaints the board.
 
@@ -16,15 +16,16 @@ const RiftHomes = (() => {
   const HOME = { Fury: 'fury', Calm: 'calm', Body: 'fury', Order: 'fury', Mind: 'calm', Chaos: 'calm' };
   const DRAWN = { Fury: 1, Calm: 1 };
   const LIGHT = {
-    Fury: { tint: [255, 128, 104], w: .62, spark: '#ff8a3c', kind: 'ember' },
-    Calm: { tint: [112, 236, 178], w: .66, spark: '#9dffc4', kind: 'leaf' },
-    Mind: { tint: [120, 176, 255], w: .8, spark: '#a9d2ff', kind: 'star' },
-    Body: { tint: [255, 178, 104], w: .72, spark: '#ffd08a', kind: 'pollen' },
-    Chaos: { tint: [182, 124, 255], w: .78, spark: '#cda2ff', kind: 'rain' },
-    Order: { tint: [255, 226, 142], w: .7, spark: '#ffe9a6', kind: 'gold' },
-    none: { tint: [196, 210, 220], w: .66, spark: '#dfeaf0', kind: 'star' },
+    Fury: { pal: ['#170a1e', '#5a1f3a', '#b23a3c', '#f08a4c', '#ffe0a8'], spark: '#ff8a3c', kind: 'ember' },
+    Calm: { pal: ['#071a2a', '#124a52', '#2c8a72', '#8ad8a0', '#f0ffe0'], spark: '#9dffc4', kind: 'leaf' },
+    Mind: { pal: ['#0c1238', '#223a86', '#3f7fc8', '#8fd0f0', '#f2fbff'], spark: '#a9d2ff', kind: 'star' },
+    Body: { pal: ['#1e1212', '#5a3a1c', '#b8762c', '#f0bc5c', '#fff2c8'], spark: '#ffd08a', kind: 'pollen' },
+    Chaos: { pal: ['#130a30', '#42207a', '#8a3cb4', '#dc86d8', '#ffe4f6'], spark: '#cda2ff', kind: 'rain' },
+    Order: { pal: ['#1c1a30', '#5a4a58', '#b08a68', '#f0d090', '#fffbe8'], spark: '#ffe9a6', kind: 'gold' },
+    none: { pal: null, spark: '#dfeaf0', kind: 'star' },
   };
   const OWN = { fury: { spark: '#ff9a45', kind: 'ember' }, calm: { spark: '#c9ff9a', kind: 'firefly' } };
+  const NATIVE = { fury: 'Fury', calm: 'Calm' };
   const seats = new Map(), files = new Map();
   let raf = 0, last = 0, wake = null;
 
@@ -42,19 +43,28 @@ const RiftHomes = (() => {
     }));
     return files.get(name);
   }
-  // one picture from the layers: sky in the second domain's color, then the scene's own light, then the surge
-  function paint(cv, L, light, k) {
+  const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  // the scene in the second domain's light: brightness picks a color from its five-step palette, and part of the drawn color stays
+  function relight(im, w, h, light, keep) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; c.className = 'home-lit'; const x = c.getContext('2d'); if (!x) return null;
+    x.drawImage(im, 0, 0, w, h); if (!light.pal || keep >= 1) return c;
+    let D; try { D = x.getImageData(0, 0, w, h); } catch (e) { return c; } if (!D || !D.data) return c;
+    const P = light.pal.map(rgb), L = new Uint8ClampedArray(768), d = D.data, k = 1 - keep;
+    for (let i = 0; i < 256; i++) { const t = i / 255 * 4, a = Math.min(3, t | 0), u = t - a; for (let n = 0; n < 3; n++) L[i * 3 + n] = (P[a][n] + (P[a + 1][n] - P[a][n]) * u) * k; }
+    for (let i = 0; i < d.length; i += 4) { const l = ((d[i] * 77 + d[i + 1] * 151 + d[i + 2] * 28) >> 8) * 3; d[i] = L[l] + d[i] * keep; d[i + 1] = L[l + 1] + d[i + 1] * keep; d[i + 2] = L[l + 2] + d[i + 2] * keep; }
+    x.putImageData(D, 0, 0); return c;
+  }
+  // one picture from the layers: the relit scene at the given brightness, then its own light
+  function paint(cv, L, k) {
     const x = cv.getContext('2d'); if (!x) return false;
-    const w = cv.width, h = cv.height, t = light.tint.map(v => Math.round(v * light.w * k.sky));
-    x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.drawImage(L.sky, 0, 0, w, h);
-    x.globalCompositeOperation = 'multiply'; x.fillStyle = `rgb(${t})`; x.fillRect(0, 0, w, h);
-    x.globalCompositeOperation = 'screen';
-    x.globalAlpha = Math.min(1, k.fire); x.drawImage(L.fire, 0, 0, w, h);
-    if (k.fire > 1) { x.globalAlpha = k.fire - 1; x.drawImage(L.fire, 0, 0, w, h); }
-    if (k.surge) { x.globalAlpha = k.surge; x.drawImage(L.surge, 0, 0, w, h); }
+    const w = cv.width, h = cv.height, v = Math.round(255 * Math.min(1, k.base));
+    x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.drawImage(L.base, 0, 0, w, h);
+    if (v < 255) { x.globalCompositeOperation = 'multiply'; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(0, 0, w, h); }
+    x.globalCompositeOperation = 'screen'; x.globalAlpha = k.glow; x.drawImage(L.glow, 0, 0, w, h);
     x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
     return true;
   }
+  function light(cv, im) { const x = cv.getContext('2d'); x.globalCompositeOperation = 'screen'; x.drawImage(im, 0, 0, cv.width, cv.height); x.globalCompositeOperation = 'source-over'; }
   const el = (tag, cls, to) => { const e = document.createElement(tag); e.className = cls; to.appendChild(e); return e; };
   function make(key) {
     const root = document.createElement('div'); root.className = 'home'; root.setAttribute('aria-hidden', 'true');
@@ -70,21 +80,21 @@ const RiftHomes = (() => {
     if (sig !== h.sig) {
       h.sig = sig; h.topSig = '';
       try {
-        const [sky, fire] = await Promise.all([file(pre + 'sky'), file(pre + 'fire')]);
+        const [base, glow] = await Promise.all([file(pre + 'base'), file(pre + 'glow')]);
         if (h.sig !== sig || !seats.has(h.key)) return;
-        const L = { sky, fire }, light = LIGHT[h.light];
+        const lit = relight(base, w, ht, LIGHT[h.light], h.light === NATIVE[h.place] ? .8 : .42), L = { base: lit, glow }; if (!lit) return;
         for (const c of [h.low, h.high]) { c.width = w; c.height = ht; }
-        if (!paint(h.low, L, light, { sky: .95, fire: .92 }) || !paint(h.high, L, light, { sky: 1.15, fire: 1.5 })) return;
+        if (!paint(h.low, L, { base: .74, glow: .6 }) || !paint(h.high, L, { base: 1, glow: 1 })) return;
         h.ready = true; mark(h);
       } catch (e) { if (h.sig === sig) h.sig = ''; return; } // offline or missing file: the plain table stays
     }
     if (h.near && h.ready && h.topSig !== sig) {
       h.topSig = sig;
       try {
-        const [sky, fire, surge] = await Promise.all([file(pre + 'sky'), file(pre + 'fire'), file(pre + 'surge')]);
+        const surge = await file(pre + 'surge');
         if (h.sig !== sig || !seats.has(h.key)) return;
         h.top.width = w; h.top.height = ht;
-        paint(h.top, { sky, fire, surge }, LIGHT[h.light], { sky: 1.05, fire: 1.2, surge: .92 }); h.root.classList.add('near'); level(h);
+        h.top.getContext('2d').drawImage(h.high, 0, 0); light(h.top, surge); h.root.classList.add('near'); level(h);
       } catch (e) { h.topSig = ''; }
     }
   }
