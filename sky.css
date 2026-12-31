@@ -20,7 +20,7 @@
 .skyed .setup-head { position: relative; }
 .skyed .setup-head h1, .skyed #recent-games h2 { width: fit-content; text-shadow: 0 1px 2px #000, 0 2px 12px var(--bg), 0 0 26px var(--bg), 0 0 44px var(--bg); }
 .skyed .setup-head h1, .skyed #recent-games h2 { position: relative; isolation: isolate; }
-.skyed .setup-head h1::before, .skyed #recent-games h2::before { content: ""; position: absolute; z-index: -1; inset: -.55em -1.3em; background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 74%, transparent) 30%, color-mix(in srgb, var(--bg) 40%, transparent) 65%, transparent); pointer-events: none; } /* a soft shade, for bright skies */
+.skyed .setup-head h1::before, .skyed #recent-games h2::before { content: ""; position: absolute; z-index: -1; inset: -.55em -1.3em; background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 54%, transparent) 25%, color-mix(in srgb, var(--bg) 26%, transparent) 65%, transparent); pointer-events: none; } /* a soft shade, for bright skies */
 .skyed .saved-match { padding: 7px 8px 7px 15px; border-radius: 12px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 90%, transparent); }
 .skyed .arena-lobby .card-panel { background: color-mix(in srgb, var(--panel) 91%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 18px 44px #0007; }
 .skyed .deck-scene, .skyed .arena-lobby .mode { box-shadow: 0 10px 26px #0006; }
