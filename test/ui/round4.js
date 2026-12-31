@@ -1,12 +1,12 @@
 // Round 4: animations and their toggle, leave confirmation, end screen, community decks, room code chip, rejoin and host resume.
 const { JSDOM, VirtualConsole } = require('jsdom'); const fs = require('fs'); const path = require('path').resolve(__dirname, '../..') + '/';
 const errs = [];
-const html = fs.readFileSync(path + 'index.html', 'utf8').replace(/<script src="(\w+\.js)"><\/script>/g, (m, f) => `<script>${fs.readFileSync(path + f, 'utf8')}</script>`);
+const html = fs.readFileSync(path + 'index.html', 'utf8').replace(/<script src="(\w+\.js)(?:\?[^"]*)?"><\/script>/g, (m, f) => `<script>${fs.readFileSync(path + f, 'utf8')}</script>`);
 const hub = new Map(); let nid = 0;
 function mk(name, seed) {
   const vc = new VirtualConsole(); vc.on('jsdomError', e => errs.push(name + ': ' + (e.stack || e.message).split('\n').slice(0, 3).join(' | ')));
   const dom = new JSDOM(html, { url: 'https://rift.test/?debug#play', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
-    beforeParse(w) { w.scrollTo = () => {}; w.fetch = async (u) => String(u).includes('/api/decks') ? ({ ok: false, status: 503, json: async () => ({ error: 'Community board is not configured.' }) }) : ({ ok: true, body: null, text: async () => fs.readFileSync(path + 'cards.json', 'utf8') });
+    beforeParse(w) { w.scrollTo = () => {}; w.HTMLCanvasElement.prototype.getContext = () => null; w.fetch = async (u) => String(u).includes('/api/decks') ? ({ ok: false, status: 503, json: async () => ({ error: 'Community board is not configured.' }) }) : ({ ok: true, body: null, text: async () => fs.readFileSync(path + 'cards.json', 'utf8') });
       if (seed) for (const [k, v] of Object.entries(seed)) w.localStorage.setItem(k, v);
       w.__anims = 0; w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.HTMLElement.prototype.scrollIntoView = () => {};
       w.Element.prototype.animate = function () { w.__anims++; const a = { finished: Promise.resolve(), cancel() {}, onfinish: null }; return a; }; } });
