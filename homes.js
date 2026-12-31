@@ -1,6 +1,7 @@
 /* Home scenes: the illustrated place behind each player's base and hand.
 
-   The legend's first domain picks the place, the second one its light and weather. Every place is one original
+   The legend picks the scene: one of its domains gives the place, the other one the light and weather. PAIR says which, so that
+   all six places turn up about equally often (cards list domains in a fixed order, so "the first one" would never show Chaos). Every place is one original
    painting (made in tools/homes/paint, no card art) saved as light layers that this file mixes:
      base  - the scene in its painted colors, relit here with the second domain's palette
      glow  - only the scene's own light: lava, lanterns, glowing mushrooms, the moon
@@ -11,10 +12,9 @@
    app.js calls RiftHomes.sync() after every render. Off (or an empty seat list) removes everything and loads nothing. */
 const RiftHomes = (() => {
   const DIR = 'img/homes/';
-  const PLACES = { fury: { name: 'Volcano forge', wide: [2070, 900], tall: [900, 1395] }, calm: { name: 'Moonlit grove', wide: [2070, 900], tall: [900, 1395] } };
-  // Places still to be painted borrow the nearest one for now, in their own light.
-  const HOME = { Fury: 'fury', Calm: 'calm', Body: 'fury', Order: 'fury', Mind: 'calm', Chaos: 'calm' };
-  const DRAWN = { Fury: 1, Calm: 1 };
+  const SIZE = { wide: [2070, 900], tall: [900, 1395] };
+  const PLACES = Object.fromEntries(Object.entries({ fury: 'Chained sword', calm: 'Moonlit tree', mind: 'Star observatory', body: 'Stone fist', chaos: 'Storm docks', order: 'Sun citadel' }).map(([k, name]) => [k, { name, ...SIZE }]));
+  const PAIR = { Fury: ['Mind', 'Body', 'Calm'], Calm: ['Mind', 'Body'], Mind: ['Order', 'Chaos', 'Body'], Body: ['Order', 'Chaos'], Chaos: ['Fury', 'Calm'], Order: ['Fury', 'Calm', 'Chaos'] };
   const LIGHT = {
     Fury: { pal: ['#170a1e', '#5a1f3a', '#b23a3c', '#f08a4c', '#ffe0a8'], spark: '#ff8a3c', kind: 'ember' },
     Calm: { pal: ['#071a2a', '#124a52', '#2c8a72', '#8ad8a0', '#f0ffe0'], spark: '#9dffc4', kind: 'leaf' },
@@ -24,16 +24,15 @@ const RiftHomes = (() => {
     Order: { pal: ['#1c1a30', '#5a4a58', '#b08a68', '#f0d090', '#fffbe8'], spark: '#ffe9a6', kind: 'gold' },
     none: { pal: null, spark: '#dfeaf0', kind: 'star' },
   };
-  const OWN = { fury: { spark: '#ff9a45', kind: 'ember' }, calm: { spark: '#c9ff9a', kind: 'firefly' } };
-  const NATIVE = { fury: 'Fury', calm: 'Calm' };
+  const OWN = { fury: { spark: '#ff9a45', kind: 'ember' }, calm: { spark: '#c9ff9a', kind: 'firefly' }, mind: { spark: '#bcd8ff', kind: 'star' }, body: { spark: '#ffe08a', kind: 'pollen' }, chaos: { spark: '#d8b4ff', kind: 'rain' }, order: { spark: '#ffe9a6', kind: 'gold' } };
+  const NATIVE = Object.fromEntries(Object.keys(PAIR).map(d => [d.toLowerCase(), d]));
   const seats = new Map(), files = new Map();
   let raf = 0, last = 0, wake = null;
 
   function pick(doms) {
     const d = (doms || []).filter(x => LIGHT[x]);
-    // a painted place wins over a borrowed one, so a Mind and Calm legend gets the real grove
-    const first = d.find(x => DRAWN[x]) || d[0], second = d.find(x => x !== first) || first;
-    return { place: HOME[first] || 'calm', light: second || 'none' };
+    const first = d.length > 1 && d[0] !== d[1] ? (PAIR[d[0]].includes(d[1]) ? d[0] : d[1]) : d[0], second = d.find(x => x !== first) || first;
+    return { place: first ? first.toLowerCase() : 'calm', light: second || 'none' };
   }
   function file(name) {
     if (!files.has(name)) files.set(name, new Promise((ok, no) => {
@@ -106,8 +105,8 @@ const RiftHomes = (() => {
     h.anims.forEach(a => { try { a.cancel(); } catch (e) {} }); h.anims = [];
     if (!h.moving) return;
     const run = (n, frames, opt) => { try { const a = n.animate(frames, Object.assign({ iterations: Infinity, easing: 'ease-in-out' }, opt)); if (a) h.anims.push(a); } catch (e) {} };
-    // firelight wavers, moonlight breathes; the picture itself drifts a few pixels
-    const f = h.place === 'fury' ? [0, .13, .04, .17, .07, .2, .03, .11, 0] : [0, .1, .16, .08, 0];
+    // firelight wavers, the storm swells, the rest breathes slowly; the picture itself drifts a few pixels
+    const f = h.place === 'fury' ? [0, .13, .04, .17, .07, .2, .03, .11, 0] : h.place === 'chaos' ? [0, .05, .02, .18, .06, .1, 0] : [0, .1, .16, .08, 0];
     run(h.high, f.map(v => ({ opacity: Math.min(1, base + v) })), { duration: h.place === 'fury' ? 3400 : 9000 });
     run(h.top, [.58, .84, .66, .8, .58].map(o => ({ opacity: o })), { duration: h.place === 'fury' ? 2600 : 5200 });
     run(h.art, [{ transform: 'scale(1.035) translate(-.7%,.3%)' }, { transform: 'scale(1.035) translate(.7%,-.5%)' }], { duration: 26000, direction: 'alternate' });

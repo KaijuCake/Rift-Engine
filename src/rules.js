@@ -27,7 +27,24 @@ const lastSeat = G => (G.first + nSeats(G) - 1) % nSeats(G);
 const C = o => CARDS[o.c];
 const inPlay = o => o && (o.zone === 'base' || o.zone === 'bf');
 const isUnit = o => (C(o).type === 'U' || !!o.oriU) && !o.fd; // round 26: Orianna, Lady of Clockwork makes a gear a unit
-const all = (G, f) => Object.values(G.O).filter(f);
+/* The objects that aren't in a deck, in creation order. Nothing on the board ever asks about cards still in a deck, and
+   walking all 100+ objects for every lookup was most of the engine's time. The list is kept until a deck changes (its
+   size, top or bottom card) or an object is created, so it can never go stale: a card enters or leaves a deck only by
+   moving through that deck's list. */
+let LV = null, LVk = null;
+function live(G) {
+  const P = G.P, n = P.length;
+  if (LV !== null && LVk.O === G.O && LVk.nid === G.nid && LVk.k.length === 3 * n) {
+    let ok = true; const k = LVk.k;
+    for (let i = 0; i < n; i++) { const d = P[i].deck, L = d.length; if (k[3 * i] !== L || k[3 * i + 1] !== d[0] || k[3 * i + 2] !== d[L - 1]) { ok = false; break; } }
+    if (ok) return LV;
+  }
+  const k = [], inDeck = new Set();
+  for (let i = 0; i < n; i++) { const d = P[i].deck; k.push(d.length, d[0], d[d.length - 1]); for (const u of d) inDeck.add(u); }
+  const out = []; for (const u in G.O) if (!inDeck.has(u)) out.push(G.O[u]);
+  LV = out; LVk = { O: G.O, nid: G.nid, k }; return out;
+}
+const all = (G, f) => live(G).filter(f);
 const unitsAt = (G, bf, pi) => all(G, o => o.zone === 'bf' && o.bf === bf && isUnit(o) && (pi === undefined || o.ctl === pi));
 /* units at a battlefield controlled by pi's enemies / by pi or pi's teammates */
 const enemyUnitsAt = (G, bf, pi) => unitsAt(G, bf).filter(o => isEnemy(G, pi, o.ctl));
@@ -220,12 +237,12 @@ function kwSum(G, o, k) {
   v += own * (1 + (unitIn ? svN(G, o) : 0)); // round 28: Svellsongur copies the printed keyword
   if (G && G.P && c.fx.statics.some(s => s.k === 'spentPBoost' && s.kw === k && spentP(G, o.ctl) >= s.n)) v += 1;
   if (k === 'assault' && o.ksTn !== undefined && G && o.ksTn === G.tn) v += kwSum(G, o, 'shield');
-  if (k === 'assault' && unitIn && friendlySrcs(G, o.ctl).some(x => C(x).fx.statics.some(s => s.k === 'eqAssault'))) v += Object.values(G.O).filter(x => x.att === o.uid && isEquip(x)).length;
+  if (k === 'assault' && unitIn && friendlySrcs(G, o.ctl).some(x => C(x).fx.statics.some(s => s.k === 'eqAssault'))) v += live(G).filter(x => x.att === o.uid && isEquip(x)).length;
   if (k === 'shield' && o.zone === 'bf' && G && G.bfs) for (const s of c.fx.statics) if (s.k === 'pairShield' && unitsAt(G, o.bf, o.ctl).filter(u => u.uid !== o.uid).length === 1) v += s.n;
   if (k === 'assault' && G && G.O && inPlay(o)) for (const s of c.fx.statics) if (s.k === 'assaultPer') v += s.per === 'gear' ? all(G, x => inPlay(x) && !x.fd && x.ctl === o.ctl && C(x).type === 'G').length : o.zone === 'bf' ? all(G, x => inPlay(x) && isUnit(x) && x.zone === 'bf' && x.bf === o.bf && isEnemy(G, x.ctl, o.ctl)).length : 0;
   if (o.emp && c.fx.empKw && c.fx.empKw[k]) v += num(c.fx.empKw[k]);
   if (k === 'deflect' && o.emp && (o.empN || 1) >= 3 && isKayle(o)) v += 3;
-  if (c.type === 'U' && G && G.O) for (const g in G.O) { const x = G.O[g]; if (x.att === o.uid) v += num(C(x).kw[k]) + num((C(x).eqKw || {})[k]); }
+  if (c.type === 'U' && G && G.O) for (const x of live(G)) { if (x.att === o.uid) v += num(C(x).kw[k]) + num((C(x).eqKw || {})[k]); }
   return v;
 }
 /* round 28: [Deflect] instances from different sources add up (riftjudge #4629, verified); several copies of the same
@@ -252,7 +269,7 @@ function deflectOf(G, o) {
   v += own * (1 + (unitIn ? svN(G, o) : 0)); // Svellsongur's copy is another instance
   if (G && G.P && c.fx.statics.some(s => s.k === 'spentPBoost' && s.kw === 'deflect' && spentP(G, o.ctl) >= s.n)) v += 1;
   if (o.emp && c.fx.empKw && c.fx.empKw.deflect) v += num(c.fx.empKw.deflect);
-  if (c.type === 'U' && G && G.O) for (const g in G.O) { const x = G.O[g]; if (x.att === o.uid) v += num(C(x).kw.deflect) + num((C(x).eqKw || {}).deflect); }
+  if (c.type === 'U' && G && G.O) for (const x of live(G)) { if (x.att === o.uid) v += num(C(x).kw.deflect) + num((C(x).eqKw || {}).deflect); }
   if (o.emp && (o.empN || 1) >= 3 && isKayle(o)) v = Math.max(3, v); // Kayle, at 3 Empowers
   return v;
 }
@@ -287,7 +304,7 @@ function kwOf(G, o, k) {
   let v = offKw ? 0 : c.kw[k] || 0;
   if (k === 'assault' && o.ksTn !== undefined && G && o.ksTn === G.tn) { const t = o.ksTn; o.ksTn = undefined; v += kwOf(G, o, 'shield'); o.ksTn = t; }
   // Lucian, Purifier: "Your Equipment each give [Assault]."
-  if (k === 'assault' && G && G.O && isUnit(o) && inPlay(o) && friendlySrcs(G, o.ctl).some(x => C(x).fx.statics.some(s => s.k === 'eqAssault'))) v += Object.values(G.O).filter(x => x.att === o.uid && isEquip(x)).length;
+  if (k === 'assault' && G && G.O && isUnit(o) && inPlay(o) && friendlySrcs(G, o.ctl).some(x => C(x).fx.statics.some(s => s.k === 'eqAssault'))) v += live(G).filter(x => x.att === o.uid && isEquip(x)).length;
   // Disciple of Shen: [Shield N] while at a battlefield with exactly one other unit its controller controls
   if (k === 'shield' && o.zone === 'bf' && G && G.bfs) for (const s of c.fx.statics) if (s.k === 'pairShield' && unitsAt(G, o.bf, o.ctl).filter(u => u.uid !== o.uid).length === 1) v += s.n;
   // Ancient Warmonger / Repair Specialist: "I have [Assault] equal to ..."
@@ -295,7 +312,7 @@ function kwOf(G, o, k) {
   if (o.emp && c.fx.empKw && c.fx.empKw[k]) v = Math.max(c.fx.empKw[k], v);
   if (o.emp && (o.empN || 1) >= 3 && isKayle(o)) { if (k === 'ganking') v = true; if (k === 'deflect') v = Math.max(3, typeof v === 'number' ? v : 0); }
   // equipment's own keywords ([Tank], [Ganking], [Assault] ...) belong to the unit it is attached to
-  if (c.type === 'U' && GEAR_KW.includes(k) && G && G.O) for (const g in G.O) { const x = G.O[g]; if (x.att === o.uid) { const gk = C(x).kw[k] || (C(x).eqKw || {})[k] || 0; v = typeof gk === 'number' && typeof v === 'number' ? v + gk : (v || gk); } }
+  if (c.type === 'U' && GEAR_KW.includes(k) && G && G.O) for (const x of live(G)) { if (x.att === o.uid) { const gk = C(x).kw[k] || (C(x).eqKw || {})[k] || 0; v = typeof gk === 'number' && typeof v === 'number' ? v + gk : (v || gk); } }
   return v;
 }
 function isKayle(o) { return C(o).fx.statics.some(s => s.k === 'kayle'); }
@@ -621,7 +638,7 @@ function printedStatics(G, o, copies = svN(G, o)) {
   const stats = C(o).fx.statics;
   return copies ? Array.from({ length: copies + 1 }, () => stats).flat() : stats;
 }
-function svN(G, o) { if (!G || !G.O || !o || C(o).type !== 'U' || o.zone === 'gone') return 0; let n = 0; for (const g in G.O) { const x = G.O[g]; if (x.att === o.uid && !x.fd && C(x).fx.statics.some(s => s.k === 'svCopy')) n++; } return n; }
+function svN(G, o) { if (!G || !G.O || !o || C(o).type !== 'U' || o.zone === 'gone') return 0; let n = 0; for (const x of live(G)) { if (x.att === o.uid && !x.fd && C(x).fx.statics.some(s => s.k === 'svCopy')) n++; } return n; }
 /* [Flow] COST: a spell in your trash can be played for its Flow cost, then it's banished. Kennen gives one Flow equal to its cost for a turn. */
 function flowCost(G, o) {
   const c = C(o); if (!c) return null;
@@ -1628,7 +1645,7 @@ function beginEquip(G, pi, gear) {
 }
 /* Equipment effect text the equipped unit has (core.js EQT): trigger ops from attached gear, queued with the unit as
    their source, so "me" is the unit and "here" is its location */
-function eqGears(G, o) { const out = []; if (!G || !G.O || !o) return out; for (const g in G.O) { const x = G.O[g]; if (x.att === o.uid && !x.fd) out.push(x); } return out; }
+function eqGears(G, o) { const out = []; if (!G || !G.O || !o) return out; for (const x of live(G)) { if (x.att === o.uid && !x.fd) out.push(x); } return out; }
 function eqHas(G, o, name) { return eqGears(G, o).some(x => C(x).name === name); }
 // The ultimate visual lasts for this unit's time in play, independent of where the Equipment goes next.
 function rivenReforged(G, o) {
@@ -2714,7 +2731,7 @@ function runOp(G, op0) {
       if (op.gearAb || (src && C(src).type === 'G' && op.abil)) { const gb = friendlySrcs(G, pi).reduce((a, x) => a + C(x).fx.statics.filter(s => s.k === 'gearBonus').reduce((b, s) => b + s.n, 0), 0); if (gb) op = Object.assign({}, op, { n: op.n + gb }); }
       // Lucian, Gunslinger (damage equal to my [Assault]) and Riven, Shattered (2 for each Equipment attached to me)
       if (op.nKw && src) op = Object.assign({}, op, { n: kwOf(G, src, op.nKw) });
-      if (op.perEq && src) op = Object.assign({}, op, { n: op.perEq * Object.values(G.O).filter(x => x.att === src.uid && isEquip(x)).length });
+      if (op.perEq && src) op = Object.assign({}, op, { n: op.perEq * live(G).filter(x => x.att === src.uid && isEquip(x)).length });
       if (!op.n && (op.nKw || op.perEq)) { log(G, `${sn} has nothing to deal damage with.`, pi); break; }
       // round 8: Monster Harpoon, Siphoning Strike ("... deal N to it instead")
       if (op.up && condOk(G, Object.assign({}, op, { cond: op.up.cond }))) op = Object.assign({}, op, { n: op.up.n });
@@ -2946,7 +2963,7 @@ function runOp(G, op0) {
       G.q.unshift({ op: 'modal', pick: 1, modes, src: op.src, ctl: pi, here: -1, via: op.via }); break;
     }
     case 'tome': if (p.tomeTn !== G.tn) { p.tomeTn = G.tn; p.tomeN = 0; } p.tomeN = (p.tomeN || 0) + (op.n || 1); log(G, `${sn}: the next spell ${G.names[pi]} plays this turn deals ${p.tomeN} Bonus Damage.`, pi); break;
-    case 'detachOne': for (const o of T) { const g = Object.values(G.O).find(x => x.att === o.uid && isEquip(x)); if (g) { detach(G, g.uid); log(G, `${sn}: ${C(g).name} is detached from ${nm(o)}.`, pi); } } break;
+    case 'detachOne': for (const o of T) { const g = live(G).find(x => x.att === o.uid && isEquip(x)); if (g) { detach(G, g.uid); log(G, `${sn}: ${C(g).name} is detached from ${nm(o)}.`, pi); } } break;
     case 'aphMark': { const u = G.O[op.src]; if (u) { if (u.aphTn !== G.tn) { u.aphTn = G.tn; u.aphCh = []; } u.aphCh.push(op.i); } break; }
     case 'readyRunes': { let k = 0; for (const r of p.runes) if (r.exh && k < op.n) { r.exh = false; k++; } log(G, `${G.names[pi]} readies ${k} rune${k === 1 ? '' : 's'}.`, pi); break; }
     case 'token': {

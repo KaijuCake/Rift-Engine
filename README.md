@@ -13,6 +13,8 @@ A browser table for the **Riftbound** trading card game that runs the rules for 
 - **How to play:** an optional guide on its own tab (12 short chapters, each with a three-line summary and the fine print folded away), a keyword glossary with search, a Rules button at the table, tappable keywords on cards, and opt-in tips for practice games that explain each new thing once.
 - **Settings:** one menu (the gear in the top bar, or Settings at the table) for sound on/off, master, card-effect and alert volume, board layout, card size, card images, animations, response skipping, bot speed and tips. Saved on the device.
 - **Played cards and card history:** cards other players play pop up big in the middle of the screen, or (in Settings) above the action buttons, under the log. The top right of the game log shows the last played card, and Card history opens every play this game, newest first.
+- **Game review:** after a game, step through every decision with the board as you saw it, a win-chance graph, a grade for each play and the play that did better. Recent games stay on the device. Works for bot games and online games, and never shows a card you couldn't see.
+- **Hints:** ask for a suggestion during a bot game. Online, hints work only while every player agrees.
 - **Lanes layout:** an optional board where battlefields become tall lanes between the players, each player has a hero panel (score, runes, legend, champion, deck, trash) in a corner, and the lanes tilt toward you on wider screens. Classic stays the default.
 
 ## How it's built
@@ -24,6 +26,9 @@ Plain HTML, CSS and JavaScript with no build step for the page itself.
 | `index.html` | Page shell and styles |
 | `app.js` | UI: lobby, decks, community board, game table, online rooms |
 | `learn.js` | How to play guide, keyword glossary and coach tips |
+| `review.js`, `review-ui.js`, `review.css` | Game review: records games, runs the analysis in the background and shows the review screen |
+| `review-core.js`, `review-words.js`, `review-model.js`, `review-worker.js` | The analysis: compares plays by simulating games from what the player could see. How it works and how accurate it is: [docs/GAME_REVIEW.md](docs/GAME_REVIEW.md) |
+| `hints.js` | Live hints and the online agreement |
 | `engine.js` | Rules engine, card text parser, deck codes, bot. Generated from `src/` by `tools/assemble.py` |
 | `net.js` | Online transport: an encrypted relay over public MQTT brokers on the standalone site (WebRTC via PeerJS with `?net=p2p`), or the Claude artifact room capability |
 | `cards.json` | Compact card database, built by `tools/build_db.py` |

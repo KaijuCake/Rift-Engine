@@ -2,7 +2,7 @@
 const { JSDOM, VirtualConsole } = require('jsdom'); const fs = require('fs'); const path = require('path').resolve(__dirname, '../..') + '/';
 const errs = [];
 const vc = new VirtualConsole(); vc.on('jsdomError', e => errs.push('jsdom: ' + (e.stack || e.message).split('\n').slice(0, 3).join(' | '))); vc.on('error', e => errs.push('console.error: ' + e));
-let html = fs.readFileSync(path + 'index.html', 'utf8').replace(/<script src="(\w+\.js)(?:\?[^"]*)?"><\/script>/g, (m, f) => `<script>${fs.readFileSync(path + f, 'utf8')}</script>`);
+let html = fs.readFileSync(path + 'index.html', 'utf8').replace(/<script src="([\w-]+\.js)(?:\?[^"]*)?"><\/script>/g, (m, f) => `<script>${fs.readFileSync(path + f, 'utf8')}</script>`);
 const dom = new JSDOM(html, { url: 'https://rift.test/?debug#play', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
   beforeParse(w) { w.fetch = async u => ({ ok: true, body: null, text: async () => fs.readFileSync(path + 'cards.json', 'utf8'), json: async () => JSON.parse(fs.readFileSync(path + 'cards.json', 'utf8')) });
     w.scrollTo = () => {}; w.HTMLCanvasElement.prototype.getContext = () => null; w.matchMedia = q => ({ matches: false, addEventListener() {}, removeEventListener() {} }); w.HTMLElement.prototype.scrollIntoView = () => {}; w.Element.prototype.animate = () => ({ finished: Promise.resolve(), cancel() {}, onfinish: null }); } });
@@ -125,7 +125,7 @@ const click = el => { if (typeof el === 'string') el = doc.querySelector(el); if
   }
   // cancelling a choice: Long Sword's attach, and Jax's move, back out with nothing paid
   start(); G = R.S.G; R.doAct({ t: 'answer', uids: [] }); for (let k = 0; k < 60 && RB.actor(G) !== 0; k++) await wait(30); G = R.S.G;
-  { const p = G.P[0]; const mk = (n, z) => { const u = p.deck.pop(), o = G.O[u]; o.c = byName(n).i; o.zone = z; o.bf = -1; o.ctl = 0; o.own = 0; o.exh = false; if (z === 'hand') p.hand.push(u); return o; };
+  { const p = G.P[0]; const mk = (n, z) => { const p = G.P[0], u = p.deck.pop(), o = G.O[u]; o.c = byName(n).i; o.zone = z; o.bf = -1; o.ctl = 0; o.own = 0; o.exh = false; if (z === 'hand') p.hand.push(u); return o; };
     const fr = RB.cards().find(c => c.type === 'R' && c.dom[0] === 'Fury').i; p.runes = Array(4).fill(0).map(() => ({ c: fr, exh: false }));
     mk('Clockwork Keeper', 'base'); mk('Clockwork Keeper', 'base'); const sw = mk('Long Sword', 'hand');
     const po = RB.playOptions(G, 0, sw.uid)[0]; R.doAct(Object.assign({ t: 'play', uid: sw.uid }, po)); G = R.S.G; R.renderGame();

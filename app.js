@@ -18,7 +18,7 @@ function savedBotDelay() {
   return legacy === 1400 || legacy === 2800 ? BOT_DELAY_MAX : botDelay(legacy);
 }
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: savedBotDelay(), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), home: store.get('home', 'moving'), score: store.get('score', 'rift'), tilt: store.get('tilt', true), oppStack: store.get('oppstack', false), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: savedBotDelay(), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), home: store.get('home', 'moving'), score: store.get('score', 'rift'), hints: ['ask', 'always', 'off'].includes(store.get('hints', 'ask')) ? store.get('hints', 'ask') : 'ask', recent: [], tilt: store.get('tilt', true), oppStack: store.get('oppstack', false), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), pts: store.get('pts', 'std'), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   opponentView: null, preview: null, previewName: '', importText: '', tempDeck: null, deckTab: store.get('decktab', 'build'), bd: null, gl: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
@@ -206,6 +206,7 @@ function nav(v) {
 function render() {
   if (S.view === 'game') { if (!S.G) closeTools(); return renderGame(); }
   closeTools();
+  hintSync();
   laneHide();
   if (M3DX.mod) M3DX.mod.clear();
   homeSync(); // away from the table: let go of the scenes
@@ -264,6 +265,7 @@ function viewPlay() {
       </div>
       <div class="card-panel">${S.mode === 'online' ? onlinePanel() : localPanel()}</div>
     </div>
+    <div id="recent-games">${recentHtml()}</div>
   </section>`;
 }
 /* ------------------------------------------------------------ match and lobby setup (round 29): grouped sections, seat rows, a match summary */
@@ -735,6 +737,105 @@ function shareSheet() {
     <div class="row" style="margin-top:12px"><button class="btn pri sm" data-act="commpublish">Share deck</button><button class="btn sm" data-act="close">Cancel</button></div>`);
 }
 
+/* ------------------------------------------------------------ game review: recording (review.js) and its screen (review-ui.js) */
+// Everything here is wrapped: if a review file is missing or breaks, the game goes on without it.
+let cardsText = null, reviewOn = false;
+const RVR = () => reviewOn ? window.RiftReview : null, RVU = () => reviewOn && window.RiftReviewUI ? window.RiftReviewUI : null;
+function safely(f, d) { try { const x = f(); return x === undefined ? d : x; } catch (e) { console.warn('review:', e); return d; } }
+/* whose games are recorded here: only people on this device. An online host's page knows every hand, so it records its own seat alone. */
+function reviewSeats() {
+  const G = S.G; if (!G) return [];
+  if (S.net) return S.net.role === 'spec' ? [] : [S.net.seat];
+  return S.mode === 'watch' ? [] : S.mode === 'hot' ? G.P.map((p, i) => i) : [0];
+}
+function reviewCtx() { return safely(() => ({ seats: reviewSeats(), online: !!S.net, guest: !!isGuest(), mode: S.mode, list: deckListOf }), { seats: [], guest: true, list: () => null }); }
+/* the cards a seat on this device started the game with. A guest's page has no full state, so it goes by the deck it brought,
+   and only while that deck fits the cards it can see (after a rejoin another deck may be picked). */
+function deckListOf(seat) {
+  return safely(() => {
+    const G = S.G, RV = window.RV; if (!G || !RV) return null;
+    if (!isGuest()) return RV.listOf(G, seat);
+    const d = S.net.role === 'guest' && seat === S.net.seat ? S.net.myDeck : null; if (!d || !d.main) return null;
+    const p = G.P[seat], L = p.legend && G.O[p.legend]; if (L && L.c !== d.legend) return null;
+    const left = new Map(); for (const c of d.main) left.set(c, (left.get(c) || 0) + 1);
+    let n = 0; for (const u in G.O) { const o = G.O[u]; if (o.own !== seat || o.tok || o.zone === 'legend' || u === p.champ) continue; n++; if (o.c === HID()) continue; const c = o.origC !== undefined ? o.origC : o.c, k = left.get(c) || 0; if (!k) return null; left.set(c, k - 1); }
+    return n === d.main.length ? RV.listOfDeck(d) : null;
+  }, null);
+}
+function initReview() {
+  const R = window.RiftReview; if (!R || !window.RV || !window.RVW) return;
+  reviewOn = safely(() => { R.init({ RB, live: () => S.G, ctx: reviewCtx, cards: () => JSON.parse(cardsText), v: '', onEnd: loadRecent, onSaved: loadRecent }); return true; }, false);
+  if (!reviewOn) return;
+  safely(() => { const U = window.RiftReviewUI; if (U && U.init) U.init({ RB, art: () => S.art, onClose: loadRecent }); });
+  loadRecent();
+}
+async function loadRecent() {
+  try { const R = RVR(); if (!R) return; S.recent = await R.list(); if (S.view === 'play') { const el = $('#recent-games'); if (el) { const f = document.activeElement, id = f && el.contains(f) && f.dataset ? f.dataset.id : null; el.innerHTML = recentHtml(); if (id) { const b = [...el.querySelectorAll('button')].find(x => x.dataset.id === id); if (b) b.focus({ preventScroll: true }); } } } } catch (e) { console.warn('review:', e); }
+}
+function recentHtml() { return safely(() => RVU() && RVU().recentHtml && S.recent.length ? RVU().recentHtml(S.recent) || '' : '', ''); }
+/* the finished game's records, one for each person on this device */
+function reviewRecs() {
+  return safely(() => { const G = S.G, R = RVR(); if (!G || G.win === null || !R || !RVU()) return []; return reviewSeats().map(i => R.running(i)).filter(r => r && r.id === `${G.gid}-${r.seat}` && r.result && r.steps.length); }, []);
+}
+function reviewBtns(cls) { const rs = reviewRecs(); return rs.map(r => `<button class="btn ${cls}" data-act="review" data-id="${esc(r.id)}">${rs.length > 1 ? `Review for ${esc(r.names[r.seat])}` : 'Review this game'}</button>`).join(''); }
+/* the clock ran out and the table chose for them: the review doesn't grade that step */
+function notMyPick(pi) { safely(() => { const R = RVR(), r = R && R.running(pi), st = r && r.steps[r.steps.length - 1]; if (st && st.pi === pi) st.auto = true; }); }
+/* a game starts or picks up again: it gets the device to itself, so a review that is still thinking stops and closes */
+function gameOn() { safely(() => { const U = RVU(); if (U && U.isOpen && U.isOpen()) { U.close(); toast('The game is on, so the review closed. It’s saved under Recent games on the Play screen.', 4000); } }); safely(() => { const R = RVR(); if (R) R.quit(); }); safely(() => { if (window.RiftHints) RiftHints.clear(); }); }
+
+/* ------------------------------------------------------------ live hints: when they're allowed (the panel is in hints.js) */
+// Online, hints work only once every person at the table has agreed. The host keeps who agreed and sends it with each state.
+const HINTS = () => reviewOn && window.RiftHints ? window.RiftHints : null;
+function hintSeats() { const n = S.net; return !n || !S.G ? [] : [0].concat((n.guests || []).map(g => g.seat).filter(s => s > 0)).sort(); }
+function hintInfo() { const n = S.net, T = window.RiftHints; if (!n || !T) return null; return n.role === 'host' ? (n.hintAgree && S.G ? T.consent.view(n.hintAgree, hintSeats()) : null) : n.hintInfo || null; }
+function hintNetOn() { const T = window.RiftHints; return !!T && T.consent.on(hintInfo()); }
+/* a hint can be asked for right now: it's this person's own decision, and hints are allowed in this game */
+function hintCan() {
+  const G = S.G; if (!HINTS() || !G || S.view !== 'game' || G.win !== null || S.cover || G.uv || S.hints === 'off' || (S.mode === 'watch' && !S.net)) return false;
+  const me = humanSeat(); if (!myTurnUI(G, me) || G.noResp === me || G.phase === 'roll' || G.phase === 'bfpick' || (G.pend && ['first', 'bfpick'].includes(G.pend.kind))) return false;
+  return !S.net || (hintNetOn() && !(isGuest() && S.net.pend));
+}
+function hintSync() { safely(() => { if (HINTS()) HINTS().sync(); }); }
+function initHints() {
+  const T = HINTS(); if (!T) return;
+  safely(() => T.init({ G: () => S.G, seat: humanSeat, can: hintCan, list: deckListOf, pref: () => S.hints, still: RM,
+    ask: () => { // another player's request that waits on this person
+      const h = hintInfo(), G = S.G; if (!h || !G || G.win !== null || S.view !== 'game' || S.net.role === 'spec' || h.off || h.by === null) return null;
+      const me = S.net.seat; return h.need.includes(me) && !h.agree.includes(me) ? { name: String(G.names[h.by] || 'A player'), key: G.gid + ':' + h.by } : null;
+    } }));
+}
+/* tell this player when hints go on or off for the table */
+function hintTell(a, b) {
+  const T = window.RiftHints; if (!T || !b) return; const was = T.consent.on(a), on = T.consent.on(b);
+  if (on && !was) toast(S.hints === 'off' ? 'Everyone agreed to hints. They are off on this device in Settings.' : 'Hints are on for everyone.', 3500);
+  else if (b.off && !(a && a.off)) toast('Hints are off for the rest of this game.', 3500);
+  else if (was && !on) toast('Someone new joined, so hints are off until everyone agrees again.', 3500);
+  if (was && !on) safely(() => T.clear());
+}
+// the host's page: one seated player's word on hints
+function hintSay(seat, v) {
+  const n = S.net, T = window.RiftHints; if (!T || !n || n.role !== 'host' || !S.G || S.G.win !== null) return;
+  const st = n.hintAgree || (n.hintAgree = T.consent.fresh()), a = hintInfo();
+  if (!T.consent.step(st, seat, v, hintSeats())) return;
+  hintTell(a, hintInfo()); saveHost(); broadcastState(); refresh();
+}
+function hintSend(v) {
+  const n = S.net; if (!n || n.role === 'spec') return;
+  if (n.role === 'host') hintSay(n.seat, v); else n.ep.send({ t: 'hints', v }, n.hostPeer);
+  if (v === 'ask' && (hintInfo() || { need: [] }).need.length > 1) toast('Asked the other players. Hints turn on once everyone agrees.', 3500);
+}
+function hintPill() { return S.net && S.G && S.G.win === null && hintInfo() ? `<span class="netpill hintpill${hintNetOn() ? ' ok' : ''}">Hints: <b>${hintNetOn() ? 'on' : 'off'}</b></span>` : ''; }
+/* the match menu's part about hints in an online game: a line on where things stand, and what this player can do about it */
+function hintMenu() {
+  const h = hintInfo(), G = S.G; if (!h || !G || G.win !== null) return null;
+  const spec = S.net.role === 'spec', me = S.net.seat, on = hintNetOn(), nm = h.need.filter(s => !h.agree.includes(s)).map(s => s === me && !spec ? 'you' : G.names[s]);
+  const note = h.off ? 'Hints are off for the rest of this game.' : on ? 'Hints are on. Everyone agreed.' : h.by !== null ? `Waiting for ${esc(nm.join(' and '))} to agree.` : h.need.length > 1 ? 'Off. They turn on only if everyone at the table agrees.' : 'Off.';
+  if (spec || h.off) return { note, acts: [] };
+  if (on) return { note, acts: [['hintoff', 'Turn hints off for everyone']] };
+  if (h.by === null) return { note, acts: S.hints === 'off' ? [] : [['hintask', h.need.length > 1 ? 'Ask to allow hints' : 'Turn on hints']] };
+  return h.agree.includes(me) ? { note, acts: [['hintoff', 'Turn hints off for this game']] } : { note, acts: [['hintyes', 'Allow hints for everyone'], ['hintno', 'No thanks']] };
+}
+
 /* ------------------------------------------------------------ online rooms (host-authoritative) */
 // A stable id for this browser, so a host can give a player their seat back after a disconnect or reload
 const PID = (() => { let p = store.get('pid', ''); if (!p) { p = 'u' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); store.set('pid', p); } return p; })();
@@ -744,7 +845,7 @@ function hostRec() { const h = store.get('hostroom', null); return h && h.G && h
 function saveHost() {
   const n = S.net; if (!n || n.role !== 'host' || !S.G) return;
   if (S.G.win !== null) { store.set('hostroom', null); return; }
-  store.set('hostroom', { code: n.code, hostName: n.hostName, deck: n.deck, deck0: n.deck0 || null, lineup: n.lineup || null, botFill: n.botFill, noSpec: !!n.noSpec, format: S.format, match: S.match || null, G: S.G, t: Date.now(),
+  store.set('hostroom', { code: n.code, hostName: n.hostName, deck: n.deck, deck0: n.deck0 || null, lineup: n.lineup || null, hintAgree: n.hintAgree || null, botFill: n.botFill, noSpec: !!n.noSpec, format: S.format, match: S.match || null, G: S.G, t: Date.now(),
     guests: n.guests.map(g => ({ pid: g.pid || '', name: g.name, deck: g.deck, deck0: g.deck0 || null, deckName: g.deckName, autoPass: g.autoPass, seat: g.seat })) });
 }
 function netMine() { return S.net && S.net.role !== 'spec' ? S.net.seat : null; }
@@ -785,10 +886,10 @@ async function hostConnect(code) {
 function resumeHost() {
   const h = hostRec(); if (!h) { toast('That game is no longer saved on this device.'); return; }
   if (FMT[h.format]) S.format = h.format;
-  S.net = { role: 'host', seat: 0, code: h.code, hostName: h.hostName, deck: h.deck, deck0: h.deck0 || null, lineup: h.lineup || null, botFill: !!h.botFill, noSpec: !!h.noSpec, specs: [], status: 'Connecting', seq: 0, hs: Math.random().toString(36).slice(2, 8), sent: {}, acked: {},
+  S.net = { role: 'host', seat: 0, code: h.code, hostName: h.hostName, deck: h.deck, deck0: h.deck0 || null, lineup: h.lineup || null, hintAgree: h.hintAgree || (window.RiftHints ? RiftHints.consent.fresh() : null), botFill: !!h.botFill, noSpec: !!h.noSpec, specs: [], status: 'Connecting', seq: 0, hs: Math.random().toString(36).slice(2, 8), sent: {}, acked: {},
     guests: (h.guests || []).map(g => Object.assign({}, g, { peer: null, away: true, lastAid: 0 })), recall: Date.now() + 180e3 };
   S.G = h.G; S.match = h.match || null; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = S.G.manualFlag || 0; S.chat = []; S.cover = false;
-  nav('game'); afterChange();
+  gameOn(); nav('game'); afterChange();
   hostConnect(h.code).then(() => { if (S.net && S.net.ep) { S.net.ep.send({ t: 'rehello', code: S.net.code }); toast(`Room ${S.net.code} is open again. Players rejoin as they come back.`, 3500); refresh(); } });
 }
 function refresh() { if (S.view === 'game') renderGame(); else if (S.view === 'play') render(); }
@@ -808,6 +909,8 @@ function hostOnMsg(m, from) {
       let g = (pid && n.guests.find(x => x.pid === pid)) || gOf(from) || n.guests.find(x => x.away && x.name === name && !(pid && x.pid && x.pid !== pid)) || n.guests.find(x => x.away && !(pid && x.pid && x.pid !== pid)) || n.guests.find(x => x.away);
       if (!g) { n.ep.send({ t: 'err', msg: `This room is full. Join as a spectator.` }, from); return; }
       if (g.away) toast(`${g.name} is back`);
+      // a different person in this seat hasn't agreed to hints, so nobody has them until everyone says yes again
+      if (g.peer !== from && !(pid && g.pid === pid) && n.hintAgree && window.RiftHints) { const a = hintInfo(); if (RiftHints.consent.reset(n.hintAgree)) { hintTell(a, hintInfo()); setTimeout(() => { if (S.net === n) broadcastState(); }, 0); } }
       if (g.peer && g.peer !== from) { delete n.sent[g.peer]; delete n.acked[g.peer]; }
       g.peer = from; g.away = false; if (pid) g.pid = pid; n.ep.send({ t: 'lobby', ...lobbyInfo() }, from); sendState(from, g.seat); refresh(); return;
     }
@@ -831,6 +934,7 @@ function hostOnMsg(m, from) {
     if (r.err) n.ep.send({ t: 'err', msg: r.err }, from);
     afterChange(); return;
   }
+  if (m.t === 'hints') { if (g && S.G && g.seat >= 0) hintSay(g.seat, m.v); return; } // the seat is the one this connection holds, whatever the message says
   if (m.t === 'side' && g && S.G && g.seat >= 0) {
     if (!S.match || S.G.win === null || !matchOn()) return;
     if (Array.isArray(m.main)) { const r = RB.sideSwap(g.deck, m.main, m.side); if (r.err) { n.ep.send({ t: 'err', msg: r.err }, from); return; } g.deck = r.deck; }
@@ -850,7 +954,7 @@ function sendState(to, seat) {
   const n = S.net; if (!n || !n.ep || !S.G) return;
   const g = n.guests.find(x => x.peer === to), seq = ++n.seq;
   n.sent[to] = { seq, seat, t: Date.now() };
-  n.ep.send({ t: 'state', seq, hs: n.hs, seat, aa: g ? g.lastAid || 0 : 0, G: RB.redact(S.G, seat, 90), m: S.match ? Object.assign({}, S.match, { wait: hostWaiting().map(x => x.seat) }) : null }, to);
+  n.ep.send({ t: 'state', seq, hs: n.hs, seat, aa: g ? g.lastAid || 0 : 0, G: RB.redact(S.G, seat, 90), m: S.match ? Object.assign({}, S.match, { wait: hostWaiting().map(x => x.seat) }) : null, h: hintInfo() }, to);
 }
 function broadcastState() {
   const n = S.net; if (!n || n.role !== 'host' || !S.G) return;
@@ -890,8 +994,9 @@ function hostLaunch(extra) {
   const G = RB.newGame(L.decks, Object.assign({ names: L.names, bots: L.bots, format: F.f, pickBfs: S.pickBfs, target: matchTarget(F), autoHold: 'all' }, extra));
   G.auto = L.auto.slice(); G.tsec = S.turnSec || 0;
   S.G = G; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.chat = [];
+  if (window.RiftHints) n.hintAgree = RiftHints.consent.fresh(); // every game starts with hints off
   n.ep.send({ t: 'lobby', ...lobbyInfo() });
-  nav('game'); afterChange();
+  gameOn(); nav('game'); afterChange();
 }
 async function joinRoom(rejoin) {
   const code = String(S.joinCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -947,8 +1052,11 @@ function guestOnMsg(m, from) {
     if (Date.now() - (n.savedAt || 0) > 20000) { n.savedAt = Date.now(); store.set('room', { code: n.code, role: n.role, t: Date.now() }); }
     if (n.pend && (+m.aa || 0) >= n.pend.aid) n.pend = null;
     if (n.role === 'guest' && Number.isInteger(m.seat) && m.seat >= 0 && m.seat < 4) n.seat = m.seat;
-    S.G = m.G; S.clkRecv = Date.now(); S.picks = S.picks.filter(u => S.G.O[u]);
+    const prev = S.G; S.G = m.G; S.clkRecv = Date.now(); S.picks = S.picks.filter(u => S.G.O[u]);
     guestMatch(m.m);
+    if (S.view !== 'game' || !prev || prev.gid !== S.G.gid) gameOn();
+    safely(() => { const R = RVR(); if (!R || n.role !== 'guest') return; R.guestState(prev, S.G); if (n.pend && !['undo', 'undovote', 'cancel'].includes(n.pend.a.t)) R.guestAct(S.G, n.pend.a); }); // a move still on its way belongs to the newest view
+    if (window.RiftHints) { const a = n.hintInfo; n.hintInfo = RiftHints.consent.clean(m.h); if (prev && prev.gid === S.G.gid) hintTell(a, n.hintInfo); }
     if (S.view !== 'game') nav('game'); else renderGame();
     if ((S.G.manualFlag || 0) > S.lastManual) { S.lastManual = S.G.manualFlag; toast('A card needs part of its text resolved by hand — see the log.', 3500); }
     return;
@@ -988,7 +1096,7 @@ function startGame(decks, names, bots, format, extra) {
   const G = RB.newGame(decks, Object.assign({ names, bots, format: format || (decks.length === 2 ? 'duel' : 'ffa'), pickBfs: S.pickBfs, target: matchTarget({ f: format || (decks.length === 2 ? 'duel' : 'ffa') }), autoHold: true }, extra || {}));
   G.auto = decks.map(() => S.autoPass); G.tsec = S.turnSec || 0;
   S.G = G; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = 0; S.me = 0; S.cover = false; S.coverFor = -1; S.chat = [];
-  nav('game'); loop();
+  gameOn(); nav('game'); loop();
 }
 function humanSeat() {
   const G = S.G; if (!G) return 0;
@@ -1037,7 +1145,7 @@ function afterChange() {
 function doAct(a) {
   const G = S.G; if (!G) return false;
   if (S.net && S.net.role === 'spec') return false;
-  if (isGuest()) { const n = S.net, aid = ++n.aid; n.pend = { a, aid, t: Date.now(), tries: 0 }; n.ep.send({ t: 'act', a, aid }, n.hostPeer); S.picks = []; closeSheet(); return true; }
+  if (isGuest()) { const n = S.net, aid = ++n.aid; n.pend = { a, aid, t: Date.now(), tries: 0 }; if (!['undo', 'undovote', 'cancel'].includes(a.t)) safely(() => { const R = RVR(); if (R) R.guestAct(G, a); }); n.ep.send({ t: 'act', a, aid }, n.hostPeer); S.picks = []; closeSheet(); hintSync(); return true; }
   const pi = humanSeat();
   if (a.t === 'undo' || a.t === 'undovote') { const r = undoAct(pi, a); if (r && r.err) { toast(r.err); return false; } return true; }
   if (a.t === 'cancel') { const r = doCancel(pi); if (r.err) { toast(r.err); return false; } return true; }
@@ -1181,6 +1289,7 @@ function timeUp(G, pi, k) {
     else if (G.prio || G.sd) r = RB.act(G, pi, { t: 'pass' });
     else r = RB.act(G, pi, { t: 'end' });
     if (r && r.err) break;
+    notMyPick(pi);
   }
   if (pi === humanSeat()) { S.picks = []; S.sel = []; S.selMode = false; closeSheet(); }
   afterChange();
@@ -1288,7 +1397,6 @@ function cardState(o) {
   }
   if (S.selMode && S.sel.includes(o.uid)) return 'sel';
   if (G.chain.length && chainTargets(G).includes(o.uid)) return 'chosen';
-  if (S.hint && S.hint.includes(o.uid)) return 'hint';
   if (myTurnUI(G, me) && o.own === me && o.c !== HID()) {
     if ((o.zone === 'hand' || o.zone === 'champ' || o.fd) && RB.playOptions(G, me, o.uid).length) return 'can';
     if ((G.prio || G.sd) && (o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend') && boardResp(G, me, o)) return 'can'; // a Reaction ability you could use now
@@ -1588,6 +1696,7 @@ function renderGame() {
   empowerPrompt();
   undoNote();
   notifyAct();
+  hintSync();
 }
 /* a soft chime when this device's player has to act: their turn starts, or they must pass or react */
 function notifyAct() {
@@ -3776,7 +3885,7 @@ function barHtml() {
   const isMine = myTurnUI(G, me) && a === me;
   const tc = G.chain.length ? G.chain[G.chain.length - 1] : null;
   const top = tc ? (tc.lbl ? tc.lbl + ' (' + card(G.O[tc.uid].c).name + ')' : card(G.O[tc.uid].c).name + (tc.abil !== undefined ? '’s ability' : '')) : '';
-  const netp = S.net ? `<button class="netpill codechip ${S.net.status === 'open' ? 'ok' : ''}" data-act="copycode" title="Copy the room code">Room <b>${esc(S.net.code)}</b> <span aria-hidden="true">⧉</span>${S.net.status !== 'open' ? ' · ' + esc(S.net.status) : ''}</button>` : '';
+  const netp = S.net ? `<button class="netpill codechip ${S.net.status === 'open' ? 'ok' : ''}" data-act="copycode" title="Copy the room code">Room <b>${esc(S.net.code)}</b> <span aria-hidden="true">⧉</span>${S.net.status !== 'open' ? ' · ' + esc(S.net.status) : ''}</button>${hintPill()}` : '';
   if (G.win !== null) { msg = winText(G); if (!isGuest()) { if (matchOn()) btns.push(['nextgame', 'Next game', 'pri']); else btns.push(['rematch', S.match ? 'New match' : 'Rematch', 'pri']); } btns.push(['leave', 'Menu']); }
   else if (spec) msg = `Watching · ${esc(G.names[a] || '')} to act`;
   else if (G.uv && G.uv.by === me) msg = `Waiting for the others to allow your undo…`;
@@ -3819,6 +3928,7 @@ function barHtml() {
   else if (G.win === null && !spec && S.selMode) btns.push(['cancelc', 'Cancel move']);
   const controls = [];
   if (G.win === null && !spec && G.bots[me] && (S.mode !== 'watch' || S.net)) controls.push(['auto', 'Stop autopilot', 'pri']);
+  if (hintCan()) controls.push(['hint', 'Hint', 'hint-btn', false, undefined, 'See a suggested play']);
   if (S.net) controls.push(['chat', 'Chat']);
   controls.push(['matchmenu', 'More', 'match-more']);
   const decision = btns.length ? `<div class="row bar-decisions">${btns.map(matchButtonHtml).join('')}</div>` : '';
@@ -3869,19 +3979,19 @@ function matchMenuHtml() {
   const canAssist = G.win === null && !spec && (S.mode !== 'watch' || S.net);
   const assist = [];
   if (canAssist) {
-    const canHint = myTurnUI(G, me) && RB.actor(G) === me && !G.pend;
     const canRewind = isGuest() ? !!G.ucan?.[me] : canUndo(me);
     const undoRequests = isGuest() ? G.uk?.[me] || 0 : undoCount(me);
     const needsVote = undoRequests >= UNDO_FREE && G.P.some((p, i) => i !== me && !G.bots[i]);
-    assist.push(['hint', 'Hint', '', !canHint], ['auto', G.bots[me] ? 'Stop autopilot' : 'Autopilot']);
+    assist.push(['auto', G.bots[me] ? 'Stop autopilot' : 'Autopilot']);
     assist.push(['undo', needsVote ? 'Undo (ask)' : 'Undo', '', !canRewind || !!G.uv]);
   }
   const table = [['logsheet', 'History'], ['trash', 'Trash']];
   if (G.win === null && !spec) table.push(['tools', 'Hand tools']);
   const game = [['settings', 'Settings']];
   if (G.win === null) game.push(['leave', 'Leave match']);
-  const group = (title, actions) => actions.length ? `<section class="match-menu-group"><h3>${title}</h3><div class="match-menu-actions">${actions.map(matchButtonHtml).join('')}</div></section>` : '';
-  return `<div class="match-menu"><div class="match-menu-head"><h2 id="match-menu-title" class="cn" tabindex="-1">Match menu</h2><button class="btn sm" data-act="close">Close</button></div>${group('Assistance', assist)}${group('Table', table)}${group('Match', game)}</div>`;
+  const review = G.win !== null ? reviewRecs().map((r, i, all) => ['review', all.length > 1 ? `Review last game for ${esc(r.names[r.seat])}` : 'Review last game', '', false, esc(r.id)]) : [], hm = hintMenu();
+  const group = (title, actions, note) => actions.length || note ? `<section class="match-menu-group"><h3>${title}</h3>${note ? `<p class="muted">${note}</p>` : ''}<div class="match-menu-actions">${actions.map(matchButtonHtml).join('')}</div></section>` : '';
+  return `<div class="match-menu"><div class="match-menu-head"><h2 id="match-menu-title" class="cn" tabindex="-1">Match menu</h2><button class="btn sm" data-act="close">Close</button></div>${group('Review', review)}${group('Assistance', assist)}${hm ? group('Hints', hm.acts, hm.note) : ''}${group('Table', table)}${group('Match', game)}</div>`;
 }
 
 function refreshMatchMenu() {
@@ -4029,17 +4139,18 @@ function deckLookOverlay(P) {
 }
 function overlayHtml() {
   const G = S.G, me = humanSeat(), P = G.pend;
-  if ((P?.what === 'dig' || P?.what === 'revealPlay') && P.pi === me && myTurnUI(G, me) && !S.cover) return deckLookOverlay(P);
-  if (P && P.kind === 'predict' && P.pi === me && myTurnUI(G, me) && P.cards && !S.cover) return predictOverlay();
-  if (P && P.kind === 'showoff' && P.pi === me && myTurnUI(G, me) && !S.cover) return showOffOverlay();
-  if (P && P.kind === 'handpick' && P.pi === me && myTurnUI(G, me) && !S.cover) return handPickOverlay();
+  const hinted = html => hintCan() ? html.replace(/<\/div><\/div>$/, '<div class="hintrow"><button class="btn hint-btn" data-act="hint" title="See a suggested play">Hint</button></div></div></div>') : html;
+  if ((P?.what === 'dig' || P?.what === 'revealPlay') && P.pi === me && myTurnUI(G, me) && !S.cover) return hinted(deckLookOverlay(P));
+  if (P && P.kind === 'predict' && P.pi === me && myTurnUI(G, me) && P.cards && !S.cover) return hinted(predictOverlay());
+  if (P && P.kind === 'showoff' && P.pi === me && myTurnUI(G, me) && !S.cover) return hinted(showOffOverlay());
+  if (P && P.kind === 'handpick' && P.pi === me && myTurnUI(G, me) && !S.cover) return hinted(handPickOverlay());
   if (G.phase === 'bfpick' && P && P.kind === 'bfpick' && !S.cover) return bfPickOverlay();
   if (G.roll && G.phase === 'roll' && !S.cover) return rollOverlay();
   if (S.cover) return `<div class="cover"><div><h2 class="cn">${esc(poss(G.names[me]))} turn to act</h2><p class="muted">Pass the device, then reveal.</p><button class="btn pri" data-act="uncover">Reveal my hand</button></div></div>`;
   if (P && P.kind === 'mull' && P.pi === me && myTurnUI(G, me)) {
-    return `<div class="cover"><div><h2 class="cn">Opening hand</h2><p class="muted">Tap up to 2 cards to put on the bottom and redraw. ${mullOrder(G, me)}</p>
+    return hinted(`<div class="cover"><div><h2 class="cn">Opening hand</h2><p class="muted">Tap up to 2 cards to put on the bottom and redraw. ${mullOrder(G, me)}</p>
     <div class="mull" style="--cw:clamp(96px,22vw,150px);--ch:calc(var(--cw) * 1.396)">${G.P[me].hand.map(u => cardHtml(G.O[u], 'big ' + (S.picks.includes(u) ? 'pick' : '')).replace('data-u=', 'data-mu=')).join('')}</div>
-    <button class="btn pri" data-act="mull">${S.picks.length ? 'Redraw ' + S.picks.length : 'Keep hand'}</button></div></div>`;
+    <button class="btn pri" data-act="mull">${S.picks.length ? 'Redraw ' + S.picks.length : 'Keep hand'}</button></div></div>`);
   }
   if (G.win !== null) return endReady(G) ? endScreen(G) : '';
   return '';
@@ -4168,7 +4279,7 @@ function endScreen(G) {
   return `<div class="cover endc ${side}">${confetti}<div class="endcard"><div class="etag">${tag}</div><h2 class="cn">${winText(G)}</h2>
     <p class="muted emeta">${M ? `Game ${M.game} of 3 · ` : ''}${G.format === 'ffa' ? G.P.length + '-player free-for-all' : G.format === '2v2' ? '2v2' : '1v1'} · ${G.tn} turn${G.tn === 1 ? '' : 's'}</p>
     <div class="erows">${rows}</div>${series}
-    <div class="eacts">${main}<button class="btn" data-act="leave">Back to menu</button><button class="btn" data-act="logsheet" data-v="log">Game log</button></div></div></div>`;
+    <div class="eacts">${main}${reviewBtns('rvgo')}<button class="btn" data-act="leave">Back to menu</button><button class="btn" data-act="logsheet" data-v="log">Game log</button></div></div></div>`;
 }
 
 /* ------------------------------------------------------------ how to play: guide, keyword taps, coach tips */
@@ -4418,6 +4529,7 @@ function settingsHtml() {
   <label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
   ${S.net ? '' : botPaceControl()}
   <label class="chk"><input type="checkbox" id="coachpref" ${S.coach ? 'checked' : ''}> Tips while I play <span class="muted">(good for your first games)</span></label>
+  <div class="setrow"><span>Hints <small class="muted">A suggested play when it’s your decision, worked out only from the cards you can see. ${S.hints === 'always' ? 'Shown by itself each time.' : S.hints === 'off' ? 'The Hint button is hidden.' : 'Press Hint when you want one.'} Online, everyone at the table has to agree first.</small></span><span class="chips" role="group" aria-label="Hints">${[['ask', 'On request'], ['always', 'Always show on my turn'], ['off', 'Off']].map(([v, t]) => `<button class="chip" data-act="hintpref" data-v="${v}" aria-pressed="${S.hints === v}">${t}</button>`).join('')}</span></div>
   <h3 class="set-h">Help</h3>
   <div class="row"><button class="btn sm" data-act="lrnsheet">How to play</button><button class="btn sm" data-act="tipreset">Show all tips again</button><button class="btn sm" data-act="setreset">Restore default settings</button></div>
   <div class="row" style="margin-top:16px"><button class="btn pri" data-act="close">Done</button></div>`;
@@ -4715,7 +4827,7 @@ document.addEventListener('click', async e => {
       const L = S.lastDecks; if (!L || !S.match || !G || G.win === null) return;
       S.match.game++; startGame(L.decks, L.names, L.bots, L.format, { chooser: (G.win + 1) % 2, target: L.target, usedBfs: matchUsedBfs(G) }); return;
     }
-    case 'resume': { const s = store.get('game', null); if (!s) return; S.G = s.G; S.mode = s.mode || 'bot'; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.coverFor = -1; S.chat = []; nav('game'); loop(); return; }
+    case 'resume': { const s = store.get('game', null); if (!s) return; S.G = s.G; S.mode = s.mode || 'bot'; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.coverFor = -1; S.chat = []; gameOn(); nav('game'); loop(); return; }
     case 'rematch': if (S.net && S.net.role === 'host') { hostStart(true); return; } if (S.lastDecks) { const L = S.lastDecks; if (S.match) { S.match = { bo: 3, wins: [0, 0], game: 1 }; if (L.orig) L.decks = L.orig.slice(); }
       if (L.refs) { L.refs.forEach((r, i) => { if (r && r.src === 'random') L.decks[i] = randomDeck(); }); L.orig = L.decks.slice(); } // a rematch rolls new random decks; games in a best of 3 keep theirs
       startGame(L.decks, L.names, L.bots, L.format, { target: L.target }); } else nav('play'); return;
@@ -4793,9 +4905,17 @@ document.addEventListener('click', async e => {
       if (isGuest()) { const on = !G.bots[me]; S.net.ep.send({ t: 'pref', autopilot: on }, S.net.hostPeer); toast(on ? 'Autopilot on' : 'Autopilot off'); return; }
       G.bots[me] = !G.bots[me]; if (!G.bots[me]) S.coverFor = me; toast(G.bots[me] ? 'Autopilot on — the bot plays for you' : 'Autopilot off'); afterChange(); return;
     }
-    case 'hint': { const s = RB.suggest(G, me); if (!s) return; S.hint = s.uid ? [s.uid] : s.uids || [];
-      const what = s.t === 'play' ? `Play ${card(G.O[s.uid].c).name}` : s.t === 'move' ? `Move ${s.uids.map(u => card(G.O[u].c).name.split(',')[0]).join(', ')} to ${s.dest === 'base' ? 'base' : card(G.bfs[s.dest].c).name}` : s.t === 'ability' ? `Use ${card(G.O[s.uid].c).name.split(',')[0]}` : s.t === 'pass' ? 'Pass' : 'End your turn';
-      toast('Hint: ' + what, 3500); renderGame(); setTimeout(() => { S.hint = null; }, 3000); return; }
+    case 'hint': case 'hintagain': case 'hintstop': case 'hintx': case 'hintmore': case 'hintshow': case 'hintlater': if (HINTS()) HINTS().act(act); return;
+    case 'hintask': hintSend('ask'); return;
+    case 'hintyes': hintSend('yes'); return;
+    case 'hintno': hintSend('no'); return;
+    case 'hintoff': hintSend('off'); return;
+    case 'hintpref': S.hints = ['always', 'off'].includes(t.dataset.v) ? t.dataset.v : 'ask'; store.set('hints', S.hints); if (HINTS()) HINTS().clear(); rerenderForSettings(); refreshSettings(); return;
+    case 'review': { const id = t.dataset.id || t.dataset.v; closeSheet(); if (!RVU()) { toast('The review could not load. Reload the page to try again.'); return; } const was = await safely(() => Promise.resolve(RVU().open(id)).catch(err => { console.warn('review:', err); return false; }), false); if (was === false) toast('That game is no longer saved on this device.'); return; }
+    case 'reviewdel': {
+      if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to remove'; return; }
+      try { await RVR().remove(t.dataset.id || t.dataset.v); } catch (err) {} await loadRecent(); return;
+    }
     case 'rewind': doAct({ t: 'undo' }); return;
     case 'tools': openTools(); return;
     case 'settings': openSettings(); return;
@@ -4810,9 +4930,9 @@ document.addEventListener('click', async e => {
     case 'logtog': { S.logOpen = !S.logOpen; store.set('logopen', S.logOpen); document.querySelectorAll('.side-log').forEach(x => { x.innerHTML = sideHtml(); }); if (S.sheet && S.sheetKind === 'log') openLog(); logBottom(); return; }
     case 'setreset': {
       if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
-      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, home: 'moving', tilt: true, oppStack: false, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, speed: BOT_DELAY_DEFAULT });
+      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, home: 'moving', tilt: true, oppStack: false, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, hints: 'ask', speed: BOT_DELAY_DEFAULT });
       S.art = S.artPref && S.artOk;
-      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['home', 'moving'], ['tilt', true], ['oppstack', false], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['autopass', true], ['botPaceMs', BOT_DELAY_DEFAULT]].forEach(([k, v]) => store.set(k, v));
+      [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['home', 'moving'], ['tilt', true], ['oppstack', false], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['hints', 'ask'], ['autopass', true], ['botPaceMs', BOT_DELAY_DEFAULT]].forEach(([k, v]) => store.set(k, v));
       setVolumes(); scheduleBot(); render(); refreshSettings(); toast('Settings restored'); return;
     }
     case 'logsheet': openLog(t.dataset.v === 'log'); return;
@@ -4924,7 +5044,7 @@ document.addEventListener('input', e => {
   if (t.id === 'cq') { S.commFilter.q = t.value; const pos = t.selectionStart; render(); const el = $('#cq'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (S.sheet) closeSheet(); else if (document.getElementById('toolsFloat')) closeTools(); else if (S.G && S.view === 'game') cancelLocal(); }
+  if (e.key === 'Escape') { if (S.sheet) closeSheet(); else if (document.getElementById('toolsFloat')) closeTools(); else if (S.G && S.view === 'game') { const T = HINTS(); if (T && T.hasFocus() && T.open()) T.close(true); else if (!cancelLocal() && T && T.open()) T.close(); } }
   if (e.key === 'Enter' && e.target.id === 'chatin') { sendChat(e.target.value); closeSheet(); }
   if (e.key === 'Enter' && e.target.id === 'jcode') { S.joinCode = e.target.value; joinRoom(); }
 });
@@ -4953,6 +5073,10 @@ window.addEventListener('beforeunload', e => { if (S.G && S.G.win === null && S.
 
 // test hook: ?debug exposes the UI state for automated checks
 if (/[?&]debug\b/.test(location.search)) window.__rift = { S, END, endReady, afterChange, hostWaiting, spellFx, LN, laneSync, M3DX, m3dFight, abilityFx, startGame, renderGame, doAct, nav, render, openCard, openRune, openTools, openTrash, openPlays, openPool, clockTick, undoAct, canUndo, canCancel, cancelLocal };
+// ?debug&demo=review: a finished sample game, already reviewed, to look at the review screen without playing one first
+if (/[?&]debug\b/.test(location.search) && /[?&]demo=review\b/.test(location.search)) {
+  const t = setInterval(() => { if (!RVU() || !RB.cards().length || !S.artChecked) return; clearInterval(t); fetch('review-sample.json').then(r => r.json()).then(r => { if (/[?&]fresh\b/.test(location.search)) { r.steps.forEach(s => { delete s.r; }); r.done = false; } RVU().openRec(r); }).catch(() => toast('The sample game could not load.')); }, 300);
+}
 // ?debug&demo=baron: once your first turn starts, put Baron Nashor in your hand with runes to pay for it (for checking its entrance)
 if (/[?&]debug\b/.test(location.search) && /[?&]demo=baron\b/.test(location.search)) {
   const iv = setInterval(() => {
@@ -5018,11 +5142,12 @@ function probeArt() {
     let text;
     if (reader) { const chunks = []; let got = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; boot.textContent = `Loading the card database… ${Math.round(got / 1024)} KB`; } const all = new Uint8Array(got); let off = 0; for (const ch of chunks) { all.set(ch, off); off += ch.length; } text = new TextDecoder().decode(all); }
     else text = await res.text();
-    RB.loadDB(JSON.parse(text));
+    cardsText = text; RB.loadDB(JSON.parse(text));
   } catch (e) { boot.textContent = 'Could not load the card database. Reload to try again.'; return; }
   const h = location.hash.slice(1);
   const room = (location.search.match(/[?&]room=([A-Za-z0-9]{5})/) || [])[1];
   if (room) { S.mode = 'online'; S.joinCode = room.toUpperCase(); }
+  initReview(); initHints();
   S.view = ['decks', 'community', 'learn'].includes(h) ? h : 'play';
   nav(S.view);
   probeArt();

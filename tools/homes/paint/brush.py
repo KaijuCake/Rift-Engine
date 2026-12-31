@@ -83,7 +83,7 @@ class Kit:
         k.put(m, np.clip(c, 0, 1), np.clip(E, 0, 1))
     def clouds(k, size, seed, light, sy=.55, warp=1.2, step=26):
         wx, wy = (k.noise(size * 1.3, 4, seed + 1) - .5) * size * warp, (k.noise(size * 1.3, 4, seed + 2, sy=.7) - .5) * size * warp * .6
-        d = k.remap(k.noise(size, 6, seed, sy=sy, gain=.55), wx, wy); dx, dy = light[0] - k.x, light[1] - k.y; L = np.sqrt(dx * dx + dy * dy) + 1
+        d = cv2.remap(k.noise(size, 6, seed, sy=sy, gain=.55), k.x + wx.astype(np.float32), k.y + wy.astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT); dx, dy = light[0] - k.x, light[1] - k.y; L = np.sqrt(dx * dx + dy * dy) + 1
         lit = d - k.remap(cv2.GaussianBlur(d, (0, 0), 4), dx / L * step, dy / L * step); return d, np.clip(.5 + lit * 3.2, 0, 1)
     def final(k): return 1 - (1 - np.clip(k.img, 0, 1)) * (1 - np.clip(k.em, 0, 1))
 
