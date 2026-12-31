@@ -147,6 +147,8 @@ const CFX = {
   'Arise!': { when: /for each Equipment you control/i, f: fx => { fx.play = [{ op: 'token', name: 'Sand Soldier', n: 'eq', m: 2, ready: false, where: 'base' }, { op: 'readyToks', n: 2 }]; fx.manual = []; } },
   'Bushwhack': { when: /Friendly units enter ready this turn/i, f: fx => { fx.play.unshift({ op: 'allReady' }); fx.manual = []; } },
   // Dec 31 (Ken: "emperor's divide should be able to pick multiple units"): "any number of" read as one unit on these
+  'Tricksy Tentacles': { when: /Move any number of enemy units with the same controller and a total Might of 8 or less to a single location/i, f: fx => { fx.play = [{ op: 'moveU', t: TG('enemy', ['U'], { n: 99, upTo: true, sameCtl: true, maxTotM: 8 }), dest: 'any', together: true, harm: true, label: 'Choose enemy units with one controller, 8 might or less in all, to move to one place' }]; fx.manual = []; } },
+  'Bard, Mercurial': { when: /move any number of your units to an open battlefield/i, f: fx => { if (fx.addl) fx.addl.paid = [{ op: 'moveU', t: TG('own', ['U'], { n: 99, upTo: true }), dest: 'open', together: true, label: 'Choose any number of your units to move to an open battlefield' }]; fx.manual = []; } },
   "Emperor's Divide": { when: /Move any number of friendly units at a battlefield to their base/i, f: fx => { fx.play = [{ op: 'recall', t: TG('friend', ['U'], { where: 'bf', n: 99, upTo: true, sameLocation: true }), label: 'Choose any number of your units at one battlefield to send to base' }]; fx.manual = []; } },
   'Fox-Fire': { when: /Kill any number of units at a battlefield with total Might 4 or less/i, f: fx => { fx.play = [{ op: 'kill', harm: true, t: TG('any', ['U'], { where: 'bf', n: 99, upTo: true, sameLocation: true, maxTotM: 4 }), label: 'Choose units at one battlefield to kill, total might 4 or less' }]; fx.manual = []; } },
   'Decree of Discord': { when: /Return any number of enemy Order \(\{Order\}\) units with total Might 5 or less to their owners' hands/i, f: fx => { fx.play = [{ op: 'bounce', harm: true, t: TG('enemy', ['U'], { dom: 'Order', n: 99, upTo: true, maxTotM: 5 }), label: 'Choose enemy Order units to return to hand, total might 5 or less' }]; fx.manual = []; } },
@@ -2812,6 +2814,7 @@ function answer(G, pi, a) {
     if (!pick.length && !P.upTo) return { err: 'Choose a target.' };
     if (pick.length > P.n) pick = pick.slice(0, P.n);
     if (P.sameLocation && (new Set(pick).size !== pick.length || pick.some(u => !sameLocation(G.O[u], G.O[pick[0]])))) return { err: 'Choose distinct units at the same location.' };
+    if (P.sameCtl && pick.some(u => G.O[u].ctl !== G.O[pick[0]].ctl)) return { err: 'Choose units with the same controller.' };
     if (P.maxTotM !== undefined && pick.reduce((s, u) => s + might(G, G.O[u]), 0) > P.maxTotM) return { err: `Their total might must be ${P.maxTotM} or less.` };
     const op = G.q[0]; op.tg = pick;
     if (P.deflect) payDeflect(G, pi, pick);
@@ -2853,8 +2856,8 @@ function answer(G, pi, a) {
   if (P.kind === 'dest') {
     const d = P.dests.find(x => String(x) === String(a.auto ? botDest(G, pi, G.O[P.uid], P.dests) : a.dest));
     if (d === undefined) return { err: 'Choose one of the highlighted places.' };
-    const o = G.O[P.uid]; G.pend = null;
-    if (o && inPlay(o)) moveUnitBy(G, pi, o, d, P.src && G.O[P.src] ? nm(G.O[P.src]) : 'Effect');
+    G.pend = null;
+    for (const u of P.uids || [P.uid]) { const o = G.O[u]; if (o && inPlay(o)) moveUnitBy(G, pi, o, d, P.src && G.O[P.src] ? nm(G.O[P.src]) : 'Effect'); }
     return;
   }
   if (P.kind === 'moveEq') return resolveMoveEq(G, pi, P, a.auto ? botMoveEq(G, pi, P) : a);
@@ -3440,6 +3443,7 @@ function moveDests_(G, op, o) {
   if (op.dest === 'base') return here >= 0 ? ['base'] : []; // Flash, Ezreal Dashing, Stare Down
   if (op.dest === 'paid') { const s = G.O[op.src], x = s && G.O[s.paidU]; if (!x || !inPlay(x)) return []; const d = x.zone === 'base' ? 'base' : x.bf; return (d === 'base' ? o.zone === 'base' : d === here) ? [] : [d]; }
   if (op.dest === 'mine') return bfs.filter(i => G.bfs[i].ctrl === pi); // Call to Battle
+  if (op.dest === 'open') return bfs.filter(i => G.bfs[i].ctrl === null && !unitsAt(G, i).some(x => x.uid !== o.uid)); // Bard, Mercurial: an open battlefield
   if (op.dest === 'youHave') return bfs.filter(i => unitsAt(G, i, pi).some(x => x.uid !== o.uid));
   if (op.dest === 'withCtl') return (here >= 0 && others(o.ctl, 'base') ? ['base'] : []).concat(bfs.filter(i => others(o.ctl, i)));
   return (here >= 0 ? ['base'] : []).concat(bfs);
@@ -4314,7 +4318,7 @@ function processQ(G) {
           const pi = op.ctl;
           if (cs.length <= n && !op.t.upTo && (G.bots[pi] || G.auto[pi] || cs.length === 1)) op.tg = cs;
           else if (G.bots[pi]) { op.tg = botTargets(G, pi, { op, cands: cs, n, upTo: op.t.upTo }); if (!noDeflect(G, op)) payDeflect(G, pi, op.tg); }
-          else { G.pend = { pi, kind: 'target', cands: cs, n, upTo: !!op.t.upTo, sameLocation: !!op.t.sameLocation, ...(op.t.maxTotM !== undefined && { maxTotM: op.t.maxTotM }), deflect: !noDeflect(G, op), label: opLabel(op), ...(op.t.movedThrough && { moveDamage: true }) }; return; }
+          else { G.pend = { pi, kind: 'target', cands: cs, n, upTo: !!op.t.upTo, sameLocation: !!op.t.sameLocation, ...(op.t.sameCtl && { sameCtl: true }), ...(op.t.maxTotM !== undefined && { maxTotM: op.t.maxTotM }), deflect: !noDeflect(G, op), label: opLabel(op), ...(op.t.movedThrough && { moveDamage: true }) }; return; }
         }
       }
     }
@@ -4655,6 +4659,13 @@ function runOp(G, op0) {
     case 'bounce': for (const o of T) { if (!(op.t && op.t.all) && o.emp && C(o).fx.empNoHarm && isEnemy(G, o.ctl, pi)) { o.tmp += C(o).fx.empNoHarm; log(G, `${nm(o)} stays and gets +${C(o).fx.empNoHarm} might this turn.`, o.ctl); continue; } bounceObj(G, o); } break;
     case 'recall': for (const o of T) { if (o.zone === 'bf') G._fromBf = o.bf; relocate(G, o, 'base'); log(G, `${nm(o)} is recalled.`, pi); } break;
     case 'moveU': {
+      if (op.together && T.length > 1) { // Tricksy Tentacles, Bard Mercurial: all of them to one place
+        const L = T.filter(inPlay), ds = L.length ? moveDests(G, op, L[0]).filter(d => L.every(o => moveDests(G, op, o).some(x => String(x) === String(d)))) : [];
+        if (!ds.length) { log(G, `${sn}: there's no one place they can all move to.`, pi); break; }
+        if (ds.length === 1 || G.bots[pi]) { const d = G.bots[pi] ? botDest(G, pi, L[0], ds) : ds[0]; for (const o of L) moveUnitBy(G, pi, o, d, sn); break; }
+        G.pend = { pi, kind: 'dest', uid: L[0].uid, uids: L.map(o => o.uid), dests: ds, src: op.src, label: `${sn}: move ${L.length} units where?` };
+        break;
+      }
       for (const o of T) {
         const ds = moveDests(G, op, o);
         if (!ds.length) { log(G, `${sn}: ${nm(o)} has nowhere to move.`, pi); continue; }
@@ -4975,7 +4986,7 @@ function runOp(G, op0) {
         if (cs.length <= n && !q.t.upTo && (G.bots[who] || G.auto[who] || cs.length === 1)) { it.tgs[j] = cs; continue; }
         if (G.bots[who]) { it.tgs[j] = botTargets(G, who, { op: q, cands: cs, n, upTo: q.t.upTo }); if (!noDeflect(G, q)) payDeflect(G, who, it.tgs[j]); continue; }
         G.q.unshift({ op: 'castPick', cid: op.cid, j, src: it.uid, ctl: who, here: -1 });
-        G.pend = { pi: who, kind: 'target', cands: cs, n, upTo: !!q.t.upTo, sameLocation: !!q.t.sameLocation, ...(q.t.maxTotM !== undefined && { maxTotM: q.t.maxTotM }), deflect: !noDeflect(G, q), label: opLabel(q), cast: true };
+        G.pend = { pi: who, kind: 'target', cands: cs, n, upTo: !!q.t.upTo, sameLocation: !!q.t.sameLocation, ...(q.t.sameCtl && { sameCtl: true }), ...(q.t.maxTotM !== undefined && { maxTotM: q.t.maxTotM }), deflect: !noDeflect(G, q), label: opLabel(q), cast: true };
         asked = true; break;
       }
       if (!asked) { const T2 = itemTargets(G, it).map(u => G.O[u]).filter(Boolean); if (T2.length) log(G, `${itemName(G, it)} chooses ${T2.map(nm).join(', ')}.`, it.ctl); }
@@ -6288,7 +6299,8 @@ function botTargets(G, pi, P) {
   }).sort((a, b) => b[1] - a[1]);
   const n = P.n || 1;
   const together = P.sameLocation || op.t?.sameLocation;
-  const group = together ? scored.filter(([u]) => sameLocation(G.O[u], G.O[scored[0][0]])) : scored;
+  let group = together ? scored.filter(([u]) => sameLocation(G.O[u], G.O[scored[0][0]])) : scored;
+  if ((P.sameCtl || op.t?.sameCtl) && group.length) group = group.filter(([u]) => G.O[u].ctl === G.O[group[0][0]].ctl); // Tricksy Tentacles
   let pick = group.slice(0, n);
   if (P.upTo) pick = pick.filter(x => x[1] > -40);
   const cap = P.maxTotM ?? op.t?.maxTotM; // Fox-Fire, Decree of Discord: best picks that fit under the total
