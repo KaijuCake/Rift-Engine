@@ -1836,7 +1836,7 @@ function empowerPrompt() {
   if (isGuest() && S.net.pend) return; // wait for the host to confirm the play
   if (!(o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend') || o.emp || G.pend || RB.actor(G) !== me) { if (!G.chain.length && !G.pend) S.empAsk = null; return; }
   S.empAsk = null;
-  const c = card(o.c), ids = RB.abilityOptions(G, me, uid).filter(i => !String(i).startsWith('equip') && c.fx.abilities[i].emp);
+  const c = card(o.c), ids = RB.abilityOptions(G, me, uid).filter(i => !String(i).startsWith('equip') && c.fx.abilities[i] && c.fx.abilities[i].emp);
   if (!ids.length) return;
   S.sheetOpts = ids.map(i => ({ t: 'ability', uid, i }));
   openSheet(`<h2 class="cn">Empower ${esc(c.name.split(',')[0])}?</h2><p class="muted">${esc(c.name)} has Empower. Pay now to turn on its Empowered text, or skip and pay later from the card.</p>
@@ -3920,7 +3920,8 @@ function barHtml() {
   else if (P && P.kind === 'mull') msg = 'Choose up to 2 cards to send back';
   else if (P && P.kind === 'target' && P.what === 'settPick') { msg = `${esc(P.label)} <small>${S.picks.length}/1</small>`; btns.push(P.cands.length > 1 ? ['confirm', 'Save this one', 'pri'] : ['settyes', 'Save it', 'pri'], ['settno', 'Don\u2019t save']); }
   else if (P && P.kind === 'target' && P.moveDamage) { msg = esc(P.label); if (S.picks.some(u => P.cands.includes(u))) btns.push(['confirm', 'Deal damage', 'pri']); btns.push(['declinemovedamage', 'Skip damage']); }
-  else if (P && P.kind === 'target') { msg = `${esc(P.label || 'Choose a target')} <small>${S.picks.length}/${P.n}</small>`; btns.push(['confirm', 'Confirm', 'pri'], ['botpick', 'Let the bot pick'], ['skip', 'Skip effect']); }
+  else if (P && P.kind === 'target') { const tot = P.maxTotM !== undefined ? S.picks.reduce((s, u) => s + (G.O[u] ? RB.might(G, G.O[u]) : 0), 0) : 0;
+    msg = `${esc(P.label || 'Choose a target')} <small>${P.n >= 9 ? `${S.picks.length} chosen` : `${S.picks.length}/${P.n}`}${P.maxTotM !== undefined ? ` · total might ${tot}/${P.maxTotM}` : ''}</small>`; btns.push(['confirm', 'Confirm', 'pri'], ['botpick', 'Let the bot pick'], ['skip', 'Skip effect']); }
   else if (P && P.kind === 'discard') { msg = `${P.label ? esc(P.label) : `Discard ${P.n}${P.only ? ' ' + TYPE_NAME[P.only] + (P.n > 1 ? 's' : '') : ''}`} <small>${S.picks.length}/${P.n} chosen</small>`; btns.push(['confirm', 'Confirm Discard', 'pri discard-action']); if (P.only) btns.push(['botpick', 'Pick for me']); }
   else if (P && P.kind === 'dmg') {
     const picked = S.picks.filter(u => P.cands.includes(u)), r = RB.dmgSplit(P, picked);
@@ -4456,8 +4457,8 @@ function openCard(uid) {
     if (mv.length) opts.push(`<button class="btn" data-act="selstart" data-u="${uid}">Move with other units…</button>`);
     for (const i of RB.abilityOptions(G, me, uid)) {
       S.sheetOpts.push({ t: 'ability', uid, i });
-      const ab = String(i).startsWith('equip') ? null : c.fx.abilities[i], txt = ab ? ab.text : i === 'equip2' && c.kw.equipAlt && c.kw.equipAlt.exhFriend ? 'Equip to a unit (exhaust a friendly unit)' : 'Equip to a unit' + (c.kw.equipCost && c.kw.equipCost.killFriend ? ' (kill a friendly unit)' : c.kw.equipCost && c.kw.equipCost.recTrash ? ' (recycle 2 from your trash)' : c.kw.equipCost && c.kw.equipCost.xp ? ' (spend ' + c.kw.equipCost.xp + ' XP)' : c.kw.eqMightCut ? ' (Energy cost drops by its Might)' : '');
-      opts.push(ab && ab.emp ? `<button class="btn pri" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Empower: <span style="font-weight:400">${rt(txt)}</span></button>` : `<button class="btn" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Use: <span style="font-weight:400">${rt(txt)}</span></button>`);
+      const ab = RB.abilityInfo ? RB.abilityInfo(G, uid, i) : String(i).startsWith('equip') ? null : c.fx.abilities[i], txt = ab ? ab.text : i === 'equip2' && c.kw.equipAlt && c.kw.equipAlt.exhFriend ? 'Equip to a unit (exhaust a friendly unit)' : 'Equip to a unit' + (c.kw.equipCost && c.kw.equipCost.killFriend ? ' (kill a friendly unit)' : c.kw.equipCost && c.kw.equipCost.recTrash ? ' (recycle 2 from your trash)' : c.kw.equipCost && c.kw.equipCost.xp ? ' (spend ' + c.kw.equipCost.xp + ' XP)' : c.kw.eqMightCut ? ' (Energy cost drops by its Might)' : '');
+      opts.push(ab && ab.emp ? `<button class="btn pri" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Empower: <span style="font-weight:400">${rt(txt)}</span></button>` : `<button class="btn" data-act="sopt" data-i="${S.sheetOpts.length - 1}">${ab && ab.from ? `Use ${esc(ab.from.split(',')[0])}'s ability:` : 'Use:'} <span style="font-weight:400">${rt(txt)}</span></button>`);
     }
   }
   // a [Hidden] card that can't be hidden right now: say why (hiding needs a battlefield you control and 1 power)
@@ -4851,6 +4852,7 @@ document.addEventListener('click', async e => {
     if (P && P.pi === me && myTurnUI(G, me) && (((P.kind === 'target' || P.kind === 'equip') && (P.cands || []).includes(u)) || (P.kind === 'discard' && o.zone === 'hand' && o.own === me))) {
       const n = P.kind === 'equip' ? 1 : P.n;
       if (P.sameLocation && S.picks.length && !RB.sameLocation(o, G.O[S.picks[0]])) { toast('Choose units at the same location.'); return; }
+      if (P.maxTotM !== undefined && !S.picks.includes(u) && S.picks.reduce((s, x) => s + RB.might(G, G.O[x]), RB.might(G, o)) > P.maxTotM) { toast(`That would go over ${P.maxTotM} total might.`); return; }
       if (S.picks.includes(u)) S.picks = S.picks.filter(x => x !== u); else { S.picks.push(u); if (S.picks.length > n) S.picks.shift(); }
       renderGame(); return;
     }

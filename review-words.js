@@ -52,6 +52,8 @@ function label(G, pi, a) {
     case 'move': return `Move ${group((a.uids || []).map(O).filter(Boolean))} to ${a.dest === 'base' ? 'base' : bf(G, a.dest)}`;
     case 'ability': {
       const o = O(a.uid); if (String(a.i).startsWith('equip')) return `Equip ${nm(o)}`;
+      const inf = G && RB && RB.abilityInfo ? RB.abilityInfo(G, a.uid, a.i) : null; // Heimerdinger: a borrowed ability says whose it is
+      if (inf && inf.from) { let t = plain(inf.text); const k = t.indexOf(':'); if (k >= 0 && k < t.length - 3) t = t.slice(k + 1).trim(); t = cut(t.replace(/\.$/, ''), 60); return `Use ${nm(o)} with ${inf.from.split(',')[0]}'s ability: ${/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t}`; }
       const t = abilText(o, a.i); return t ? `Use ${nm(o)}: ${t}` : `Use ${nm(o)}'s ability`;
     }
     case 'bfAbility': return `Use ${bf(G, a.bf)}`;
