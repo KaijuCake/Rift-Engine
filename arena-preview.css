@@ -1,14 +1,17 @@
 /* Arena preview skin. Layout and turn controls are still owned by the match UI. */
 :root {
+  /* The default theme, nexus blue: what theme.js works out for #38b0ff. A color picked in Settings replaces these. */
   color-scheme: dark;
-  --bg: #081717; --felt: #102721; --felt2: #0b201d;
-  --panel: #102a23; --panel2: #1a382c; --line: #40644f;
-  --ink: #ecf7e8; --mute: #b3c9b8; --acc: #7becbe; --accInk: #09241a;
-  --glow: #58e5b650; --arena-highlight: #a5efbd; --arena-edge: #639474;
-  --arena-coal: #070f0c; --arena-shadow: #0009; --arena-glass: #0c241bea;
-  --arena-shade: #08211870; --arena-clear: #0000;
-  --arena-action: #285c40; --arena-green: #20835c; --arena-red: #a33932;
+  --bg: #020d18; --felt: #032033; --felt2: #031727;
+  --panel: #052236; --panel2: #0d324b; --line: #335f80;
+  --ink: #edf6fd; --mute: #adc4d8; --acc: #5bbaff; --accInk: #001528;
+  --glow: #5bbaff50; --arena-highlight: #b7dfff; --arena-edge: #4a86b4;
+  --arena-coal: #010912; --arena-shadow: #0009; --arena-glass: #021d30ea;
+  --arena-shade: #01111f70; --arena-clear: #0000;
+  --arena-action: #004f7b; --arena-green: #005280; --arena-red: #a33932;
   --arena-red-ink: #ffb2a5;
+  --back1: #19415d; --back2: #0e2e44; --back-line: #39688c; --back-drop: #061a29;
+  --warn: #e0483e; --foe2: #d9a91f; --foe3: #9a5bd3; --ally: #3fae6a;
   --arena-title: Georgia, serif;
 }
 .online-count {
@@ -16,7 +19,7 @@
   align-items: center;
   gap: 4px;
   padding: 4px 9px;
-  border: 1px solid #88b69b33;
+  border: 1px solid color-mix(in srgb, var(--arena-edge) 35%, transparent);
   border-radius: 20px;
   font: 600 13px/1.2 Barlow, sans-serif;
   color: var(--mute);
@@ -29,10 +32,10 @@
   height: 6px;
   margin-right: 2px;
   border-radius: 50%;
-  background: #84938e;
+  background: var(--mute);
 }
-.online-count.live { color: var(--acc); background: #4dfdb30a; }
-.online-count.live::before { background: var(--acc); box-shadow: 0 0 7px #60ffaf88; }
+.online-count.live { color: var(--acc); background: color-mix(in srgb, var(--acc) 6%, transparent); }
+.online-count.live::before { background: var(--acc); box-shadow: 0 0 7px var(--acc); }
 @media (max-width: 680px) {
   .online-label { display: none; }
   .top { gap: 8px; padding-inline: 10px; }
@@ -105,7 +108,7 @@
   box-shadow: inset 0 0 8px var(--metal), 0 0 12px #0008;
 }
 .game .bf.terrain .band {
-  background: linear-gradient(90deg, #031111d9, #05121566 54%, #031111a6);
+  background: linear-gradient(90deg, #030b12d9, #050f1566 54%, #030b12a6);
   border-block-color: #f4f5df38;
 }
 .game .bf.terrain .band .ctl { text-shadow: 0 1px 3px #000; }
@@ -129,7 +132,7 @@
 }
 /* Turn-order tray. The canvases overscan their wells so the throw can enter from above. */
 .cover.roll {
-  background: radial-gradient(ellipse at 50% 44%, #17443aab, #051b19e8 65%, #020e10fa);
+  background: radial-gradient(ellipse at 50% 44%, color-mix(in srgb, var(--panel2) 67%, transparent), color-mix(in srgb, var(--felt2) 91%, transparent) 65%, color-mix(in srgb, var(--arena-coal) 98%, transparent));
   backdrop-filter: blur(7px);
   padding: 16px;
   overflow: hidden auto;
@@ -172,8 +175,8 @@
   aspect-ratio: 1;
   position: relative;
   border-radius: 50%;
-  background: radial-gradient(circle, #031213 44%, color-mix(in srgb, var(--seat) 32%, #071b18) 67%, #091412 69%);
-  box-shadow: 0 0 0 1px var(--trim), 0 0 0 6px #041511, 0 0 0 7px #c4bc865c, 0 10px 24px #0006;
+  background: radial-gradient(circle, var(--arena-coal) 44%, color-mix(in srgb, var(--seat) 32%, var(--felt2)) 67%, var(--bg) 69%);
+  box-shadow: 0 0 0 1px var(--trim), 0 0 0 6px var(--arena-coal), 0 0 0 7px #c4bc865c, 0 10px 24px #0006;
   margin-bottom: 20px;
 }
 .die-well::before {
@@ -231,7 +234,7 @@
   font-weight: 700;
 }
 #sheet .btn.pri.play-action {
-  --action-ink: var(--acc);
+  --action-ink: var(--arena-highlight);
   --action-face: var(--arena-green);
 }
 .bar .btn.pri.discard-action {

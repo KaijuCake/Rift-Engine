@@ -4,23 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rift Engine</title>
-<meta name="claude:search" content="Rift Engine is a browser table for the Riftbound trading card game that runs the rules for you: rune payment, turn phases, moves, showdowns, combat damage and scoring. Players import community decks by deck code or list, share decks on a community board, and play a bot, a friend online with a room code, or a friend on the same device. It looks like a dark teal playmat with two battlefields, gem-like rune pips and card images, similar to an online TCG simulator.">
+<meta name="claude:search" content="Rift Engine is a browser table for the Riftbound trading card game that runs the rules for you: rune payment, turn phases, moves, showdowns, combat damage and scoring. Players import community decks by deck code or list, share decks on a community board, and play a bot, a friend online with a room code, or a friend on the same device. It looks like a dark blue playmat (the color can be changed) with two battlefields, gem-like rune pips and card images, similar to an online TCG simulator.">
 <meta name="description" content="Play Riftbound in your browser with automated rules, community decks and online rooms. Fan-made, not affiliated with Riot Games.">
-<meta name="theme-color" content="#0b1a1c">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 29 9.5v13L16 30 3 22.5v-13z' fill='%230b1a1c' stroke='%2335d0c1' stroke-width='2'/%3E%3Cpath d='M16 9l6 3.5v7L16 23l-6-3.5v-7z' fill='%2335d0c1'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#032033">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 29 9.5v13L16 30 3 22.5v-13z' fill='%23020d18' stroke='%235bbaff' stroke-width='2'/%3E%3Cpath d='M16 9l6 3.5v7L16 23l-6-3.5v-7z' fill='%235bbaff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE: a confident tournament table at night; the cards and the board carry the mood, the chrome stays quiet.
    IDEA: the Riftbound playmat — two battlefields across the middle, a base and a rune row on each side.
    PICTURE: on the landing page, a drawn playmat with glowing battlefields and fanned cards; in play, the live board with real card images.
-   COLOUR and TYPE: deep teal felt, hextech teal accent, six domain colours as the only other hues; Barlow Condensed names, Barlow text.
+   COLOUR and TYPE: one picked color makes the felt, panels and accent (theme.js, nexus blue unless changed), six domain colours as the only other hues; Barlow Condensed names, Barlow text.
    LAYOUT: phone-first vertical stack; the game board is opponent strip, battlefields, your base, runes, hand, and a sticky action bar. */
 :root{color-scheme:light dark;
 --bg:light-dark(#e9eeeb,#081517);--felt:light-dark(#d5e0dc,#0d2326);--felt2:light-dark(#c9d7d2,#0a1d20);--panel:light-dark(#f8faf9,#122d2f);--panel2:light-dark(#eef3f1,#173638);--line:light-dark(#b4c4bf,#254a4b);
---ink:light-dark(#0f1e20,#e7f0ee);--mute:light-dark(#4a5f5d,#8fb0ad);--acc:light-dark(#0b8c81,#35d0c1);--accInk:light-dark(#fff,#04201f);--glow:light-dark(rgba(11,140,129,.25),rgba(53,208,193,.35));
+--ink:light-dark(#0f1e20,#e7f0ee);--mute:light-dark(#4a5f5d,#8fb0ad);--acc:light-dark(#07695f,#5bbaff);--accInk:light-dark(#fff,#04201f);--glow:light-dark(rgba(11,140,129,.25),rgba(53,208,193,.35));
 --Fury:#e0483e;--Calm:#3fae6a;--Mind:#3b82d6;--Body:#ef8a2a;--Chaos:#9a5bd3;--Order:#d9a91f;--Colorless:#8a9a98;--warn:#e0483e;
---hex:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='48' viewBox='0 0 56 48'%3E%3Cpath d='M14 1h28l14 23-14 23H14L0 24z' fill='none' stroke='%2335d0c1' stroke-opacity='.07'/%3E%3C/svg%3E")}
+--hex:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='48' viewBox='0 0 56 48'%3E%3Cpath d='M14 1h28l14 23-14 23H14L0 24z' fill='none' stroke='%238fb8d8' stroke-opacity='.07'/%3E%3C/svg%3E")}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
@@ -222,7 +222,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .stat{font-size:13px;color:var(--mute);white-space:nowrap}
 .stat b{color:var(--ink);font-size:15px}
 .backs{display:flex;align-items:center}
-.backs i{width:14px;height:20px;border-radius:3px;background:repeating-linear-gradient(45deg,#1b4547 0 4px,#133436 4px 8px);box-shadow:0 0 0 1px #3a6a68;margin-left:-6px}
+.backs i{width:14px;height:20px;border-radius:3px;background:repeating-linear-gradient(45deg,var(--back1) 0 4px,var(--back2) 4px 8px);box-shadow:0 0 0 1px var(--back-line);margin-left:-6px}
 .backs i:first-child{margin-left:0}
 .pool{font-size:13px;display:flex;gap:4px;align-items:center;padding:2px 8px;border-radius:9px;background:color-mix(in srgb,var(--acc) 15%,transparent)}
 /* rune row */
@@ -245,11 +245,11 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .slot.base .empty-hint{font-size:13px;color:var(--mute);padding:0 6px}
 .slot.base>label .btot{color:var(--ink);font-weight:700;text-shadow:0 1px 3px #000}
 .slot.base.destok{border:2px solid var(--acc);box-shadow:0 0 0 3px var(--glow),inset 0 2px 10px rgba(0,0,0,.18)}.slot.base .godest{flex:none;min-height:42px;white-space:nowrap;order:-1}
-.pile{position:relative;width:var(--cw);height:var(--ch);border-radius:8px;border:0;padding:0;background:repeating-linear-gradient(45deg,#1b4547 0 6px,#133436 6px 12px);box-shadow:0 0 0 1px #3a6a68,2px 2px 0 #0d2426,4px 4px 0 #0b1f21,0 6px 10px rgba(0,0,0,.35);color:#cfe;cursor:default}
+.pile{position:relative;width:var(--cw);height:var(--ch);border-radius:8px;border:0;padding:0;background:repeating-linear-gradient(45deg,var(--back1) 0 6px,var(--back2) 6px 12px);box-shadow:0 0 0 1px var(--back-line),2px 2px 0 var(--back-drop),4px 4px 0 var(--back-drop),0 6px 10px rgba(0,0,0,.35);color:var(--ink);cursor:default}
 .pile.trash{background:color-mix(in srgb,var(--panel) 70%,transparent);box-shadow:0 0 0 1px var(--line);cursor:pointer;overflow:hidden}
 .pile.trash img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.75}
 .pile .n{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:700 calc(var(--cw) * .34)/1 "Barlow Condensed","Arial Narrow",sans-serif;text-shadow:0 2px 6px rgba(0,0,0,.7);color:#fff}
-.pile .t{position:absolute;left:0;right:0;bottom:4px;text-align:center;font:600 10px Barlow,sans-serif;color:#cfe;text-shadow:0 1px 3px #000}
+.pile .t{position:absolute;left:0;right:0;bottom:4px;text-align:center;font:600 10px Barlow,sans-serif;color:var(--ink);text-shadow:0 1px 3px #000}
 @media(max-width:700px){
   .mat{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"lc piles" "base base"}
   .mat .lc{grid-area:lc}.mat .piles{grid-area:piles}.mat .base{grid-area:base}
@@ -262,7 +262,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .bf.op{box-shadow:0 0 0 2px var(--warn)}
 .bf.sd{animation:glow 1.4s infinite;animation-delay:var(--ph14,0s)}
 @keyframes glow{50%{box-shadow:0 0 0 3px var(--acc),0 0 24px var(--glow)}}
-.bf .band{position:relative;display:flex;gap:8px;align-items:center;padding:7px 10px;min-height:40px;background:linear-gradient(90deg,rgba(6,22,24,.86),rgba(6,22,24,.55)),var(--bfimg,linear-gradient(90deg,#173a3d,#0f2a2d)) center/cover;border-block:1px solid rgba(255,255,255,.08)}
+.bf .band{position:relative;display:flex;gap:8px;align-items:center;padding:7px 10px;min-height:40px;background:linear-gradient(90deg,rgba(4,14,24,.86),rgba(4,14,24,.55)),var(--bfimg,linear-gradient(90deg,var(--back1),var(--back2))) center/cover;border-block:1px solid rgba(255,255,255,.08)}
 .bf .band button{all:unset;cursor:pointer;flex:1;min-width:0;font:700 17px "Barlow Condensed","Arial Narrow",sans-serif;color:#eef6f5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 3px rgba(0,0,0,.6)}
 .pill{font:600 11px Barlow,sans-serif;padding:2px 8px;border-radius:9px;background:rgba(255,255,255,.14);color:#dfe;white-space:nowrap}
 .bf.me .pill{background:var(--acc);color:var(--accInk)}.bf.op .pill{background:var(--warn);color:#fff}
@@ -340,7 +340,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .bf .half:has(.cd.stunned),.lanes .bf .half:has(.cd.stunned),.slot:has(.cd.stunned){padding-top:max(16px,calc(var(--cw,64px) * .3))}
 .cd.exh{transform:rotate(8deg) scale(.95);filter:saturate(.5) brightness(.75)}
 .cd.tok{outline:1.5px dashed var(--mute);outline-offset:-4px}
-.cd.fd,.cd.back{background:repeating-linear-gradient(45deg,#1b4547 0 6px,#133436 6px 12px);box-shadow:0 0 0 1px #3a6a68,0 4px 8px rgba(0,0,0,.35)}
+.cd.fd,.cd.back{background:repeating-linear-gradient(45deg,var(--back1) 0 6px,var(--back2) 6px 12px);box-shadow:0 0 0 1px var(--back-line),0 4px 8px rgba(0,0,0,.35)}
 .cd.fd .nm,.cd.back .nm{color:#9cc}
 .cd.back{background:#073854 url("img/main-deck-back.png") center/100% 100% no-repeat}
 .cd.back .nm{text-shadow:0 1px 3px #000}
@@ -565,16 +565,16 @@ body:has(.endc) .sheet{z-index:70} /* sideboard and log sheets open over the end
 /* battlefields: the whole card art fills the field */
 .arena{grid-template-columns:repeat(var(--nb,2),minmax(0,1fr));gap:12px;position:relative;padding:6px 0}
 .arena::before{content:"";position:absolute;left:-6px;right:-6px;top:50%;height:2px;background:linear-gradient(90deg,transparent,var(--acc) 20%,var(--acc) 80%,transparent);opacity:.45;box-shadow:0 0 22px 2px var(--glow);pointer-events:none}
-.bf{aspect-ratio:1.6;z-index:1;background:linear-gradient(160deg,#173a3d,#0c2224)}
+.bf{aspect-ratio:1.6;z-index:1;background:linear-gradient(160deg,var(--back1),var(--back-drop))}
 .multi .bf{aspect-ratio:1.3}
 /* keep the whole table (hand included) on one screen: battlefields give up height first, never below what their units need */
 @media(min-width:701px){.bf,.multi .bf{max-height:max(calc(var(--ch) * 2 + 66px),calc(100dvh - var(--ch) * 2 - var(--hh) - 250px))}.arena .bf.hasart{background-position:center 58%}.hand{overflow:visible}}
-.bf.hasart{background:linear-gradient(180deg,rgba(4,14,16,.45),rgba(4,14,16,.05) 32%,rgba(4,14,16,.05) 68%,rgba(4,14,16,.5)),var(--bfimg) center/cover no-repeat #0b1013}
+.bf.hasart{background:linear-gradient(180deg,rgba(4,12,18,.45),rgba(4,12,18,.05) 32%,rgba(4,12,18,.05) 68%,rgba(4,12,18,.5)),var(--bfimg) center/cover no-repeat #0b1013}
 .bf::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 0 50px rgba(0,0,0,.4)}
 .bf .band{background:linear-gradient(90deg,rgba(6,22,24,.82),rgba(6,22,24,.45) 60%,rgba(6,22,24,.15));backdrop-filter:blur(2px)}
-.bf.terrain{background:linear-gradient(180deg,rgba(4,14,16,.28),rgba(4,14,16,0) 30%,rgba(4,14,16,0) 70%,rgba(4,14,16,.32)),var(--terr) center/cover no-repeat #1b2622}
+.bf.terrain{background:linear-gradient(180deg,rgba(4,12,18,.28),rgba(4,12,18,0) 30%,rgba(4,12,18,0) 70%,rgba(4,12,18,.32)),var(--terr) center/cover no-repeat #1b2622}
 .bf.terrain .band{background:linear-gradient(90deg,rgba(6,22,24,.8),rgba(6,22,24,.35) 55%,rgba(6,22,24,.1));backdrop-filter:none;border-block-color:rgba(255,255,255,.14)}
-.lanes .bf.terrain{background:linear-gradient(180deg,rgba(4,14,16,.45),rgba(4,14,16,.1) 30%,rgba(4,14,16,.1) 70%,rgba(4,14,16,.45)),var(--terr) center/cover no-repeat #1b2622}
+.lanes .bf.terrain{background:linear-gradient(180deg,rgba(4,12,18,.45),rgba(4,12,18,.1) 30%,rgba(4,12,18,.1) 70%,rgba(4,12,18,.45)),var(--terr) center/cover no-repeat #1b2622}
 .bf.terrain .tot,.bf.terrain .empty{text-shadow:0 1px 3px #000}
 .bf.terrain.voidpit{background:var(--terr) center/100% 100% no-repeat,radial-gradient(ellipse at center,#542573,#241433 60%,#110d1c)}
 /* terrain: moving layers over the floor picture (transform and opacity only) */
@@ -722,7 +722,7 @@ body.carddrag{overscroll-behavior:none}body.carddrag .hand{overflow:hidden}
 .tct{position:absolute;inset:0;display:flex;flex-direction:column;gap:4px;padding:8px;text-align:left;background:linear-gradient(160deg,var(--c1) 0 16%,var(--panel) 16%);color:var(--ink)}
 .tct b{font:700 15px "Barlow Condensed","Arial Narrow",sans-serif;margin-top:14%}.tct small{font-size:11px;line-height:1.3;overflow:hidden}
 .tnew{position:absolute;top:6px;right:6px;font:700 11px Barlow,sans-serif;padding:2px 7px;border-radius:7px;background:var(--acc);color:var(--accInk)}
-.tnew.tflow{top:auto;bottom:6px;left:6px;right:auto;background:#7fe8dc;color:#06201d}
+.tnew.tflow{top:auto;bottom:6px;left:6px;right:auto;background:var(--acc);color:var(--accInk)}
 .chip[style*="--sc"][aria-pressed=true]{border-color:var(--sc);background:color-mix(in srgb,var(--sc) 22%,transparent)}
 .plist{display:grid;gap:6px;max-height:62vh;overflow:auto}
 .prow{display:flex;align-items:center;gap:10px;padding:6px;border-radius:10px;border:1px solid var(--line);border-left:4px solid var(--sc);background:var(--panel2);color:var(--ink);text-align:left}
@@ -862,8 +862,8 @@ button.pool .pe{font-weight:800;color:var(--acc)}
 .lanes .ln-arena::before{top:50%}
 .lanes .bf,.lanes.multi .bf{aspect-ratio:auto;max-height:none;min-height:calc(var(--ch) * 2.3 + 64px);border-radius:16px;
   grid-template-rows:minmax(calc(var(--ch) + 16px),1fr) auto minmax(calc(var(--ch) + 16px),1fr);
-  background:repeating-linear-gradient(0deg,transparent 0 22px,rgba(255,255,255,.025) 22px 23px),linear-gradient(180deg,#123033,#0c2225 50%,#123033)}
-.lanes .bf.hasart{background:linear-gradient(180deg,rgba(4,14,16,.6),rgba(4,14,16,.18) 30%,rgba(4,14,16,.18) 70%,rgba(4,14,16,.6)),var(--bfimg) center/cover no-repeat #0b1013}
+  background:repeating-linear-gradient(0deg,transparent 0 22px,rgba(255,255,255,.025) 22px 23px),linear-gradient(180deg,var(--back2),var(--back-drop) 50%,var(--back2))}
+.lanes .bf.hasart{background:linear-gradient(180deg,rgba(4,12,18,.6),rgba(4,12,18,.18) 30%,rgba(4,12,18,.18) 70%,rgba(4,12,18,.6)),var(--bfimg) center/cover no-repeat #0b1013}
 .lanes .bf .half{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:8px 6px}
 .lanes .bf .half>.cd,.lanes .bf .half>.grp{flex:none}
 .lanes .bf .half .grp{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px;width:100%}
@@ -1014,9 +1014,12 @@ button.pool .pe{font-weight:800;color:var(--acc)}
 .bdmsgs .msg{font-size:13px}
 @media(max-width:860px){.bdwrap{grid-template-columns:minmax(0,1fr)}.bdeck{order:-1;top:64px;z-index:5;max-height:34vh;box-shadow:0 8px 20px rgba(0,0,0,.25)}.glsel{grid-template-columns:1fr 1fr}.glsel label:first-child{grid-column:1/-1}.glgrid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}}
 </style>
-<link rel="stylesheet" href="arena-preview.css?v=mobile-players">
+<link rel="stylesheet" href="arena-preview.css?v=theme">
 <link rel="stylesheet" href="homes.css">
+<link rel="stylesheet" href="sky.css">
+<link rel="stylesheet" href="settings.css">
 <link rel="stylesheet" href="review.css">
+<script src="theme.js"></script>
 <style>
 /* live hints (hints.js): the panel by the action bar, and the marks it puts on the table */
 :root{--hintc:light-dark(#8a4b00,#ffd257)}
@@ -1039,6 +1042,7 @@ body.hintcover .cover:not(.endc){padding-bottom:calc(var(--hinth,180px) + 24px);
 .eacts .rvgo{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);flex:1 1 auto}
 #recent-games:empty{display:none}#recent-games{margin-top:22px}
 </style>
+<script src="sky.js"></script>
 <script src="engine.js"></script>
 <script src="net.js?v=presence"></script>
 <script src="presence.js"></script>

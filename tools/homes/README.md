@@ -6,6 +6,8 @@ Needs Python with numpy, scipy, opencv-python-headless and numba.
 
     mkdir -p out && python3 run.py fury wide      # any place, wide or tall; writes out/*-{base,glow,surge,final}.png
 
+The home page picture is `nexus.py` in the same folder: one place at four times of day. `python3 nexus_run.py wide-dusk ../../../img/sky` paints one (wide or tall, dawn, day, dusk or night; about two minutes each) and saves it as webp.
+
 Save base (quality 84), glow (80) and a half-size surge (72) as webp in `img/homes/`.
 
 The earlier flat version, also kept as layers in Figma, is made by the .mjs files here:

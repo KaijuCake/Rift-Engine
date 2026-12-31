@@ -16,6 +16,7 @@ const click = el => { if (typeof el === 'string') { const x = doc.querySelector(
   const R = w.__rift, S = R.S, RB = w.RB;
   ok(S.revpos === 'middle' && !S.logOpen, 'defaults: cards pop up in the middle, game log folded away');
   click('.nav .gear'); await wait(10);
+  click('#tab-cards'); await wait(5);
   ok(doc.querySelectorAll('#sheetPn [data-act="revpos"]').length === 2 && doc.querySelector('#sheetPn [data-act="revpos"][data-v="middle"]').getAttribute('aria-pressed') === 'true', 'Settings offers middle or above the buttons');
   click('#sheetPn [data-act="revpos"][data-v="side"]'); await wait(5);
   ok(S.revpos === 'side' && w.localStorage.getItem('rift.revpos') === '"side"' && doc.querySelector('#sheetPn [data-act="revpos"][data-v="side"]').getAttribute('aria-pressed') === 'true', 'choosing Above the buttons is saved');
@@ -45,12 +46,12 @@ const click = el => { if (typeof el === 'string') { const x = doc.querySelector(
   ok(!!doc.querySelector('#sheetPn .chist .ch-last') && /History/.test(doc.querySelector('.bar [data-act="logsheet"]').textContent), 'the History sheet (phones) shows the card history');
   click('#sheetPn [data-act="close"]'); await wait(5);
   // back to the middle
-  click('.bar [data-act="settings"]'); await wait(5); click('#sheetPn [data-act="revpos"][data-v="middle"]'); await wait(5); click('#sheetPn [data-act="close"]'); await wait(5);
+  click('.bar [data-act="matchmenu"]'); await wait(5); click('.match-menu [data-act="settings"]'); await wait(5); click('#tab-cards'); await wait(5); click('#sheetPn [data-act="revpos"][data-v="middle"]'); await wait(5); click('#sheetPn [data-act="close"]'); await wait(5);
   const op = G.plays.filter(p => p.pi !== 0).pop(); doc.querySelectorAll('.playrev').forEach(x => x.remove());
   S.playSeen.id = op.id - 1; R.renderGame(); const mid = doc.querySelector('.playrev');
   ok(!!mid && !mid.classList.contains('side'), 'set back to In the middle, cards pop up in the middle again');
-  click('.bar [data-act="settings"]'); await wait(5); click('#sheetPn [data-act="revpos"][data-v="side"]'); await wait(5);
-  click('#sheetPn [data-act="setreset"]'); await wait(5); click('#sheetPn [data-act="setreset"]'); await wait(5);
+  click('.bar [data-act="matchmenu"]'); await wait(5); click('.match-menu [data-act="settings"]'); await wait(5); click('#tab-cards'); await wait(5); click('#sheetPn [data-act="revpos"][data-v="side"]'); await wait(5);
+  click('#tab-help'); await wait(5); click('#sheetPn [data-act="setreset"]'); await wait(5); click('#sheetPn [data-act="setreset"]'); await wait(5);
   ok(S.revpos === 'middle', 'Restore default settings puts cards back in the middle');
   console.log(fails ? fails + ' FAILED' : 'all passed', '· ERRORS', errs.length); errs.slice(0, 5).forEach(e => console.log(e));
   process.exit(fails || errs.length ? 1 : 0);

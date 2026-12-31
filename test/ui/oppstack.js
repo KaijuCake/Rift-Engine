@@ -39,7 +39,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); 
   { const G = await game(3);
     ok(!R.S.oppStack && !doc.querySelector('#app .opps.stack') && !doc.querySelector('.opp-tabs') && doc.querySelectorAll('#app .opps > .side').length === 2, 'off by default: both opponent boards show, no tabs'); }
   // turn it on in Settings: remembered on this device
-  { doc.querySelector('[data-act="matchmenu"]').click(); await wait(20); doc.querySelector('.match-menu [data-act="settings"]').click(); await wait(20); const cb = doc.querySelector('#oppstackpref'); ok(!!cb && !cb.checked, 'Settings has a Stack opponents switch, off');
+  { doc.querySelector('[data-act="matchmenu"]').click(); await wait(20); doc.querySelector('.match-menu [data-act="settings"]').click(); await wait(20); doc.querySelector('#tab-board').click(); await wait(5); const cb = doc.querySelector('#oppstackpref'); ok(!!cb && !cb.checked, 'Settings has a Stack opponents switch, off');
     cb.checked = true; change(cb); await wait(20); const cl = doc.querySelector('#sheet [data-act="close"]'); if (cl) cl.click(); await wait(20);
     ok(R.S.oppStack === true && W.localStorage.getItem('rift.oppstack') === 'true', 'turning it on is saved on this device (' + W.localStorage.getItem('rift.oppstack') + ')'); }
   for (const n of [3, 4]) {

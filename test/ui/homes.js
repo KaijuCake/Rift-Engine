@@ -44,7 +44,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); 
   const glow = () => +mine().style.getPropertyValue('--glow'), g0 = glow(); score(4); await wait(10); ok(glow() > g0 && !mine().classList.contains('near'), 'the place brightens with points');
   score((S.G.target || RB.WIN) - 1); await wait(40); ok(mine().classList.contains('near') && asked.some(a => /fury-wide-surge/.test(a)), 'one point from winning brings the surge'); score(0);
   // the setting
-  const open = () => { const b = doc.querySelector('.nav .gear[data-act="settings"]'); b.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); }; open(); await wait(10);
+  const open = () => { const b = doc.querySelector('.nav .gear[data-act="settings"]'); b.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); }; open(); await wait(10); click('#tab-board'); await wait(5);
   ok(doc.querySelectorAll('#sheetPn [data-act="home"]').length === 3 && doc.querySelector('#sheetPn [data-act="home"][data-v="moving"]').getAttribute('aria-pressed') === 'true', 'Settings offers Moving, Still and Off');
   click('#sheetPn [data-act="home"][data-v="still"]'); await wait(20); ok(S.home === 'still' && mine().classList.contains('still') && w.localStorage.getItem('rift.home') === '"still"', 'Still is saved and stops the motion');
   click('#sheetPn [data-act="home"][data-v="off"]'); await wait(20); ok(S.home === 'off' && !doc.querySelector('.home, .homeframe, .homed') && Homes.seats.size === 0 && doc.querySelector('.table > .side.me') && doc.querySelector('.table > .handbar'), 'Off removes every scene and puts the plain table back');
@@ -56,11 +56,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); 
   await play([A, B, L[0], L[5]], 'ffa'); ok(!!mine() && theirs().length === 3 && doc.querySelectorAll('.opps > .side').length === 3, 'four players: every seat has its own scene');
   R.nav('play'); await wait(10); ok(Homes.seats.size === 0, 'leaving the table lets go of the scenes');
   // Resetting the settings goes back to Off
-  S.home = 'moving'; open(); await wait(10); click('#sheetPn [data-act="setreset"]'); click('#sheetPn [data-act="setreset"]'); await wait(20); ok(S.home === 'off' && w.localStorage.getItem('rift.home') === '"off"', 'resetting the settings turns scenes off');
+  S.home = 'moving'; open(); await wait(10); click('#tab-help'); await wait(5); click('#sheetPn [data-act="setreset"]'); click('#sheetPn [data-act="setreset"]'); await wait(20); ok(S.home === 'off' && w.localStorage.getItem('rift.home') === '"off"', 'resetting the settings turns scenes off');
   // Nothing saved, a new player or one who never touched the setting: Off, no art, and Settings shows it so. Then a pick is kept
   asked.length = 0; w.close(); w = await boot(false); doc = w.document; R = w.__rift; S = R.S; RB = w.RB; await play([A, B], 'duel');
   ok(S.home === 'off' && w.localStorage.getItem('rift.home') === null && doc.querySelector('.table > .side.me') && !doc.querySelector('.home, .homeframe') && !asked.length, 'Off is the default: a whole game on the plain table loads no scene art');
-  open(); await wait(10); ok(doc.querySelector('#sheetPn [data-act="home"][data-v="off"]').getAttribute('aria-pressed') === 'true', 'and Settings shows Off as chosen');
+  open(); await wait(10); click('#tab-board'); await wait(5); ok(doc.querySelector('#sheetPn [data-act="home"][data-v="off"]').getAttribute('aria-pressed') === 'true', 'and Settings shows Off as chosen');
   click('#sheetPn [data-act="home"][data-v="moving"]'); await wait(40); ok(doc.querySelector('.home.mine.moving') && w.localStorage.getItem('rift.home') === '"moving"', 'turning it on in Settings brings the scenes and saves the pick');
   w.close(); w = await boot(false, 'still'); ok(w.__rift.S.home === 'still', 'a saved Still is kept');
   // Off from the start: nothing is ever requested. Reduced motion: Moving is shown still

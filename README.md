@@ -11,7 +11,8 @@ A browser table for the **Riftbound** trading card game that runs the rules for 
 - **3D unit models:** 104 champion models and 11 jungle unit models load on demand when a matching card reaches a battlefield. An elevated view shows units facing opponents and stepping into attacks. The 3D unit models switch is in Settings.
 - **Card images** on the standalone site.
 - **How to play:** an optional guide on its own tab (12 short chapters, each with a three-line summary and the fine print folded away), a keyword glossary with search, a Rules button at the table, tappable keywords on cards, and opt-in tips for practice games that explain each new thing once.
-- **Settings:** one menu (the gear in the top bar, or Settings at the table) for sound on/off, master, card-effect and alert volume, board layout, card size, card images, animations, response skipping, bot speed and tips. Saved on the device.
+- **Settings:** one panel (the gear in the top bar, or Settings at the table) with tabs for Sound (a master volume and one for each kind of sound), Theme (a color wheel for the whole site, and the home page picture), Board, Cards, Gameplay and Help. Works by keyboard and screen reader. Saved on the device.
+- **Home page picture:** an original painted valley with a floating crystal, at dawn, by day, at dusk or at night by the visitor's clock.
 - **Played cards and card history:** cards other players play pop up big in the middle of the screen, or (in Settings) above the action buttons, under the log. The top right of the game log shows the last played card, and Card history opens every play this game, newest first.
 - **Game review:** after a game, step through every decision with the board as you saw it, a win-chance graph, a grade for each play and the play that did better. Play on from any point against the bot, and see which habits cost you most. Recent games stay on the device. Works for bot games and online games, and never shows a card you couldn't see.
 - **Hints:** ask for a suggestion during a bot game. Online, hints work only while every player agrees.
@@ -25,6 +26,9 @@ Plain HTML, CSS and JavaScript with no build step for the page itself.
 |---|---|
 | `index.html` | Page shell and styles |
 | `app.js` | UI: lobby, decks, community board, game table, online rooms |
+| `theme.js` | The color theme: turns one picked color into the whole palette, readable at any hue. Default: nexus blue |
+| `sky.js`, `sky.css` | The home page picture and which time of day it shows |
+| `settings.css` | The Settings panel (its markup is in `app.js`) |
 | `learn.js` | How to play guide, keyword glossary and coach tips |
 | `review.js`, `review-ui.js`, `review.css` | Game review: records games, runs the analysis in the background and shows the review screen |
 | `review-core.js`, `review-words.js`, `review-model.js`, `review-worker.js` | The analysis: compares plays by simulating games from what the player could see. How it works and how accurate it is: [docs/GAME_REVIEW.md](docs/GAME_REVIEW.md) |

@@ -42,5 +42,3 @@
   .home.theirs .home-art { top: 44%; -webkit-mask-image: linear-gradient(transparent, #000 16%); mask-image: linear-gradient(transparent, #000 16%); }
 }
 
-/* the three choices stay on one line in Settings */
-.setrow .chips[aria-label="Home scenes"] { flex-wrap: nowrap; flex: none; }

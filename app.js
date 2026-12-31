@@ -9,6 +9,13 @@ const BOT_DELAY_DEFAULT = 2800, BOT_DELAY_MIN = 150, BOT_DELAY_MAX = 6000;
 const botDelay = ms => Number.isFinite(ms) ? Math.max(BOT_DELAY_MIN, Math.min(BOT_DELAY_MAX, ms)) : BOT_DELAY_DEFAULT;
 const botDelayLabel = ms => `${ms / 1000} s`;
 const store = { get(k, d) { try { const v = localStorage.getItem('rift.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rift.' + k, JSON.stringify(v)); } catch (e) {} } };
+// One volume per kind of sound. Before January 2027 there were two (card effects, alerts): whatever those were set to carries over.
+const VOLS = ['master', 'dragon', 'spell', 'score', 'dice', 'turn', 'tick'], VOL_DEFAULT = { master: 0.85, dragon: 1, spell: 1, score: 1, dice: 1, turn: 1, tick: 1 };
+function savedVolumes() {
+  const v = store.get('vol', null) || {}, num = (...xs) => xs.find(x => Number.isFinite(x)), out = {};
+  for (const k of VOLS) out[k] = Math.max(0, Math.min(1, num(v[k], k === 'master' ? undefined : k === 'turn' || k === 'tick' ? v.alert : v.fx, VOL_DEFAULT[k])));
+  return out;
+}
 // Carry over explicit pacing choices. A player already at an older
 // slider's slowest stop keeps that intent when the range expands.
 function savedBotDelay() {
@@ -18,7 +25,7 @@ function savedBotDelay() {
   return legacy === 1400 || legacy === 2800 ? BOT_DELAY_MAX : botDelay(legacy);
 }
 const S = { view: 'play', mine: [], comm: [], commSrc: null, commState: 'loading', db: null, user: null, uid: null, names: {},
-  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: savedBotDelay(), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), home: store.get('home', 'off'), score: store.get('score', 'rift'), hints: ['ask', 'always', 'off'].includes(store.get('hints', 'ask')) ? store.get('hints', 'ask') : 'ask', recent: [], tilt: store.get('tilt', true), oppStack: store.get('oppstack', false), csz: store.get('csz', 1), vol: Object.assign({ master: 0.85, fx: 1, alert: 1 }, store.get('vol', {})), art: false, artPref: store.get('art', true),
+  mode: store.get('mode', 'bot'), format: store.get('format', 'duel'), pickBfs: store.get('pickbfs2', true), bo: store.get('bo', 1), match: null, seat: [null, null, null, null], autoPass: store.get('autopass', true), speed: savedBotDelay(), sound: store.get('sound', true), anim: store.get('anim', true), layout: store.get('layout', 'classic'), revpos: store.get('revpos', 'middle'), histOpen: store.get('histopen', false), logOpen: store.get('logopen', false), m3d: store.get('m3d', true), terrain: store.get('terrain', true), home: store.get('home', 'off'), score: store.get('score', 'rift'), hints: ['ask', 'always', 'off'].includes(store.get('hints', 'ask')) ? store.get('hints', 'ask') : 'ask', recent: [], tilt: store.get('tilt', true), oppStack: store.get('oppstack', false), csz: store.get('csz', 1), vol: savedVolumes(), sky: store.get('sky', 'auto'), setTab: store.get('settab', 'sound'), art: false, artPref: store.get('art', true),
   name: store.get('name', ''), G: null, me: 0, snaps: [], picks: [], selMode: false, sel: [], sheet: null, lastManual: 0, cover: false, coverFor: -1, timer: null,
   turnSec: store.get('turnsec', 90), pts: store.get('pts', 'std'), lrn: { page: null, quick: false, done: store.get('lrndone', []) }, coach: store.get('coach', false), tipSeen: store.get('tipseen', []), undo: [], ustreak: { pi: -1, n: 0 }, playSeen: null,
   opponentView: null, preview: null, previewName: '', importText: '', tempDeck: null, deckTab: store.get('decktab', 'build'), bd: null, gl: null, commFilter: { q: '', dom: '', sort: 'new' }, net: null, netKind: null, joinCode: '', chat: [] };
@@ -204,12 +211,13 @@ function nav(v) {
   if (v !== 'game' && location.hash !== '#' + v) history.replaceState(null, '', '#' + v + (location.search || ''));
 }
 function render() {
-  if (S.view === 'game') { if (!S.G) closeTools(); return renderGame(); }
+  if (S.view === 'game') { skySync(); if (!S.G) closeTools(); return renderGame(); }
   closeTools();
   hintSync();
   laneHide();
   if (M3DX.mod) M3DX.mod.clear();
   homeSync(); // away from the table: let go of the scenes
+  skySync();
   const app = $('#app');
   if (S.view === 'decks') app.innerHTML = viewDecks();
   else if (S.view === 'community') app.innerHTML = viewComm();
@@ -300,7 +308,7 @@ function rulesSummary(src) {
   return bits;
 }
 function localSummary() { return rulesSummary({ F: fmt(), bo: S.bo, target: matchTarget(), tsec: S.turnSec || 0, pickBfs: S.pickBfs }); }
-function seatColorAt(i) { return ['var(--acc)', 'var(--Fury)', 'var(--Mind)', 'var(--Calm)'][i] || 'var(--line)'; }
+function seatColorAt(i) { return ['var(--acc)', 'var(--warn)', 'var(--foe2)', 'var(--foe3)'][i] || 'var(--line)'; }
 // one row per seat: who sits there, the deck menu, and what that deck is
 function seatRow(i, ref, label, isBot) {
   let sum = '', warn = '';
@@ -308,9 +316,9 @@ function seatRow(i, ref, label, isBot) {
   else { const d = resolveSeat(ref); if (!d) warn = 'Pick a deck'; else if (d.legend < 0) warn = 'This deck has no legend'; else { const L = card(d.legend), v = RB.validateDeck(d); sum = `${dots(L.dom)} <b>${esc(L.name.split(',')[0])}</b> · ${v.autoPct}% automatic${v.errs && v.errs.length ? ' · <span class="warn">' + esc(v.errs[0]) + '</span>' : ''}`; } }
   return `<div class="seatrow${warn ? ' bad' : ''}"><span class="av" style="--c:${seatColorAt(i)}">${isBot ? '⚙' : esc(String(label)[0])}</span><div class="seat"><label for="s${i}">${esc(label)}</label><select id="s${i}" data-seat="${i}">${seatOptions(ref)}</select><small class="dsum">${warn ? `<span class="warn">${warn}</span>` : sum}</small></div></div>`;
 }
-function botPaceControl() {
+function botPaceControl(id = 'speed') { // Settings opens over the setup screen, which has this slider too, so each copy has its own id
   const delay = botDelay(S.speed);
-  return `<label class="setv" for="speed"><span>Bot pace <small>Move right for more time to read each play.</small></span><input id="speed" type="range" min="${BOT_DELAY_MIN}" max="${BOT_DELAY_MAX}" step="50" value="${delay}" aria-valuetext="${botDelayLabel(delay)} between actions"><b data-out="speed">${botDelayLabel(delay)}</b></label>`;
+  return `<label class="setv" for="${id}"><span>Bot pace <small>Move right for more time to read each play.</small></span><input id="${id}" class="rng" type="range" min="${BOT_DELAY_MIN}" max="${BOT_DELAY_MAX}" step="50" value="${delay}" style="--p:${(delay - BOT_DELAY_MIN) / (BOT_DELAY_MAX - BOT_DELAY_MIN) * 100}%" aria-valuetext="${botDelayLabel(delay)} between actions"><b data-out="${id}">${botDelayLabel(delay)}</b></label>`;
 }
 function localPanel() {
   const F = fmt(), botAt = i => S.mode === 'watch' || (S.mode === 'bot' && i > 0);
@@ -1330,7 +1338,7 @@ function tickSound(hi) {
   const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'sine'; o.frequency.value = hi ? 990 : 760;
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-  o.connect(g); g.connect(bus('alert')); o.start(t); o.stop(t + 0.1);
+  o.connect(g); g.connect(bus('tick')); o.start(t); o.stop(t + 0.1);
 }
 
 /* ------------------------------------------------------------ board rendering */
@@ -1492,14 +1500,14 @@ function eqmStartHand(gear) {
   S.eqm = { hand: true, gear: gear || null, opts }; closeSheet(); renderGame();
 }
 const TYPE_NAME = { S: 'spell', U: 'unit', G: 'gear' };
-/* seats: everyone but me, in turn order after me; me is always teal, a 2v2 teammate blue, opponents red / gold / purple */
+/* seats: everyone but me, in turn order after me; me is always the theme's accent; the others get colors that can't be mistaken for it (theme.js) */
 function others(G, me) { const n = G.P.length, r = []; for (let k = 1; k < n; k++) r.push((me + k) % n); return r; }
 function isAlly(G, a, b) { return a !== b && G.teams && G.teams[a] === G.teams[b]; }
 function seatColor(G, pi, me) {
   if (pi === me) return 'var(--acc)';
-  if (isAlly(G, pi, me)) return 'var(--Mind)';
+  if (isAlly(G, pi, me)) return 'var(--ally)';
   const foes = others(G, me).filter(q => !isAlly(G, q, me));
-  return ['var(--warn)', 'var(--Order)', 'var(--Chaos)'][Math.max(0, foes.indexOf(pi))];
+  return ['var(--warn)', 'var(--foe2)', 'var(--foe3)'][Math.max(0, foes.indexOf(pi))];
 }
 function scoreOf(G, pi) { return RB.teamScore ? RB.teamScore(G, pi) : G.P[pi].pts; }
 const scoreTeam = (G, pi, me) => pi === me || isAlly(G, pi, me) ? 'blue' : 'red';
@@ -1752,10 +1760,12 @@ function chime(kind) {
     const t = t0 + i * 0.09, o = ctx.createOscillator(), g = ctx.createGain();
     o.type = 'triangle'; o.frequency.value = f;
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(kind === 'turn' ? 0.12 : 0.1, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
-    o.connect(g); g.connect(bus('alert')); o.start(t); o.stop(t + 0.35);
+    o.connect(g); g.connect(bus('turn')); o.start(t); o.stop(t + 0.35);
   });
 }
 /* the illustrated home behind each player's base and hand (homes.js): their legend's domains pick it, their score lights it */
+/* the painted home page (sky.js): only behind the Play page, by the visitor's clock unless they picked one */
+function skySync() { if (typeof RiftSky !== 'undefined') RiftSky.sync({ on: S.view === 'play', pick: S.sky, still: RM() }); }
 const homeMode = () => S.home === 'off' ? 'off' : S.home === 'still' || RM() ? 'still' : 'moving';
 function homeSync() {
   if (typeof RiftHomes === 'undefined') return;
@@ -2986,13 +2996,13 @@ let AC = null, BUS = null;
 function audio() {
   if (!S.sound || !(S.vol.master > 0)) return null;
   try { if (!AC) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; AC = new A(); } if (AC.state === 'suspended') AC.resume(); } catch (e) { return null; }
-  if (!BUS) { const m = AC.createGain(); m.connect(AC.destination); BUS = { master: m, fx: AC.createGain(), alert: AC.createGain() }; BUS.fx.connect(m); BUS.alert.connect(m); setVolumes(); }
+  if (!BUS) { const m = AC.createGain(); m.connect(AC.destination); BUS = { master: m }; for (const k of VOLS.slice(1)) { BUS[k] = AC.createGain(); BUS[k].connect(m); } setVolumes(); }
   return AC;
 }
-/* volume sliders: master, card effects (Baron, Elder Dragon, burns) and alerts (your-turn chime, timer ticks); 0 to 1, squared so the slider feels even */
+/* volume sliders: everything, then one for each kind of sound; 0 to 1, squared so the slider feels even */
 function setVolumes() {
   if (!BUS || !AC) return; const v = S.vol, t = AC.currentTime, sq = x => Math.max(0, Math.min(1, +x || 0)) ** 2;
-  BUS.master.gain.setTargetAtTime(sq(v.master) * 1.4, t, 0.02); BUS.fx.gain.setTargetAtTime(sq(v.fx), t, 0.02); BUS.alert.gain.setTargetAtTime(sq(v.alert), t, 0.02);
+  for (const k of VOLS) BUS[k].gain.setTargetAtTime(sq(v[k]) * (k === 'master' ? 1.4 : 1), t, 0.02);
 }
 const bus = k => (BUS && BUS[k]) || AC.destination;
 document.addEventListener('pointerdown', () => { if (S.sound && (!AC || AC.state === 'suspended')) audio(); }, { capture: true, passive: true });
@@ -3004,7 +3014,7 @@ function noiseBuf(ctx, sec, brown) {
 function sfxBaron() {
   const ctx = audio(); if (!ctx || ctx.state !== 'running' && ctx.state !== 'suspended') return;
   const t0 = ctx.currentTime + 0.03, up = t0 + 1.55;
-  const out = ctx.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 6; const master = ctx.createGain(); master.gain.value = 0.55; out.connect(master); master.connect(bus('fx'));
+  const out = ctx.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 6; const master = ctx.createGain(); master.gain.value = 0.55; out.connect(master); master.connect(bus('dragon'));
   const env = (g, pts) => { g.gain.setValueAtTime(0.0001, t0); for (const [t, v] of pts) g.gain.exponentialRampToValueAtTime(Math.max(v, 0.0001), t); };
   // digging: gritty scrapes
   { const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 1); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.9; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0);
@@ -3030,11 +3040,11 @@ function sfxBaron() {
     for (const fq of [554, 831, 1109, 1175]) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(fq, s0); o.frequency.linearRampToValueAtTime(fq * 0.94, s0 + 2.2); o.connect(g); o.start(s0); o.stop(s0 + 2.3); }
     g.connect(out); trem.start(s0); trem.stop(s0 + 2.3); }
 }
-function sfxOut(ctx, vol) { const out = ctx.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 6; const m = ctx.createGain(); m.gain.value = vol; out.connect(m); m.connect(bus('fx')); return out; }
+function sfxOut(ctx, vol, kind) { const out = ctx.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 6; const m = ctx.createGain(); m.gain.value = vol; out.connect(m); m.connect(bus(kind)); return out; }
 // Elder Dragon: a roar as he arrives, heavy wingbeats on each downstroke, a rising scream into the dive, then the crash and fire
 function sfxElder() {
   const ctx = audio(); if (!ctx) return;
-  const t0 = ctx.currentTime + 0.03, land = t0 + 3.5, out = sfxOut(ctx, 0.55);
+  const t0 = ctx.currentTime + 0.03, land = t0 + 3.5, out = sfxOut(ctx, 0.55, 'dragon');
   // wingbeats
   for (let k = 0; k < 6; k++) {
     const t = t0 + 0.35 + k * 0.5, n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 0.6, true); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(220, t); f.frequency.linearRampToValueAtTime(700, t + 0.12); f.frequency.linearRampToValueAtTime(160, t + 0.45);
@@ -3060,7 +3070,7 @@ function sfxElder() {
 // a Dragon swooping in (original synth): three wingbeats, a short growl pitched to its size, a thump as it lands
 function sfxDragon(P) {
   const ctx = audio(); if (!ctx) return;
-  const t0 = ctx.currentTime + 0.03, land = t0 + 1.62, out = sfxOut(ctx, 0.4), pitch = P && P.big ? 0.75 : P && P.small ? 1.4 : 1;
+  const t0 = ctx.currentTime + 0.03, land = t0 + 1.62, out = sfxOut(ctx, 0.4, 'dragon'), pitch = P && P.big ? 0.75 : P && P.small ? 1.4 : 1;
   for (let k = 0; k < 3; k++) {
     const t = t0 + 0.12 + k * 0.32, n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 0.4, true); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(260 * pitch, t); f.frequency.exponentialRampToValueAtTime(90, t + 0.3);
     const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.07); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32); n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + 0.4);
@@ -3077,7 +3087,7 @@ function sfxDragon(P) {
 function sfxScore(big) {
   const ctx = audio(); if (!ctx) return;
   const now = ctx.currentTime; if (S.scoreSfxAt && now - S.scoreSfxAt < 0.25) return; S.scoreSfxAt = now; // several points at once share one sound
-  const out = sfxOut(ctx, big ? 0.6 : 0.48), t0 = now + 0.03 + (big ? 0.45 : 0);
+  const out = sfxOut(ctx, big ? 0.6 : 0.48, 'score'), t0 = now + 0.03 + (big ? 0.45 : 0);
   const eg = (g, t, a, peak, dec) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); };
   if (big) { // the rush before the nexus goes
     const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 0.6); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2; f.frequency.setValueAtTime(300, now); f.frequency.exponentialRampToValueAtTime(3200, t0); const g = ctx.createGain();
@@ -3116,7 +3126,7 @@ function crackle(ctx, out, t, dur, vol) {
 function sfxBurn() {
   const ctx = audio(); if (!ctx) return;
   const now = ctx.currentTime; if (S.burnSfxAt && now - S.burnSfxAt < 0.12) return; S.burnSfxAt = now; // several at once share one sound
-  const t0 = now + 0.02, out = sfxOut(ctx, 0.5);
+  const t0 = now + 0.02, out = sfxOut(ctx, 0.5, 'spell');
   { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(880, t0); o.frequency.exponentialRampToValueAtTime(220, t0 + 0.25); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400; f.Q.value = 5; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.18, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.3); o.connect(f); f.connect(g); g.connect(out); o.start(t0); o.stop(t0 + 0.32); }
   { const t = t0 + 0.3, n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 0.9); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(1800, t + 0.35); f.frequency.exponentialRampToValueAtTime(600, t + 0.85); const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.7, t + 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85); n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + 0.9); }
   crackle(ctx, out, t0 + 0.35, 1.3, 0.45);
@@ -3522,7 +3532,7 @@ const SP_WIDE = new Set(['duel', 'eye', 'time', 'ward', 'nova', 'summon', 'rally
 function sfxSpell(style, el, hit) {
   const ctx = audio(); if (!ctx) return;
   const now = ctx.currentTime; if (S.spellSfxAt && now - S.spellSfxAt < 0.09) return; S.spellSfxAt = now;
-  const t0 = now + 0.02, out = sfxOut(ctx, 0.32);
+  const t0 = now + 0.02, out = sfxOut(ctx, 0.32, 'spell');
   const whoosh = (t, f0, f1, dur, vol) => { const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, dur + .05); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.4; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur); const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * .3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + dur + .05); };
   const tone = (t, type, f0, f1, dur, vol) => { const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + .02); };
   const thump = (t, v) => { tone(t, 'sine', 120, 40, .3, v); whoosh(t, 1800, 300, .25, v * .6); };
@@ -3759,7 +3769,7 @@ function laneSync() {
   LN.el.hidden = false;
   const tgt = G.target || RB.WIN, op = others(G, me)[0], w = Math.min(150, Math.round(room - 18)), h = Math.max(320, innerHeight - 20);
   const col = lg ? lg.left : innerWidth, xs = [Math.round(tb.left / 2 - w / 2), Math.round((tb.right + col) / 2 - w / 2)];
-  const seats = [op, me], key = [G.id || '', seats.join(), w, h, xs.join(), tgt, document.documentElement.dataset.theme || ''].join('|');
+  const seats = [op, me], key = [G.id || '', seats.join(), w, h, xs.join(), tgt, RiftTheme.color].join('|');
   if (key !== LN.key) { // draw both lanes again (new game, new size or new seats)
     LN.key = key; LN.L = [];
     LN.el.innerHTML = seats.map((pi, side) => {
@@ -3836,10 +3846,11 @@ function lnSnd(big) {
   for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, big ? 1.6 : 2.4);
   const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime;
   src.buffer = b; f.type = 'lowpass'; f.frequency.setValueAtTime(big ? 900 : 1400, t); f.frequency.exponentialRampToValueAtTime(big ? 120 : 260, t + len);
-  g.gain.value = big ? 0.5 : 0.28; src.connect(f); f.connect(g); g.connect(BUS.fx); src.start(t);
+  g.gain.value = big ? 0.5 : 0.28; src.connect(f); f.connect(g); g.connect(BUS.score); src.start(t);
 }
 addEventListener('resize', () => { if (S.view === 'game') { logBottom(); laneSync(); } });
 function syncMotionPreference() {
+  skySync();
   if (S.G && S.view === 'game') { rerenderForSettings(); m3dSync(); laneSync(); }
 }
 motionPreference?.addEventListener?.('change', syncMotionPreference);
@@ -3859,15 +3870,15 @@ function boardEvents() {
     let m = l.t.match(/^(Combat|Showdown) at (.+)\.$/);
     if (m) { flashBf(m[2], 'var(--acc)', m[1] === 'Combat'); fightFx(m[2], m[1] === 'Combat'); }
     m = l.t.match(/ conquers (.+)\.$/);
-    if (m) { const col = l.pi === me ? '#35d0c1' : '#ff5a47'; flashBf(m[1], l.pi === me ? 'var(--acc)' : 'var(--warn)', false, true); const r = bfRect(m[1]); if (r) { pColumn(r, col, { h: 1.2, w: .5, n: 20 }); pAdd({ shape: 'ring', ...mid(r), r0: 10, r1: r.width * .6, squash: .45, size: 5, life: 650, color: col }); from[l.pi] = r; } }
+    if (m) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47'; flashBf(m[1], l.pi === me ? 'var(--acc)' : 'var(--warn)', false, true); const r = bfRect(m[1]); if (r) { pColumn(r, col, { h: 1.2, w: .5, n: 20 }); pAdd({ shape: 'ring', ...mid(r), r0: 10, r1: r.width * .6, squash: .45, size: 5, life: 650, color: col }); from[l.pi] = r; } }
     m = l.t.match(/ holds (.+)\.$/);
-    if (m && l.pi >= 0) { const col = l.pi === me ? '#35d0c1' : '#ff5a47', r = bfRect(m[1]); if (r) { pAdd({ shape: 'ring', ...mid(r), r0: r.width * .15, r1: r.width * .5, squash: .45, size: 4, life: 700, color: col }); pMotes(r, col, 12, -1); from[l.pi] = r; } }
+    if (m && l.pi >= 0) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47', r = bfRect(m[1]); if (r) { pAdd({ shape: 'ring', ...mid(r), r0: r.width * .15, r1: r.width * .5, squash: .45, size: 4, life: 700, color: col }); pMotes(r, col, 12, -1); from[l.pi] = r; } }
     if (/ predicts/.test(l.t) && l.pi >= 0) { const d = document.querySelector(`[data-pile="deck${l.pi}"]`); if (d) { const r = d.getBoundingClientRect(); pSigil(mid(r), '#4d9bff', Math.max(28, r.width * .8), { ms: 800 }); pMotes(r, '#9fc6ff', 8, -1); } }
   }
   pts.forEach((v, pi) => {
     if (!S.evPts || v <= S.evPts[pi]) return;
     const el = document.querySelector(`[data-score="${pi}"]`); if (!el) return;
-    const col = pi === me ? '#35d0c1' : '#ff5a47', gain = v - S.evPts[pi];
+    const col = pi === me ? RiftTheme.acc : '#ff5a47', gain = v - S.evPts[pi];
     const pop = () => { if (!el.isConnected) return; el.animate([{ scale: '1' }, { scale: '1.6', color: pi === me ? 'var(--acc)' : 'var(--warn)' }, { scale: '1' }], { duration: 600, easing: EASE }); const r = el.getBoundingClientRect(); burst(r, col, '+' + gain); pSparks(mid(r), col, 18, { speed: 6, g: .1, white: .4 }); pAdd({ shape: 'ring', ...mid(r), r0: 6, r1: 46, size: 3, life: 500, color: col }); };
     if (from[pi]) { const a = mid(from[pi]); for (let k = 0; k < Math.min(gain, 3); k++) pFly(a, mid(el.getBoundingClientRect()), col, { ms: 700, size: 6, delay: 250 + k * 120, end: k === 0 ? pop : undefined }); }
     else pop();
@@ -3885,8 +3896,8 @@ function fightFx(name, combat) {
     pSparks(c, '#ffcf6a', 30, { speed: 10, g: .18, delay: 150, white: .45 });
     setTimeout(() => pShake(5), 150);
   } else {
-    pAdd({ shape: 'ring', x: c.x, y: c.y, r0: 10, r1: r.width * .55, squash: .5, size: 4, life: 700, color: '#35d0c1' });
-    pSigil(c, '#35d0c1', Math.min(90, r.height * .4), { ms: 800 });
+    pAdd({ shape: 'ring', x: c.x, y: c.y, r0: 10, r1: r.width * .55, squash: .5, size: 4, life: 700, color: RiftTheme.acc });
+    pSigil(c, RiftTheme.acc, Math.min(90, r.height * .4), { ms: 800 });
   }
   const G = S.G, i = G.bfs.findIndex(b => card(b.c).name === name);
   for (const u of RB.unitsAt(G, i)) {
@@ -4069,7 +4080,7 @@ function diceImpact(bounce, slot) {
   filter.Q.value = 2;
   gain.gain.setValueAtTime(.42 / bounce, time);
   gain.gain.exponentialRampToValueAtTime(.001, time + .05);
-  click.connect(filter).connect(gain).connect(bus('fx'));
+  click.connect(filter).connect(gain).connect(bus('dice'));
   click.start(time);
 }
 function rollOverlay() {
@@ -4329,7 +4340,7 @@ function endScreen(G) {
     : `<button class="btn pri" data-act="rematch">${M ? 'New match' : 'Rematch'}</button>`;
   const fxKey = `${G.win}|${G.tn}|${G.P.map(p => p.pts).join(',')}|${(G.log[G.log.length - 1] || {}).t}`;
   // fireworks wait until the card has built, so the two don't fight for attention
-  if (side !== 'loss' && S.endFx !== fxKey) { S.endFx = fxKey; setTimeout(() => winFireworks(['#16b3a3', '#f0b429', '#4d9bff', '#ff6b5a']), 900); }
+  if (side !== 'loss' && S.endFx !== fxKey) { S.endFx = fxKey; setTimeout(() => winFireworks([RiftTheme.acc, '#f0b429', '#4d9bff', '#ff6b5a']), 900); }
   const confetti = side !== 'win' || RM() ? '' : `<div class="confetti" aria-hidden="true">${Array.from({ length: 28 }, (x, k) => `<i style="--x:${(k * 37) % 100}%;--d:${(k * 53) % 90 / 100 + 0.6}s;--r:${(k * 71) % 360}deg;--c:${['var(--acc)', '#e8c35a', 'var(--Mind)', 'var(--Fury)', '#fff'][k % 5]}"></i>`).join('')}</div>`;
   const how = endHow(G), fmtTxt = G.format === 'ffa' ? G.P.length + '-player free-for-all' : G.format === '2v2' ? '2v2' : '1v1';
   return `<div class="cover endc ${side}${RM() ? ' still' : ''}">${confetti}<div class="endcard" role="dialog" aria-modal="true" aria-labelledby="endh" style="--n:${groups.length}">
@@ -4396,10 +4407,12 @@ function leaveConfirm() {
   openSheet(`<h2 class="cn">Leave this match?</h2><p>${line}</p>
     <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" data-act="close">Stay</button><button class="btn danger" data-act="leave" data-confirm="1">Leave match</button></div>`);
 }
-function openSheet(html) { hideZoom(); S.sheet = true; S.sheetKind = null; $('#sheetPn').innerHTML = html; uprightIn($('#sheetPn')); $('#sheet').classList.add('on'); }
+function openSheet(html) { hideZoom(); $('#sheetPn').classList.remove('has-set'); $('#sheetPn').removeAttribute('aria-labelledby'); S.sheet = true; S.sheetKind = null; $('#sheetPn').innerHTML = html; uprightIn($('#sheetPn')); $('#sheet').classList.add('on'); }
 function closeSheet() {
   const menu = S.sheetKind === 'match-menu';
+  const set = S.sheetKind === 'settings', back = set && setFrom; if (set) { setFrom = null; $('#sheetPn').classList.remove('has-set'); $('#sheetPn').removeAttribute('aria-labelledby'); }
   S.sheet = null; S.sheetKind = null; $('#sheet').classList.remove('on');
+  if (set) (back && back.isConnected ? back : $('.bar [data-act=matchmenu]'))?.focus({ preventScroll: true });
   if (menu) $('.bar [data-act=matchmenu]')?.focus({ preventScroll: true });
 }
 function cardInfo(c) {
@@ -4556,43 +4569,147 @@ const LAY_SVG = {
   classic: '<svg viewBox="0 0 120 80" aria-hidden="true"><rect x="6" y="4" width="108" height="16" rx="3" class="ls-op"/><rect x="10" y="25" width="48" height="30" rx="4" class="ls-bf"/><rect x="62" y="25" width="48" height="30" rx="4" class="ls-bf"/><rect x="6" y="60" width="108" height="16" rx="3" class="ls-me"/></svg>',
   lanes: '<svg viewBox="0 0 120 80" aria-hidden="true"><rect x="6" y="4" width="78" height="12" rx="3" class="ls-op"/><rect x="88" y="4" width="26" height="18" rx="3" class="ls-op ls-hero"/><path d="M30 20h26l2 40H24z" class="ls-bf"/><path d="M64 20h26l6 40H62z" class="ls-bf"/><line x1="18" y1="40" x2="102" y2="40" class="ls-line"/><rect x="6" y="58" width="26" height="18" rx="3" class="ls-me ls-hero"/><rect x="36" y="64" width="78" height="12" rx="3" class="ls-me"/></svg>',
 };
-function settingsHtml() {
-  const vol = (id, label, v, note) => `<label class="setv" for="${id}"><span>${label}${note ? ` <small>${note}</small>` : ''}</span><input type="range" id="${id}" min="0" max="100" step="5" value="${Math.round(v * 100)}" ${S.sound ? '' : 'disabled'}><b data-out="${id}">${Math.round(v * 100)}%</b></label>`;
+const SET_TABS = [
+  ['sound', 'Sound', '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>'],
+  ['theme', 'Theme', '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.500v17M12 12l7.4-4.200M12 12l7.4 4.2"/>'],
+  ['board', 'Board', '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.500h17M3.5 14.500h17M12 9.500v5"/>'],
+  ['cards', 'Cards', '<rect x="4" y="6" width="9.5" height="13" rx="1.8" transform="rotate(-8 8.7 12.5)"/><rect x="11" y="5.5" width="9.5" height="13" rx="1.8" transform="rotate(8 15.7 12)"/>'],
+  ['play', 'Gameplay', '<path d="M12 3.500l2.5 5.3 5.8.7-4.3 4 1.1 5.800L12 16.400l-5.1 2.900L8 13.500l-4.3-4 5.8-.7z"/>'],
+  ['help', 'Help', '<circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.600a2.4 2.4 0 1 1 3.3 2.200c-.7.3-1 .8-1 1.700M12 16.600v.1"/>'],
+];
+const SOUNDS = [['dragon', 'Baron and dragons', 'Roars, wingbeats and landings'], ['spell', 'Spells and burns', 'Every spell and ability'], ['score', 'Scoring', 'A point falling, and the nexus'], ['dice', 'Dice', 'The roll for turn order'], ['turn', 'Your turn', 'The chime when you’re needed'], ['tick', 'Turn timer', 'Ticks in your last 10 seconds']];
+/* one line of settings: what it is, a note, and its control. The note is read out with the control. */
+const setRow = (label, note, control, cls) => `<div class="setrow${cls ? ' ' + cls : ''}"><span class="setl">${label}${note ? `<small>${note}</small>` : ''}</span>${control}</div>`;
+const setSwitch = (id, on, label, note, off) => `<label class="setrow setsw" for="${id}"><span class="setl" id="${id}-l">${label}${note ? `<small id="${id}-n">${note}</small>` : ''}</span><span class="sw"><input type="checkbox" role="switch" id="${id}" aria-labelledby="${id}-l" ${on ? 'checked' : ''} ${off ? 'disabled' : ''}><span aria-hidden="true"></span></span></label>`;
+const setChips = (act, label, cur, opts, note) => setRow(label, note, `<span class="chips" role="group" aria-label="${label}">${opts.map(([v, t]) => `<button class="chip" data-act="${act}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${t}</button>`).join('')}</span>`);
+const setHead = (title, note) => `<h3 class="set-h">${title}</h3>${note ? `<p class="set-n">${note}</p>` : ''}`;
+function setSoundHtml() {
+  const pct = v => Math.round(v * 100), off = S.sound ? '' : 'disabled';
+  const vol = (k, label, note) => `<div class="setvol${k === 'master' ? ' main' : ''}"><label for="v${k}">${label}${note ? `<small>${note}</small>` : ''}</label>
+    <input type="range" class="rng" id="v${k}" min="0" max="100" step="5" value="${pct(S.vol[k])}" style="--p:${pct(S.vol[k])}%" aria-valuetext="${pct(S.vol[k])} percent" ${off}><b data-out="v${k}">${pct(S.vol[k])}%</b>
+    <button class="btn sm play" data-act="sndtest" data-k="${k}" aria-label="Play a sample: ${label}" title="Play a sample" ${off}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.500v13l10.5-6.500z" fill="currentColor"/></svg></button></div>`;
+  return `${setSwitch('soundpref', S.sound, 'Sound', S.sound ? 'On' : 'Everything is muted. Your volumes are kept.')}
+  ${vol('master', 'Master volume')}
+  ${setHead('Each kind of sound', 'Drag one to 0 to mute only that sound.')}
+  ${SOUNDS.map(x => vol(...x)).join('')}`;
+}
+function setThemeHtml() {
+  const w = RiftTheme.toWheel(RiftTheme.color), P = RiftTheme.PRESETS, skies = [['auto', 'Follow my clock', 'Now: ' + RiftSky.TIMES[RiftSky.at()][0].toLowerCase()], ...Object.entries(RiftSky.TIMES).map(([k, [n, hrs]]) => [k, n, hrs]), ['off', 'None', 'Plain color']];
+  return `${setHead('Color', 'Colors the whole site, the table included. Text stays readable with any color.')}
+  <div class="thm">
+    <div class="wheel" id="wheel" aria-hidden="true"><i id="wheelDot"></i></div>
+    <div class="thm-c">
+      <p class="thm-now" role="status"><i aria-hidden="true"></i><b id="thmName">${RiftTheme.nameOf(RiftTheme.color)}</b></p>
+      <label class="thm-r" for="thmHue"><span>Color</span><input type="range" class="rng hue" id="thmHue" min="0" max="359" step="1" value="${w.hue}" aria-valuetext="${RiftTheme.nameOf(RiftTheme.color)}"></label>
+      <label class="thm-r" for="thmStr"><span>Strength</span><input type="range" class="rng" id="thmStr" min="0" max="100" step="1" value="${Math.round(w.str * 100)}" style="--p:${Math.round(w.str * 100)}%" aria-valuetext="${Math.round(w.str * 100)} percent"></label>
+      <label class="thm-r" for="thmHex"><span>Color code</span><input type="text" id="thmHex" value="${RiftTheme.color}" maxlength="7" spellcheck="false" autocapitalize="off" autocomplete="off"></label>
+    </div>
+  </div>
+  <div class="swatches" role="group" aria-label="Ready-made colors">${P.map(([n, c]) => `<button class="swatch" data-act="theme" data-v="${c}" aria-pressed="${c === RiftTheme.color}" style="--c:${c}"><i aria-hidden="true"></i>${n}</button>`).join('')}</div>
+  ${setHead('Home page picture', 'The valley changes with the time of day on your device.')}
+  <div class="skies" role="radiogroup" aria-label="Home page picture">${skies.map(([k, n, note]) => `<label class="skyopt"><input type="radio" name="sky" value="${k}" ${S.sky === k ? 'checked' : ''}><i class="sk-${k}" aria-hidden="true"${k === 'off' ? '' : ` style="background-image:url(img/sky/thumbs.webp)"`}></i><span><b>${n}</b><small>${note}</small></span></label>`).join('')}</div>`;
+}
+function setBoardHtml() {
   const lay = (k, name, note) => `<label class="layopt"><input type="radio" name="layout" value="${k}" ${S.layout === k ? 'checked' : ''}>${LAY_SVG[k]}<span><b>${name}</b><small>${note}</small></span></label>`;
-  const sz = [[0.86, 'Small'], [1, 'Normal'], [1.14, 'Large']].map(([v, t]) => `<button class="chip" data-act="csz" data-v="${v}" aria-pressed="${Math.abs((S.csz || 1) - v) < 0.01}">${t}</button>`).join('');
-  return `<h2 class="cn">Settings</h2><p class="muted" style="margin-top:0">Saved on this device. Changes apply right away, in a game too.</p>
-  <h3 class="set-h">Sound</h3>
-  <label class="chk"><input type="checkbox" id="soundpref" ${S.sound ? 'checked' : ''}> Sound on</label>
-  ${vol('vmaster', 'Master volume', S.vol.master)}
-  ${vol('vfx', 'Card effects', S.vol.fx, 'Baron Nashor, Elder Dragon, burns')}
-  ${vol('valert', 'Alerts', S.vol.alert, 'your-turn chime, timer ticks')}
-  <div class="row"><button class="btn sm" data-act="sndtest" data-k="fx" ${S.sound ? '' : 'disabled'}>Play an effect</button><button class="btn sm" data-act="sndtest" data-k="alert" ${S.sound ? '' : 'disabled'}>Play an alert</button></div>
-  <h3 class="set-h">Board</h3>
+  return `${setHead('Layout')}
   <div class="layopts" role="radiogroup" aria-label="Board layout">
     ${lay('classic', 'Classic', 'Battlefields side by side, with each player’s cards across the table.')}
-    ${lay('lanes', 'Lanes', 'Battlefields as tall lanes running between you and your opponents, a hero panel in each corner, and the board tilted toward you.')}
+    ${lay('lanes', 'Lanes', 'Battlefields as tall lanes between you and your opponents, and a hero panel in each corner.')}
   </div>
-  <label class="chk"><input type="checkbox" id="tiltpref" ${S.tilt !== false ? 'checked' : ''} ${S.layout === 'lanes' ? '' : 'disabled'}> Tilt the lanes toward me <span class="muted">(Lanes, on wider screens)</span></label>
-  <label class="chk"><input type="checkbox" id="oppstackpref" ${S.oppStack ? 'checked' : ''}> Stack opponents <span class="muted">(3 or 4 players: show one opponent’s board at a time, larger, with a button for each. A board that needs you comes forward by itself. Phones always stack.)</span></label>
-  <div class="setrow"><span>Card size</span><span class="chips">${sz}</span></div>
-  <label class="chk"><input type="checkbox" id="artpref" ${S.artPref ? 'checked' : ''} ${S.artChecked && !S.artOk ? 'disabled' : ''}> Show card images${S.artChecked && !S.artOk ? ' <span class="muted">(not available in this view)</span>' : ''}</label>
-  <label class="chk"><input type="checkbox" id="animpref" ${S.anim !== false ? 'checked' : ''}> Animations</label>
-  <div class="setrow"><span>Score display <small class="muted">${S.score === 'lane' ? 'In 1v1 on a wide screen, each side sends a minion down a lane in the space beside the board, taking a tower, inhibitor or the nexus for every point. Elsewhere it shows inhibitors.' : S.score === 'simple' ? 'A plain row of points.' : 'Each point is an inhibitor, and the last one is the nexus.'}</small></span><span class="chips" role="group" aria-label="Score display">${[['rift', 'Inhibitors'], ['simple', 'Simple'], ['lane', 'Minion lane']].map(([v, t]) => `<button class="chip" data-act="score" data-v="${v}" aria-pressed="${S.score === v}">${t}</button>`).join('')}</span></div>
-  <div class="setrow"><span>Battlefield look <small class="muted">Terrain adds arena markings and weather to the illustration. Tap a battlefield to read its card.</small></span><span class="chips" role="group" aria-label="Battlefield look">${[[true, 'Terrain'], [false, 'Card art']].map(([v, t]) => `<button class="chip" data-act="terrain" data-v="${v ? 1 : 0}" aria-pressed="${(S.terrain !== false) === v}">${t}</button>`).join('')}</span></div>
-  <div class="setrow"><span>Home scenes <small class="muted">${S.home === 'off' ? 'Bases and hands sit on the plain table.' : S.home !== 'still' && RM() ? 'Shown still, because animations are off here or on your device.' : 'A place behind each base and hand, chosen by the legend’s domains. It lights up as that player scores.'}</small></span><span class="chips" role="group" aria-label="Home scenes">${[['moving', 'Moving'], ['still', 'Still'], ['off', 'Off']].map(([v, t]) => `<button class="chip" data-act="home" data-v="${v}" aria-pressed="${S.home === v}">${t}</button>`).join('')}</span></div>
-  <div class="setrow"><span>3D unit models${M3DX.nogl ? '<small class="muted">3D is unavailable in this browser.</small>' : ''}</span><span class="chips" role="group" aria-label="3D unit models">${[[true, 'On'], [false, 'Off']].map(([v, t]) => `<button class="chip" data-act="m3d" data-v="${v ? 1 : 0}" aria-pressed="${(S.m3d !== false) === v}">${t}</button>`).join('')}</span></div>
-  <div class="setrow"><span>Cards others play pop up <small class="muted">${S.revpos === 'side' ? 'Shown above the buttons, under the log on wide screens.' : 'Shown big in the middle of the screen.'}</small></span><span class="chips" role="group" aria-label="Where played cards pop up">${[['middle', 'In the middle'], ['side', 'Above the buttons']].map(([v, t]) => `<button class="chip" data-act="revpos" data-v="${v}" aria-pressed="${(S.revpos || 'middle') === v}">${t}</button>`).join('')}</span></div>
-  <h3 class="set-h">Gameplay</h3>
-  <label class="chk"><input type="checkbox" id="autopass" ${S.autoPass ? 'checked' : ''}> Skip response windows when I have nothing to play</label>
-  ${S.net ? '' : botPaceControl()}
-  <label class="chk"><input type="checkbox" id="coachpref" ${S.coach ? 'checked' : ''}> Tips while I play <span class="muted">(good for your first games)</span></label>
-  <div class="setrow"><span>Hints <small class="muted">A suggested play when it’s your decision, worked out only from the cards you can see. ${S.hints === 'always' ? 'Shown by itself each time.' : S.hints === 'off' ? 'The Hint button is hidden.' : 'Press Hint when you want one.'} Online, everyone at the table has to agree first.</small></span><span class="chips" role="group" aria-label="Hints">${[['ask', 'On request'], ['always', 'Always show on my turn'], ['off', 'Off']].map(([v, t]) => `<button class="chip" data-act="hintpref" data-v="${v}" aria-pressed="${S.hints === v}">${t}</button>`).join('')}</span></div>
-  <h3 class="set-h">Help</h3>
-  <div class="row"><button class="btn sm" data-act="lrnsheet">How to play</button><button class="btn sm" data-act="tipreset">Show all tips again</button><button class="btn sm" data-act="setreset">Restore default settings</button></div>
-  <div class="row" style="margin-top:16px"><button class="btn pri" data-act="close">Done</button></div>`;
+  ${setSwitch('tiltpref', S.tilt !== false, 'Tilt the lanes toward me', S.layout === 'lanes' ? 'On wider screens.' : 'Only in the Lanes layout.', S.layout !== 'lanes')}
+  ${setSwitch('oppstackpref', S.oppStack, 'Stack opponents', 'With 3 or 4 players, shows one opponent’s board at a time, larger. Phones always do.')}
+  ${setHead('Look')}
+  ${setChips('terrain', 'Battlefield look', S.terrain !== false ? 1 : 0, [[1, 'Terrain'], [0, 'Card art']], 'Terrain adds arena markings and weather to the picture.')}
+  ${setChips('home', 'Home scenes', S.home, [['moving', 'Moving'], ['still', 'Still'], ['off', 'Off']], S.home === 'off' ? 'Bases and hands sit on the plain table.' : S.home !== 'still' && RM() ? 'Shown still, because animations are off here or on your device.' : 'A place behind each base and hand, chosen by the legend’s domains. It lights up as that player scores.')}
+  ${setChips('score', 'Score display', S.score, [['rift', 'Inhibitors'], ['simple', 'Simple'], ['lane', 'Minion lane']], S.score === 'lane' ? 'In 1v1 on a wide screen, each side’s minion takes down a tower, inhibitor or the nexus for every point. Elsewhere it shows inhibitors.' : S.score === 'simple' ? 'A plain row of points.' : 'Each point is an inhibitor, and the last one is the nexus.')}
+  ${setChips('m3d', '3D unit models', S.m3d !== false ? 1 : 0, [[1, 'On'], [0, 'Off']], M3DX.nogl ? '3D is unavailable in this browser.' : '')}`;
 }
-function openSettings() { openSheet(settingsHtml()); S.sheetKind = 'settings'; }
-function refreshSettings() { if (S.sheet && S.sheetKind === 'settings') { const pn = $('#sheetPn'), y = pn.scrollTop; pn.innerHTML = settingsHtml(); pn.scrollTop = y; } }
+function setCardsHtml() {
+  const noArt = S.artChecked && !S.artOk;
+  return `${setChips('csz', 'Card size', S.csz || 1, [[0.86, 'Small'], [1, 'Normal'], [1.14, 'Large']])}
+  ${setSwitch('artpref', S.artPref, 'Card images', noArt ? 'Not available in this view.' : 'Off shows names and costs only.', noArt)}
+  ${setSwitch('animpref', S.anim !== false, 'Animations', S.anim !== false && motionPreference?.matches ? 'Your device asks for less motion, so most stay off.' : 'Off also stops the home page and home scenes from moving.')}
+  ${setChips('revpos', 'Cards others play pop up', S.revpos || 'middle', [['middle', 'In the middle'], ['side', 'Above the buttons']], S.revpos === 'side' ? 'Above the buttons, under the log on wide screens.' : 'Big, in the middle of the screen.')}`;
+}
+function setPlayHtml() {
+  return `${setSwitch('setpass', S.autoPass, 'Skip response windows', 'Passes for you when you have nothing to play.')}
+  ${setChips('hintpref', 'Hints', S.hints, [['ask', 'On request'], ['always', 'Always show on my turn'], ['off', 'Off']], `A suggested play when it’s your decision, worked out only from the cards you can see. ${S.hints === 'always' ? 'Shown by itself each time.' : S.hints === 'off' ? 'The Hint button is hidden.' : 'Press Hint when you want one.'} Online, everyone at the table has to agree first.`)}
+  ${setSwitch('coachpref', S.coach, 'Tips while I play', 'Good for your first games.')}
+  ${S.net ? '' : botPaceControl('setspeed')}`;
+}
+function setHelpHtml() {
+  return `${setRow('How to play', 'The rules, and every keyword explained.', '<button class="btn sm" data-act="lrnsheet">Open the guide</button>')}
+  ${setRow('Tips', 'Bring back the tips you’ve already seen.', '<button class="btn sm" data-act="tipreset">Show all tips again</button>')}
+  ${setRow('Default settings', 'Puts every tab back to how it came, colors and volumes included. Your decks and games stay.', '<button class="btn sm" data-act="setreset">Restore default settings</button>')}`;
+}
+const SET_BODY = { sound: setSoundHtml, theme: setThemeHtml, board: setBoardHtml, cards: setCardsHtml, play: setPlayHtml, help: setHelpHtml };
+function settingsHtml() {
+  const cur = SET_BODY[S.setTab] ? S.setTab : 'sound';
+  return `<div class="set" data-tab="${cur}">
+  <header class="set-top"><h2 class="cn" id="setTitle">Settings</h2><p>Saved on this device. Changes apply right away.</p><button class="btn sm set-x" data-act="close" aria-label="Close settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></header>
+  <div class="set-tabs" role="tablist" aria-label="Settings" aria-orientation="${setTabsDown() ? 'vertical' : 'horizontal'}">${SET_TABS.map(([k, t, ic]) => `<button role="tab" id="tab-${k}" data-act="settab" data-v="${k}" aria-selected="${k === cur}" aria-controls="setPanel" tabindex="${k === cur ? 0 : -1}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">${ic}</svg><span>${t}</span></button>`).join('')}</div>
+  <div class="set-body" id="setPanel" role="tabpanel" aria-labelledby="tab-${cur}" tabindex="0">${SET_BODY[cur]()}</div>
+  </div>`;
+}
+const setTabsDown = () => !!window.matchMedia?.('(min-width: 760px)').matches; // the tabs stand in a column on wide screens
+let setFrom = null; // what had the keyboard before Settings opened
+function openSettings(by) {
+  const a = document.activeElement; setFrom = a && a !== document.body && !$('#sheetPn').contains(a) ? a : by; // Safari doesn't focus a button you click
+  openSheet(settingsHtml()); S.sheetKind = 'settings'; $('#sheetPn').classList.add('has-set'); $('#sheetPn').setAttribute('aria-labelledby', 'setTitle'); themeDot();
+  $('#sheetPn [role=tab][aria-selected=true]')?.focus({ preventScroll: true });
+}
+function refreshSettings() {
+  if (!S.sheet || S.sheetKind !== 'settings') return;
+  const pn = $('#sheetPn'), a = document.activeElement, y = $('#setPanel')?.scrollTop || 0, x = $('.set-tabs')?.scrollLeft || 0;
+  // redrawing the panel must not lose the keyboard's place: find the same control again
+  const sel = !pn.contains(a) ? '' : a.id ? '#' + a.id : a.name ? `[name="${a.name}"][value="${a.value}"]` : a.dataset.act ? `[data-act="${a.dataset.act}"]${a.dataset.v !== undefined ? `[data-v="${a.dataset.v}"]` : ''}${a.dataset.k ? `[data-k="${a.dataset.k}"]` : ''}` : '';
+  pn.innerHTML = settingsHtml(); $('#setPanel').scrollTop = y; $('.set-tabs').scrollLeft = x; themeDot();
+  if (sel) pn.querySelector(sel)?.focus({ preventScroll: true });
+}
+function setTab(k) {
+  if (!SET_BODY[k] || S.sheetKind !== 'settings') return; S.setTab = k; store.set('settab', k); refreshSettings();
+  const b = $('#tab-' + k), p = $('#setPanel'); if (p) p.scrollTop = 0; b?.focus({ preventScroll: true }); const row = b?.parentElement; if (row && row.scrollWidth > row.clientWidth) row.scrollLeft = b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2;
+}
+/* the color wheel: hue around it, strength from the middle out. Dragging recolors the page as you go and is saved when you let go. */
+function themeDot() {
+  const d = $('#wheelDot'); if (!d) return; const w = RiftTheme.toWheel(RiftTheme.color), a = w.hue * Math.PI / 180;
+  d.style.left = 50 + 50 * w.str * Math.sin(a) + '%'; d.style.top = 50 - 50 * w.str * Math.cos(a) + '%'; d.style.background = RiftTheme.color;
+}
+function setTheme(c, save, from) {
+  if (!RiftTheme.clean(c)) return false; RiftTheme.apply(c, save);
+  const n = RiftTheme.nameOf(RiftTheme.color), w = RiftTheme.toWheel(RiftTheme.color), put = (id, v, txt) => { const e = $('#' + id); if (e && e !== from) e.value = v; if (e && e.type === 'range') { e.setAttribute('aria-valuetext', txt); e.style.setProperty('--p', v + '%'); } };
+  themeDot(); if ($('#thmName')) $('#thmName').textContent = n;
+  if (w.str > 0 || !from || from.id !== 'thmStr') put('thmHue', w.hue, n); put('thmStr', Math.round(w.str * 100), Math.round(w.str * 100) + ' percent'); put('thmHex', RiftTheme.color);
+  document.querySelectorAll('.swatch').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === RiftTheme.color));
+  if (save && S.G && S.view === 'game') laneSync();
+  return true;
+}
+document.addEventListener('pointerdown', e => {
+  const wh = e.target.closest?.('#wheel'); if (!wh || e.button > 0) return; e.preventDefault();
+  const r = wh.getBoundingClientRect(), pick = (ev, save) => { const x = (ev.clientX - r.left) / r.width * 2 - 1, y = (ev.clientY - r.top) / r.height * 2 - 1; setTheme(RiftTheme.fromWheel((Math.atan2(x, -y) * 180 / Math.PI + 360) % 360, Math.min(1, Math.hypot(x, y))), save); };
+  const move = ev => { if (ev.pointerId === e.pointerId) pick(ev, false); }, end = ev => { if (ev.pointerId !== e.pointerId) return; removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); setTheme(RiftTheme.color, true); };
+  addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end); pick(e, false);
+});
+// keyboard: arrows, Home and End move between tabs, and Tab stays inside the open panel
+document.addEventListener('keydown', e => {
+  if (S.sheetKind !== 'settings') return; const pn = $('#sheetPn'), t = e.target;
+  if (t.getAttribute?.('role') === 'tab') {
+    const ks = SET_TABS.map(x => x[0]), i = ks.indexOf(t.dataset.v), to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: ks.length - 1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); setTab(ks[(to + ks.length) % ks.length]); return; }
+  }
+  if (e.key === 'Tab') {
+    const f = [...pn.querySelectorAll('button,input,select,a[href],[tabindex="0"]')].filter(x => !x.disabled && x.tabIndex >= 0), a = document.activeElement; if (!f.length) return;
+    if (!pn.contains(a)) { e.preventDefault(); f[0].focus(); } else if (e.shiftKey && a === f[0]) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && a === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+  }
+});
+/* a sample of each kind of sound, straight from the game */
+function soundSample(k) {
+  if (!audio()) { toast('Sound is off or the volume is at 0'); return; }
+  if (k !== 'master' && !(S.vol[k] > 0)) { toast('This sound is at 0'); return; }
+  S.scoreSfxAt = S.spellSfxAt = 0;
+  const go = { master: () => sfxScore(false), dragon: () => sfxDragon({}), spell: () => sfxSpell('meteor'), score: () => sfxScore(false), dice: () => [0, 360, 555, 660].forEach((ms, i) => setTimeout(() => diceImpact(i + 1, i % 2), ms)), turn: () => chime('turn'), tick: () => [0, 1, 2].forEach(i => setTimeout(() => tickSound(i === 2), i * 450)) }[k];
+  if (go) setTimeout(go, AC && AC.state === 'running' ? 0 : 120); // the first press also wakes the sound up
+}
 function rerenderForSettings() { if (S.G && S.view === 'game') renderGame(); }
 function openRune(i) {
   const G = S.G, me = humanSeat(), r = G.P[me].runes[i]; if (!r || (S.net && S.net.role === 'spec')) return;
@@ -5024,9 +5141,11 @@ document.addEventListener('click', async e => {
     }
     case 'rewind': doAct({ t: 'undo' }); return;
     case 'tools': openTools(); return;
-    case 'settings': openSettings(); return;
+    case 'settings': openSettings(t); return;
     case 'csz': S.csz = +t.dataset.v || 1; store.set('csz', S.csz); rerenderForSettings(); refreshSettings(); return;
-    case 'sndtest': { if (!audio()) { toast('Sound is off or the volume is at 0'); return; } if (t.dataset.k === 'alert') chime('turn'); else sfxScore(false); return; }
+    case 'settab': setTab(t.dataset.v); return;
+    case 'theme': setTheme(t.dataset.v, true); return;
+    case 'sndtest': soundSample(t.dataset.k); return;
     case 'tipreset': S.tipSeen = []; store.set('tipseen', []); toast(S.coach ? 'Tips will show again as things come up' : 'Tips will show again once you turn on Tips while I play'); return;
     case 'score': S.score = ['rift', 'simple', 'lane'].includes(t.dataset.v) ? t.dataset.v : 'rift'; store.set('score', S.score); if (S.G && S.view === 'game') render(); refreshSettings(); return;
     case 'home': S.home = ['still', 'off'].includes(t.dataset.v) ? t.dataset.v : 'moving'; store.set('home', S.home); rerenderForSettings(); refreshSettings(); return;
@@ -5036,9 +5155,10 @@ document.addEventListener('click', async e => {
     case 'logtog': { S.logOpen = !S.logOpen; store.set('logopen', S.logOpen); document.querySelectorAll('.side-log').forEach(x => { x.innerHTML = sideHtml(); }); if (S.sheet && S.sheetKind === 'log') openLog(); logBottom(); return; }
     case 'setreset': {
       if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = 'Tap again to restore'; return; }
-      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, home: 'off', tilt: true, oppStack: false, csz: 1, vol: { master: 0.85, fx: 1, alert: 1 }, sound: true, anim: true, artPref: true, coach: false, autoPass: true, hints: 'ask', speed: BOT_DELAY_DEFAULT });
+      Object.assign(S, { layout: 'classic', revpos: 'middle', score: 'rift', m3d: true, terrain: true, home: 'off', tilt: true, oppStack: false, csz: 1, vol: Object.assign({}, VOL_DEFAULT), sky: 'auto', sound: true, anim: true, artPref: true, coach: false, autoPass: true, hints: 'ask', speed: BOT_DELAY_DEFAULT });
       S.art = S.artPref && S.artOk;
       [['layout', 'classic'], ['revpos', 'middle'], ['score', 'rift'], ['m3d', true], ['terrain', true], ['home', 'off'], ['tilt', true], ['oppstack', false], ['csz', 1], ['vol', S.vol], ['sound', true], ['anim', true], ['art', true], ['coach', false], ['hints', 'ask'], ['autopass', true], ['botPaceMs', BOT_DELAY_DEFAULT]].forEach(([k, v]) => store.set(k, v));
+      store.set('sky', 'auto'); RiftTheme.apply(RiftTheme.DEFAULT, true); document.documentElement.classList.remove('noanim');
       setVolumes(); scheduleBot(); render(); refreshSettings(); toast('Settings restored'); return;
     }
     case 'logsheet': openLog(t.dataset.v === 'log'); return;
@@ -5113,18 +5233,20 @@ document.addEventListener('change', e => {
       $(`#s${k}`)?.focus({ preventScroll: true });
     }
   }
-  if (t.id === 'speed') { scheduleBot(); return; }
-  if (t.id === 'autopass') { S.autoPass = t.checked; store.set('autopass', S.autoPass); if (S.G && S.net) { if (S.net.role === 'host') S.G.auto[0] = S.autoPass; else S.net.ep.send({ t: 'pref', autoPass: S.autoPass }, S.net.hostPeer); } }
+  if (t.id === 'speed' || t.id === 'setspeed') { scheduleBot(); return; }
+  if (t.id === 'autopass' || t.id === 'setpass') { for (const id of ['autopass', 'setpass']) { const c = document.getElementById(id); if (c) c.checked = t.checked; } S.autoPass = t.checked; store.set('autopass', S.autoPass); if (S.G && S.net) { if (S.net.role === 'host') S.G.auto[0] = S.autoPass; else S.net.ep.send({ t: 'pref', autoPass: S.autoPass }, S.net.hostPeer); } }
   if (t.id === 'botfill' && S.net && S.net.role === 'host') { S.net.botFill = t.checked; hostRulesChanged(); }
   if (t.id === 'pickbfs') { S.pickBfs = t.checked; store.set('pickbfs2', S.pickBfs); hostRulesChanged(); }
   if (t.id === 'turntimer') { S.turnSec = +t.value || 0; store.set('turnsec', S.turnSec); hostRulesChanged(); }
   if (t.id === 'bo3') { S.bo = t.checked ? 3 : 1; store.set('bo', S.bo); hostRulesChanged(); }
   if (t.id === 'allowspec' && S.net && S.net.role === 'host') { S.net.noSpec = !t.checked; hostRulesChanged(); }
+  if (t.name === 'sky') { S.sky = t.value in RiftSky.TIMES || t.value === 'off' ? t.value : 'auto'; store.set('sky', S.sky); skySync(); return; }
+  if (t.id === 'thmHex') { if (setTheme(t.value, true)) t.removeAttribute('aria-invalid'); else { t.value = RiftTheme.color; t.removeAttribute('aria-invalid'); toast('That isn’t a color code. Try one like #38b0ff'); } return; }
   if (t.name === 'layout') { S.layout = t.value === 'lanes' ? 'lanes' : 'classic'; store.set('layout', S.layout); rerenderForSettings(); refreshSettings(); return; }
   if (t.id === 'tiltpref') { S.tilt = t.checked; store.set('tilt', S.tilt); rerenderForSettings(); return; }
   if (t.id === 'oppstackpref') { S.oppStack = t.checked; store.set('oppstack', S.oppStack); rerenderForSettings(); return; }
   if (t.id === 'coachpref') { S.coach = t.checked; store.set('coach', S.coach); if (S.coach) { S.tipSeen = []; store.set('tipseen', []); } if (S.G && S.view === 'game') renderGame(); return; }
-  if (t.id === 'animpref') { S.anim = t.checked; store.set('anim', S.anim); document.documentElement.classList.toggle('noanim', S.anim === false); document.querySelectorAll('.ghost,.burst,.ring,.turnban,.reveal').forEach(x => x.remove()); syncMotionPreference(); return; }
+  if (t.id === 'animpref') { S.anim = t.checked; store.set('anim', S.anim); refreshSettings(); document.documentElement.classList.toggle('noanim', S.anim === false); document.querySelectorAll('.ghost,.burst,.ring,.turnban,.reveal').forEach(x => x.remove()); syncMotionPreference(); return; }
   if (t.id === 'soundpref') { S.sound = t.checked; store.set('sound', S.sound); if (S.sound) audio(); refreshSettings(); return; }
   if (t.id === 'gltype' || t.id === 'glmight' || t.id === 'glcost') { const f = glState(); f[{ gltype: 'type', glmight: 'might', glcost: 'cost' }[t.id]] = t.value; f.lim = GL_PAGE; glUiRefresh(); return; }
   if (t.id === 'glfit') { const f = glState(); f.fit = t.checked; f.lim = GL_PAGE; glUiRefresh(); return; }
@@ -5132,15 +5254,20 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.id === 'speed') {
+  if (t.id === 'speed' || t.id === 'setspeed') {
     S.speed = botDelay(+t.value);
     store.set('botPaceMs', S.speed);
     const label = botDelayLabel(S.speed);
-    t.setAttribute('aria-valuetext', label + ' between actions');
-    const out = t.parentElement.querySelector('[data-out="speed"]');
-    if (out) out.textContent = label;
+    for (const id of ['speed', 'setspeed']) {
+      const c = document.getElementById(id), out = document.querySelector(`[data-out="${id}"]`); if (!c) continue;
+      if (c !== t) { c.value = t.value; c.style.setProperty('--p', (c.value - c.min) / (c.max - c.min) * 100 + '%'); }
+      c.setAttribute('aria-valuetext', label + ' between actions'); if (out) out.textContent = label;
+    }
   }
-  if (t.id === 'vmaster' || t.id === 'vfx' || t.id === 'valert') { const k = { vmaster: 'master', vfx: 'fx', valert: 'alert' }[t.id]; S.vol[k] = (+t.value || 0) / 100; store.set('vol', S.vol); if (k === 'master' && S.vol.master > 0) audio(); setVolumes(); const o = document.querySelector(`[data-out="${t.id}"]`); if (o) o.textContent = t.value + '%'; }
+  if (t.classList.contains('rng')) t.style.setProperty('--p', (t.value - t.min) / (t.max - t.min) * 100 + '%');
+  if (t.closest?.('.setvol')) { const k = t.id.slice(1); S.vol[k] = (+t.value || 0) / 100; store.set('vol', S.vol); if (k === 'master' && S.vol.master > 0) audio(); setVolumes(); t.setAttribute('aria-valuetext', t.value + ' percent'); const o = document.querySelector(`[data-out="${t.id}"]`); if (o) o.textContent = t.value + '%'; return; }
+  if (t.id === 'thmHue' || t.id === 'thmStr') { setTheme(RiftTheme.fromWheel(+$('#thmHue').value, $('#thmStr').value / 100), true, t); return; }
+  if (t.id === 'thmHex') { const c = RiftTheme.clean(t.value); t.setAttribute('aria-invalid', String(!c)); if (c && t.value.trim().replace('#', '').length === 6) setTheme(c, true, t); return; }
   if (t.id === 'pname') { S.name = t.value.trim().slice(0, 24); store.set('name', S.name); }
   if (t.id === 'jcode') S.joinCode = t.value;
   if (t.id === 'glq') { const f = glState(); f.q = t.value.trim(); f.lim = GL_PAGE; glRefresh(); return; }
