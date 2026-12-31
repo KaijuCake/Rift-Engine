@@ -441,7 +441,7 @@
 @media (max-width: 720px) { .opps.stack .opp-tabs { display: none; } .opps.stack .opponent-caption { display: inline; } }
 /* Stacked opponents on a laptop: size the battlefields so your whole hand fits on screen. */
 @media (min-width: 721px) {
-  .table.multi:not(.lanes):has(> .opps.stack) .arena > .bf { max-height: max(150px, calc(100dvh - var(--cw0) * 4.22 - 390px)); }
+  .table.multi:not(.lanes):has(> .opps.stack) .arena > .bf { width: 100%; max-height: max(130px, calc(100dvh - var(--cw0) * 4.22 - 410px)); }
 }
 @media (min-width: 1100px) { .table.multi:not(.lanes):has(> .opps.stack) { padding-bottom: 10px; } }
 @media (max-width: 720px) {
