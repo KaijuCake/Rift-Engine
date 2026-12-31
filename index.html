@@ -405,7 +405,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .erow{display:grid;grid-template-columns:10px minmax(0,1fr) minmax(48px,84px) auto;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--panel2);border:1px solid transparent}
 .erow.w{border-color:var(--c);background:color-mix(in srgb,var(--c) 14%,var(--panel2))}
 .edot{width:10px;height:10px;border-radius:50%;background:var(--c)}
-.ename{min-width:0}.ename b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ename small{display:block;color:var(--mute);font-size:12px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ename{min-width:0}.ename b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ename small{display:block;color:var(--mute);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
 .ecrown{color:#e8c35a;font-size:15px;margin-left:2px}
 .ebar{height:6px;border-radius:3px;background:color-mix(in srgb,var(--ink) 12%,transparent);overflow:hidden}.ebar i{display:block;height:100%;background:var(--c);border-radius:3px}
 .epts{font:800 26px/1 "Barlow Condensed","Arial Narrow",sans-serif;text-align:right;min-width:2.6em}.epts small{font-size:14px;color:var(--mute);font-weight:600}
@@ -414,7 +414,7 @@ textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:14p
 .eacts{display:grid;gap:8px;margin-top:16px}
 .emain{display:flex;flex-wrap:wrap;gap:8px}.emain .btn{min-height:50px}.emain .btn.pri{flex:1 1 60%;font-size:17px}.emain .btn:not(.pri){flex:1 1 auto}.ewait{flex:1;align-self:center}
 .esec{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}.esec .btn{min-height:44px;background:transparent}
-.eacts .emain .rvgo{flex:1 1 30%;border-color:var(--acc);box-shadow:none;color:var(--acc);background:transparent}
+.eacts .emain .rvgo{flex:0 1 auto;white-space:nowrap;padding-inline:18px;border-color:var(--acc);box-shadow:none;color:var(--acc);background:transparent}
 .confetti{position:absolute;inset:0;pointer-events:none}.confetti i{position:absolute;top:-12px;left:var(--x);width:8px;height:14px;background:var(--c);border-radius:2px;opacity:0;animation:conf 2.4s cubic-bezier(.3,.6,.4,1) var(--d) forwards}
 @keyframes conf{0%{opacity:1;transform:translateY(0) rotate(var(--r))}100%{opacity:0;transform:translateY(105vh) rotate(calc(var(--r) + 540deg))}}
 /* the build: card, then the result, then each score row in turn with its bar filling, then the buttons */
