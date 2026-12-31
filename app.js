@@ -1390,6 +1390,27 @@ function cardHtml(o, extra, xs) {
 // what the top spell or ability on the chain chose as it was played (shown to everyone, so they can respond to it)
 function chainTargets(G) { const it = G.chain && G.chain[G.chain.length - 1]; if (!it || !it.tgs) return []; return Object.values(it.tgs).filter(Array.isArray).flat().filter(u => G.O[u] && (G.O[u].zone === 'bf' || G.O[u].zone === 'base' || G.O[u].zone === 'legend' || G.O[u].att !== undefined)); }
 function myTurnUI(G, me) { return RB.actor(G) === me && !G.bots[me] && !(S.net && S.net.role === 'spec'); }
+/* Move units (select mode): pick several of your units, then tap where they all go. Dec 31 audit: the pick is rechecked on
+   every draw, so a unit that died, got exhausted or changed hands drops out instead of leaving no destination; the mode
+   ends by itself once the moment to move has passed (turn over, a showdown, a prompt, the game over). */
+function selCan(G, me, u) { const o = G.O[u]; return !!o && o.ctl === me && (o.zone === 'base' || o.zone === 'bf') && RB.moveOptions(G, me, u).length > 0; }
+function selDests(G, me) { if (!S.selMode || !S.sel.length) return []; const ls = S.sel.map(u => RB.moveOptions(G, me, u).map(String)); return ls[0].filter(d => ls.every(l => l.includes(d))); }
+function selPrune(G, me) {
+  if (!S.selMode) return;
+  if (!G || G.win !== null || G.phase !== 'main' || !myTurnUI(G, me) || G.pend || G.prio || G.sd || (G.chain && G.chain.length)) { S.selMode = false; S.sel = []; return; }
+  S.sel = S.sel.filter(u => selCan(G, me, u));
+}
+function selMove(dest) {
+  const uids = S.sel.slice(); S.selMode = false; S.sel = [];
+  if (!doAct({ t: 'move', uids, dest })) { S.selMode = true; S.sel = uids; renderGame(); } // refused: keep the pick (the draw drops whichever unit can't go)
+}
+function selGo(dest) {
+  const G = S.G, me = humanSeat();
+  if (!S.sel.length) { toast('Tap the units to move first.'); return; }
+  if (selDests(G, me).includes(String(dest))) { selMove(dest); return; }
+  const no = S.sel.find(u => !RB.moveOptions(G, me, u).map(String).includes(String(dest)));
+  toast(no ? `${card(G.O[no].c).name.split(',')[0]} can't move ${dest === 'base' ? 'to your base' : 'there'}.` : 'They can\u2019t move there.');
+}
 function cardState(o) {
   const G = S.G, me = humanSeat(), P = G.pend;
   const E = eqmState();
@@ -1406,11 +1427,11 @@ function cardState(o) {
     return '';
   }
   if (S.selMode && S.sel.includes(o.uid)) return 'sel';
+  if (S.selMode && myTurnUI(G, me) && selCan(G, me, o.uid)) return 'can';
   if (G.chain.length && chainTargets(G).includes(o.uid)) return 'chosen';
   if (myTurnUI(G, me) && o.own === me && o.c !== HID()) {
     if ((o.zone === 'hand' || o.zone === 'champ' || o.fd) && RB.playOptions(G, me, o.uid).length) return 'can';
     if ((G.prio || G.sd) && (o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend') && boardResp(G, me, o)) return 'can'; // a Reaction ability you could use now
-    if (o.zone === 'base' && S.selMode && RB.moveOptions(G, me, o.uid).length) return 'can';
     // Empower is ready to pay for
     if ((o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend') && !o.emp && card(o.c).fx.abilities.some(a => a.emp) && RB.abilityOptions(G, me, o.uid).some(i => !String(i).startsWith('equip') && card(o.c).fx.abilities[i].emp)) return 'can';
   }
@@ -1534,7 +1555,7 @@ function matParts(pi, objs, withGear) {
   const topImg = top && S.art && card(top.c) && card(top.c).img ? img(card(top.c), 160) : '';
   return {
     lc: `<div class="slot lc"><label>${ch && ch.zone === 'champ' ? 'Legend · Champion' : 'Legend'}</label>${L ? cardHtml(L, 'small ' + cardState(L)) : ''}${(p.xLeg || []).map(u => G.O[u]).filter(Boolean).map(x => cardHtml(x, 'small ' + cardState(x))).join('')}${ch && ch.zone === 'champ' ? cardHtml(ch, 'small ' + cardState(ch)) : ''}</div>`,
-    base: `<div class="slot base${toBase ? ' destok' : ''}" data-lane="base${pi}"${pi === me ? ' data-drop="base"' : ''}>${toBase}<label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}${baseTot}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>`,
+    base: `<div class="slot base${toBase ? ' destok' : ''}${pi === me && selDests(G, me).includes('base') ? ' droppable' : ''}" data-lane="base${pi}"${pi === me ? ' data-drop="base"' : ''}>${toBase}<label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}${baseTot}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>`,
     piles: `<div class="slot piles"><label>Deck · Trash</label><span class="pile" data-pile="deck${pi}" title="${p.deck.length} cards in deck"><span class="n">${p.deck.length}</span><span class="t">Deck</span></span><button class="pile trash" data-pile="trash${pi}" data-act="trash" data-p="${pi}" title="${p.trash.length} cards in trash">${topImg}<span class="n">${p.trash.length}</span><span class="t">Trash</span></button></div>`,
   };
 }
@@ -1606,6 +1627,7 @@ function cycleOpponent(button, G, me) {
 function renderGame() {
   const G = S.G; if (!G) { nav('play'); return; }
   const me = humanSeat(); S.me = me; const opps = others(G, me), duel = G.P.length === 2, op = opps[0];
+  selPrune(G, me);
   if (!S.net && S.mode === 'hot' && !G.bots[me] && S.coverFor !== me && G.win === null && RB.actor(G) === me) { S.cover = true; S.coverFor = me; }
   const animate = S.view === 'game' && document.querySelector('#app .table') && !RM();
   const before = animate ? snapAnim() : null;
@@ -1621,27 +1643,28 @@ function renderGame() {
   const destHere = i => DP && DP.dests.some(d => String(d) === String(i)) ? `<button class="btn pri go" data-act="destc" data-v="${i}">Move ${esc(card(G.O[DP.uid].c).name.split(',')[0])} here</button>` : '';
   const lanes = S.layout === 'lanes', LS = lanes ? '<span class="lslot" aria-hidden="true"></span>' : '';
   const bfUse = RB.bfAbilOptions && myTurnUI(G, me) ? RB.bfAbilOptions(G, me).map(x => x.bf) : [];
+  const selTo = selDests(G, me);
   const bfSecs = G.bfs.map((b, i) => {
     const bc = card(b.c);
     const cls = b.ctrl === null ? '' : b.ctrl === me ? 'me' : isAlly(G, b.ctrl, me) ? 'ally' : 'op';
     const sd = G.sd && G.sd.bf === i ? 'sd' : '';
     const ctl = b.ctrl === null ? 'Open' : b.ctrl === me ? (G.names[me] === 'You' ? 'Yours' : poss(G.names[me])) : poss(G.names[b.ctrl]);
-    const canGo = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).map(String).includes(String(i)));
+    const canGo = selTo.includes(String(i));
     const terr = S.terrain !== false, sc = b.ctrl !== null ? ';--sc:' + seatColor(G, b.ctrl, me) : '';
     const bg = terr ? (sc ? ` style="${sc.slice(1)}"` : '') : S.art && bc.img ? ` style="--bfimg:url('${esc(RB.imgUrl(bc, 900))}')${sc}"` : b.ctrl !== null ? ` style="--sc:${seatColor(G, b.ctrl, me)}"` : '';
     const top = opps.map(q => { const u = atBf(q, i); if (!u.length) return ''; const t = tot(q, i);
       return duel ? u.map(withGear).join('') : `<div class="grp" style="--sc:${seatColor(G, q, me)}"><span class="gl">${esc(G.names[q])}${t ? ' · ' + t : ''}</span>${u.map(withGear).join('')}</div>`; }).join('');
     const t1 = duel ? tot(op, i) : 0, t2 = tot(me, i);
-    return `<section class="bf ${cls} ${sd} ${terr ? 'terrain ' + terrClass(bc) : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}${terrTheme(bc).gold ? ' goldbf' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">${terr ? terrainFx(bc) : ''}
+    return `<section class="bf ${cls} ${sd}${canGo ? ' droppable' : ''} ${terr ? 'terrain ' + terrClass(bc) : S.art && bc.img ? 'hasart' : ''}${b.token ? ' voidpit' : ''}${terrTheme(bc).gold ? ' goldbf' : ''}" data-bfi="${i}" data-drop="${i}"${bg} aria-label="${esc(bc.name)}">${terr ? terrainFx(bc) : ''}
       <div class="half op-side">${top || LS}${t1 ? `<span class="tot t1">${t1} might</span>` : ''}</div>
-      <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${bfUse.includes(i) ? `<button class="pill use" data-bf="${i}" aria-label="Use ${esc(bc.name)}">Use</button>` : ''}${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span></div>
+      <div class="band"><button data-bf="${i}">${esc(bc.name)}</button>${bfUse.includes(i) ? `<button class="pill use" data-bf="${i}" aria-label="Use ${esc(bc.name)}">Use</button>` : ''}${G.sd && G.sd.bf === i ? `<span class="pill">${G.sd.combat ? 'Combat' : 'Showdown'}</span>` : ''}<span class="pill ctl">${esc(ctl)}</span>${canGo ? `<button class="btn pri sm gohere" data-act="mvsel" data-dest="${i}">Move ${S.sel.length} here</button>` : ''}</div>
       <div class="half my-side">${atBf(me, i).map(withGear).join('') || LS}${t2 ? `<span class="tot t2">${t2} might</span>` : ''}</div>
-      ${canGo ? `<button class="btn pri go" data-act="mvsel" data-dest="${i}">Move ${S.sel.length} here</button>` : ''}${destHere(i)}</section>`;
+      ${destHere(i)}</section>`;
   });
   const bfs = bfOrder(G).map(i => bfSecs[i]).join('');
   const showOpHand = S.mode === 'watch' && !S.net;
   const spec = (S.net && S.net.role === 'spec') || showOpHand;
-  const canGoBase = S.selMode && S.sel.length && S.sel.every(u => RB.moveOptions(G, me, u).includes('base'));
+  const canGoBase = selTo.includes('base');
   const hand = G.P[me].hand, n = hand.length;
   const handHtml = hand.map((u, k) => cardHtml(G.O[u], cardState(G.O[u]), `--r:${n > 1 ? ((k - (n - 1) / 2) * Math.min(3.5, 20 / n)).toFixed(2) : 0}deg;--lift:${n > 1 ? (Math.pow((k - (n - 1) / 2) / ((n - 1) / 2 || 1), 2) * 0.05).toFixed(3) : 0}`)).join('');
   const live = G.win === null && G.phase === 'main', act = RB.actor(G);
@@ -1823,7 +1846,7 @@ function empowerPrompt() {
   if (isGuest() && S.net.pend) return; // wait for the host to confirm the play
   if (!(o.zone === 'base' || o.zone === 'bf' || o.zone === 'legend') || o.emp || G.pend || RB.actor(G) !== me) { if (!G.chain.length && !G.pend) S.empAsk = null; return; }
   S.empAsk = null;
-  const c = card(o.c), ids = RB.abilityOptions(G, me, uid).filter(i => !String(i).startsWith('equip') && c.fx.abilities[i].emp);
+  const c = card(o.c), ids = RB.abilityOptions(G, me, uid).filter(i => !String(i).startsWith('equip') && c.fx.abilities[i] && c.fx.abilities[i].emp);
   if (!ids.length) return;
   S.sheetOpts = ids.map(i => ({ t: 'ability', uid, i }));
   openSheet(`<h2 class="cn">Empower ${esc(c.name.split(',')[0])}?</h2><p class="muted">${esc(c.name)} has Empower. Pay now to turn on its Empowered text, or skip and pay later from the card.</p>
@@ -3907,7 +3930,8 @@ function barHtml() {
   else if (P && P.kind === 'mull') msg = 'Choose up to 2 cards to send back';
   else if (P && P.kind === 'target' && P.what === 'settPick') { msg = `${esc(P.label)} <small>${S.picks.length}/1</small>`; btns.push(P.cands.length > 1 ? ['confirm', 'Save this one', 'pri'] : ['settyes', 'Save it', 'pri'], ['settno', 'Don\u2019t save']); }
   else if (P && P.kind === 'target' && P.moveDamage) { msg = esc(P.label); if (S.picks.some(u => P.cands.includes(u))) btns.push(['confirm', 'Deal damage', 'pri']); btns.push(['declinemovedamage', 'Skip damage']); }
-  else if (P && P.kind === 'target') { msg = `${esc(P.label || 'Choose a target')} <small>${S.picks.length}/${P.n}</small>`; btns.push(['confirm', 'Confirm', 'pri'], ['botpick', 'Let the bot pick'], ['skip', 'Skip effect']); }
+  else if (P && P.kind === 'target') { const tot = P.maxTotM !== undefined ? S.picks.reduce((s, u) => s + (G.O[u] ? RB.might(G, G.O[u]) : 0), 0) : 0;
+    msg = `${esc(P.label || 'Choose a target')} <small>${P.n >= 9 ? `${S.picks.length} chosen` : `${S.picks.length}/${P.n}`}${P.maxTotM !== undefined ? ` · total might ${tot}/${P.maxTotM}` : ''}</small>`; btns.push(['confirm', 'Confirm', 'pri'], ['botpick', 'Let the bot pick'], ['skip', 'Skip effect']); }
   else if (P && P.kind === 'discard') { msg = `${P.label ? esc(P.label) : `Discard ${P.n}${P.only ? ' ' + TYPE_NAME[P.only] + (P.n > 1 ? 's' : '') : ''}`} <small>${S.picks.length}/${P.n} chosen</small>`; btns.push(['confirm', 'Confirm Discard', 'pri discard-action']); if (P.only) btns.push(['botpick', 'Pick for me']); }
   else if (P && P.kind === 'dmg') {
     const picked = S.picks.filter(u => P.cands.includes(u)), r = RB.dmgSplit(P, picked);
@@ -3931,11 +3955,14 @@ function barHtml() {
   }
   else if (G.sd && G.noResp === me) msg = `${G.sd.combat ? 'Combat' : 'Showdown'} at ${esc(card(G.bfs[G.sd.bf].c).name)} <small>You have nothing to play here, so you pass…</small>`;
   else if (G.sd) { msg = `${G.sd.combat ? 'Combat' : 'Showdown'} at ${esc(card(G.bfs[G.sd.bf].c).name)} <small>play an Action or Reaction, or pass</small>`; btns.push(['pass', 'Pass Priority', 'pri']); }
-  else if (S.selMode) msg = `Select units to move together <small>${S.sel.length} selected</small>`;
+  else if (S.selMode) { const n = S.sel.length, to = selDests(G, me);
+    msg = !n ? 'Tap the units to move together <small>then tap where they go</small>'
+      : !to.length ? `These ${n} units can\u2019t all move to the same place <small>tap one to drop it</small>`
+      : `${n} selected <small>tap a lit ${to.some(d => d !== 'base') ? 'battlefield' : ''}${to.some(d => d !== 'base') && to.includes('base') ? ' or ' : ''}${to.includes('base') ? 'your base' : ''} to move ${n > 1 ? 'them' : 'it'}</small>`; }
   else {
     msg = 'Your turn';
     btns.push(['end', 'End turn', 'pri']);
-    if (Object.values(G.O).some(o => o.own === me && (o.zone === 'base' || o.zone === 'bf') && RB.moveOptions(G, me, o.uid).length)) btns.push(['selmode', 'Move units']);
+    if (Object.values(G.O).some(o => selCan(G, me, o.uid))) btns.push(['selmode', 'Move units']);
   }
   if (G.win === null && !spec && P && P.pi === me && myCanCancel()) btns.unshift(['cancelc', 'Cancel', '', false, undefined, 'Back out of this choice. Nothing is paid.']);
   else if (G.win === null && !spec && S.selMode) btns.push(['cancelc', 'Cancel move']);
@@ -4440,8 +4467,8 @@ function openCard(uid) {
     if (mv.length) opts.push(`<button class="btn" data-act="selstart" data-u="${uid}">Move with other units…</button>`);
     for (const i of RB.abilityOptions(G, me, uid)) {
       S.sheetOpts.push({ t: 'ability', uid, i });
-      const ab = String(i).startsWith('equip') ? null : c.fx.abilities[i], txt = ab ? ab.text : i === 'equip2' && c.kw.equipAlt && c.kw.equipAlt.exhFriend ? 'Equip to a unit (exhaust a friendly unit)' : 'Equip to a unit' + (c.kw.equipCost && c.kw.equipCost.killFriend ? ' (kill a friendly unit)' : c.kw.equipCost && c.kw.equipCost.recTrash ? ' (recycle 2 from your trash)' : c.kw.equipCost && c.kw.equipCost.xp ? ' (spend ' + c.kw.equipCost.xp + ' XP)' : c.kw.eqMightCut ? ' (Energy cost drops by its Might)' : '');
-      opts.push(ab && ab.emp ? `<button class="btn pri" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Empower: <span style="font-weight:400">${rt(txt)}</span></button>` : `<button class="btn" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Use: <span style="font-weight:400">${rt(txt)}</span></button>`);
+      const ab = RB.abilityInfo ? RB.abilityInfo(G, uid, i) : String(i).startsWith('equip') ? null : c.fx.abilities[i], txt = ab ? ab.text : i === 'equip2' && c.kw.equipAlt && c.kw.equipAlt.exhFriend ? 'Equip to a unit (exhaust a friendly unit)' : 'Equip to a unit' + (c.kw.equipCost && c.kw.equipCost.killFriend ? ' (kill a friendly unit)' : c.kw.equipCost && c.kw.equipCost.recTrash ? ' (recycle 2 from your trash)' : c.kw.equipCost && c.kw.equipCost.xp ? ' (spend ' + c.kw.equipCost.xp + ' XP)' : c.kw.eqMightCut ? ' (Energy cost drops by its Might)' : '');
+      opts.push(ab && ab.emp ? `<button class="btn pri" data-act="sopt" data-i="${S.sheetOpts.length - 1}">Empower: <span style="font-weight:400">${rt(txt)}</span></button>` : `<button class="btn" data-act="sopt" data-i="${S.sheetOpts.length - 1}">${ab && ab.from ? `Use ${esc(ab.from.split(',')[0])}'s ability:` : 'Use:'} <span style="font-weight:400">${rt(txt)}</span></button>`);
     }
   }
   // a [Hidden] card that can't be hidden right now: say why (hiding needs a battlefield you control and 1 power)
@@ -4719,6 +4746,7 @@ function dropDest(x, y) {
 }
 function dragPlan(d, dest) {
   if (dest === null) return null;
+  if (d.group) return d.moves.map(String).includes(String(dest)) ? { t: 'move', uids: d.group, dest } : null;
   if (d.moves.length) return d.moves.map(String).includes(String(dest)) ? { t: 'move', uids: [d.uid], dest } : null;
   const fit = d.plays.filter(p => String(p.dest) === String(dest) || p.dest === -1);
   const plain = fit.find(p => !p.accel && !p.addl && !p.repeat && !p.hide && !p.sera) || (fit.length === 1 ? fit[0] : null);
@@ -4768,11 +4796,12 @@ document.addEventListener('pointerdown', e => {
   const G = S.G, me = humanSeat(), o = G.O[el.dataset.u];
   if (!o || (o.own !== me && o.ctl !== me) || G.pend || !myTurnUI(G, me)) return;
   const plays = (o.zone === 'hand' || o.zone === 'champ' || o.fd) ? RB.playOptions(G, me, o.uid) : [];
-  const moves = !o.fd && (o.zone === 'base' || o.zone === 'bf') ? RB.moveOptions(G, me, o.uid) : [];
+  const group = S.selMode && S.sel.length > 1 && S.sel.includes(o.uid) ? S.sel.slice() : null;
+  const moves = group ? selDests(G, me).map(x => x === 'base' ? 'base' : +x) : !o.fd && (o.zone === 'base' || o.zone === 'bf') ? RB.moveOptions(G, me, o.uid) : [];
   if (!plays.length && !moves.length) return;
   dragClear(drag);
   const touch = e.pointerType === 'touch';
-  drag = { el, uid: o.uid, x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, plays, moves, on: false, touch, id: e.pointerId };
+  drag = { el, uid: o.uid, x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, plays, moves, group, on: false, touch, id: e.pointerId };
   if (touch) {
     addEventListener('touchmove', dragBlock, { passive: false });
     const d = drag; d.hold = setTimeout(() => { if (drag === d && !d.on) dragBegin(d.cx, d.cy); }, 230);
@@ -4792,9 +4821,10 @@ document.addEventListener('pointermove', e => {
 document.addEventListener('pointerup', e => {
   const d = drag; if (!d || (d.id !== undefined && e.pointerId !== d.id)) return;
   drag = null; dragClear(d); if (!d.on) return;
+  if (d.touch && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 10) return; // held but never moved: that was a slow tap, so let the tap through
   S.dragEnd = Date.now();
   const plan = dragPlan(d, dropDest(e.clientX, e.clientY));
-  if (plan === 'sheet') openCard(d.uid); else if (plan) doAct(plan); // anywhere else, the card stays where it was
+  if (plan === 'sheet') openCard(d.uid); else if (plan && d.group) { S.sel = d.group; selMove(plan.dest); } else if (plan) doAct(plan); // anywhere else, the card stays where it was
 });
 document.addEventListener('pointercancel', e => { const d = drag; if (!d || (d.id !== undefined && e.pointerId !== d.id)) return; drag = null; dragClear(d); if (d.on) S.dragEnd = Date.now(); });
 document.addEventListener('contextmenu', e => { if (drag && drag.touch) e.preventDefault(); }); // no long-press menu over a card being lifted
@@ -4807,6 +4837,10 @@ document.addEventListener('click', async e => {
   if (S.view === 'decks' && !(S.dragEnd && Date.now() - S.dragEnd < 350) && !e.target.closest('button,input,select')) { const gc = e.target.closest('#app .gc[data-ci],#app .bdnm[data-ci]'); if (gc) { glCardSheet(+gc.dataset.ci); return; } }
   const t = e.target.closest('[data-nav],[data-act],[data-u],[data-mu],[data-mode],[data-bf],[data-dom],[data-fmt],[data-ri]');
   if (!t && S.view === 'game' && S.G && !S.selMode && !(S.eqm && (S.eqm.hand || S.eqm.gear)) && !(S.G.pend && S.G.pend.pi === humanSeat()) && e.target.closest('.bf[data-bfi]') && !e.target.closest('button,.cd')) { openBf(+e.target.closest('.bf[data-bfi]').dataset.bfi); return; }
+  if (!t && S.view === 'game' && S.G && S.selMode && !e.target.closest('.cd,button')) { // select mode: the battlefield or your base itself is the destination
+    const bfz = e.target.closest('.bf[data-bfi]'), bz = e.target.closest('.slot.base[data-drop="base"]');
+    if (bfz) { selGo(+bfz.dataset.bfi); return; } if (bz) { selGo('base'); return; }
+  }
   if (!t) { if (S.view === 'game' && S.G && e.target.closest('.table') && !e.target.closest('.bar,.turnbar,button')) { if ((S.eqm && S.eqm.hand) || S.selMode || (S.eqm && S.eqm.gear)) cancelLocal(); } return; }
   if (S.dragEnd && Date.now() - S.dragEnd < 350) { e.preventDefault(); return; }
   if (t.dataset.nav) { e.preventDefault(); if (S.view === 'game') return; closeSheet(); nav(t.dataset.nav); return; }
@@ -4816,7 +4850,7 @@ document.addEventListener('click', async e => {
   if (t.dataset.dom !== undefined && S.view === 'community') { S.commFilter.dom = t.dataset.dom; render(); return; }
   const G = S.G, me = humanSeat();
   if (t.dataset.mu) { const u = t.dataset.mu; S.picks = S.picks.includes(u) ? S.picks.filter(x => x !== u) : S.picks.length < 2 ? S.picks.concat(u) : S.picks; renderGame(); return; }
-  if (t.dataset.bf !== undefined && !t.dataset.act) { openBf(+t.dataset.bf); return; }
+  if (t.dataset.bf !== undefined && !t.dataset.act) { if (S.selMode && S.G && !t.classList.contains('use')) { selGo(+t.dataset.bf); return; } openBf(+t.dataset.bf); return; }
   if (t.dataset.u && !t.dataset.act) {
     const u = t.dataset.u, o = G && G.O[u]; if (!o) return;
     const P = G.pend;
@@ -4828,10 +4862,12 @@ document.addEventListener('click', async e => {
     if (P && P.pi === me && myTurnUI(G, me) && (((P.kind === 'target' || P.kind === 'equip') && (P.cands || []).includes(u)) || (P.kind === 'discard' && o.zone === 'hand' && o.own === me))) {
       const n = P.kind === 'equip' ? 1 : P.n;
       if (P.sameLocation && S.picks.length && !RB.sameLocation(o, G.O[S.picks[0]])) { toast('Choose units at the same location.'); return; }
+      if (P.maxTotM !== undefined && !S.picks.includes(u) && S.picks.reduce((s, x) => s + RB.might(G, G.O[x]), RB.might(G, o)) > P.maxTotM) { toast(`That would go over ${P.maxTotM} total might.`); return; }
       if (S.picks.includes(u)) S.picks = S.picks.filter(x => x !== u); else { S.picks.push(u); if (S.picks.length > n) S.picks.shift(); }
       renderGame(); return;
     }
-    if (S.selMode && o.own === me && RB.moveOptions(G, me, u).length) { S.sel = S.sel.includes(u) ? S.sel.filter(x => x !== u) : S.sel.concat(u); renderGame(); return; }
+    if (S.selMode && selCan(G, me, u)) { S.sel = S.sel.includes(u) ? S.sel.filter(x => x !== u) : S.sel.concat(u); renderGame(); return; }
+    if (S.selMode && o.ctl === me && (o.zone === 'base' || o.zone === 'bf')) { toast(`${card(o.c).name.split(',')[0]} can\u2019t move right now.`); return; }
     openCard(u); return;
   }
   const act = t.dataset.act;
@@ -4925,7 +4961,7 @@ document.addEventListener('click', async e => {
     case 'settyes': { const P = S.G && S.G.pend; doAct({ t: 'answer', uids: P && P.cands ? [P.cands[0]] : [] }); return; }
     case 'selmode': S.selMode = !S.selMode; S.sel = []; renderGame(); return;
     case 'selstart': closeSheet(); S.selMode = true; S.sel = [t.dataset.u]; renderGame(); return;
-    case 'mvsel': { const dest = t.dataset.dest === 'base' ? 'base' : +t.dataset.dest; const uids = S.sel.slice(); S.selMode = false; S.sel = []; doAct({ t: 'move', uids, dest }); return; }
+    case 'mvsel': { const dest = t.dataset.dest === 'base' ? 'base' : +t.dataset.dest; selMove(dest); return; }
     case 'sopt': { const a = S.sheetOpts[+t.dataset.i]; if (a) doAct(a); return; }
     case 'man': { const a = { t: 'manual', op: t.dataset.op, n: +t.dataset.n || 0, uid: t.dataset.u }; doAct(a); return; } // the floating Tools panel stays open
     case 'pooladj': openPool(); return;

@@ -146,6 +146,11 @@ const CFX = {
   'Guards!': { when: /pay \{Order\} to ready it/i, f: fx => { fx.play.push({ op: 'mayPay', cost: { e: 0, p: { Order: 1 }, any: 0 }, ops: [{ op: 'readyToks', n: 1 }] }); fx.manual = []; } },
   'Arise!': { when: /for each Equipment you control/i, f: fx => { fx.play = [{ op: 'token', name: 'Sand Soldier', n: 'eq', m: 2, ready: false, where: 'base' }, { op: 'readyToks', n: 2 }]; fx.manual = []; } },
   'Bushwhack': { when: /Friendly units enter ready this turn/i, f: fx => { fx.play.unshift({ op: 'allReady' }); fx.manual = []; } },
+  // Dec 31 (Ken: "emperor's divide should be able to pick multiple units"): "any number of" read as one unit on these
+  "Emperor's Divide": { when: /Move any number of friendly units at a battlefield to their base/i, f: fx => { fx.play = [{ op: 'recall', t: TG('friend', ['U'], { where: 'bf', n: 99, upTo: true, sameLocation: true }), label: 'Choose any number of your units at one battlefield to send to base' }]; fx.manual = []; } },
+  'Fox-Fire': { when: /Kill any number of units at a battlefield with total Might 4 or less/i, f: fx => { fx.play = [{ op: 'kill', harm: true, t: TG('any', ['U'], { where: 'bf', n: 99, upTo: true, sameLocation: true, maxTotM: 4 }), label: 'Choose units at one battlefield to kill, total might 4 or less' }]; fx.manual = []; } },
+  'Decree of Discord': { when: /Return any number of enemy Order \(\{Order\}\) units with total Might 5 or less to their owners' hands/i, f: fx => { fx.play = [{ op: 'bounce', harm: true, t: TG('enemy', ['U'], { dom: 'Order', n: 99, upTo: true, maxTotM: 5 }), label: 'Choose enemy Order units to return to hand, total might 5 or less' }]; fx.manual = []; } },
+  'Corrupted Dragon': { when: /you may move any number of enemy units here each with 5 \{M\} or less to their base/i, f: fx => { fx.attack = [{ op: 'recall', harm: true, t: TG('enemy', ['U'], { where: 'here', n: 99, upTo: true, maxM: 5 }), label: 'Choose enemy units here with 5 might or less to send to their base' }]; } },
   'Hexplosive Minefield': { when: /Kill any number of friendly Bomb/i, f: fx => { fx.play = [{ op: 'kill', t: TG('friend', ['G'], { tok: true, name: 'Bomb', n: 9, upTo: true }), mfCount: true }]; fx.manual = []; } },
   'Rally for War': { when: /occupied enemy battlefield/i, f: fx => { fx.play = [{ op: 'bfPick', f: 'occEnemy', label: 'an occupied enemy battlefield', ops: [{ op: 'token', name: 'Recruit', n: 3, m: 1, ready: false, where: 'here' }] }]; fx.manual = []; } },
   "The Waters' Wage": { when: /played this from face down/i, f: fx => { fx.play = [Object.assign(GOLD(1), { cond: 'notFdOwnTurn' }), { op: 'gearToken', n: 3, name: 'Gold', ready: true, cond: 'fdOwnTurn' }]; fx.manual = []; } },
@@ -2637,16 +2642,20 @@ function pickRecycle(G, pi, cost) {
 const SOUL_AB = { cost: { e: 0, p: {}, any: 0, tap: true }, ops: [{ op: 'might', n: 3, t: { side: 'any', kinds: ['U'], where: 'any', n: 1 } }], manual: [], text: '{T}: Give a unit +3 {M} this turn. (Heartening Soul)' };
 const FLUFT_AB = { cost: { e: 0, p: {}, any: 0, tap: true }, ops: [{ op: 'fluftAttach' }], manual: [], text: '{T}: Attach an Equipment you control to a unit you control. (Forge of the Fluft)' };
 const DOM_AB = { cost: { e: 0, p: {}, any: 2 }, ops: [{ op: 'ready', t: { self: true } }], manual: [], text: '{A}{A}: Ready me. (Dominus)' };
-function abilsOf(G, o) {
-  const own = C(o).fx.abilities, ex = [];
+// Each ability with where it comes from (null for the card's own), so a borrowed one can be named after its card (Dec 31: Heimerdinger)
+function abilsInfo(G, o) {
+  const own = C(o).fx.abilities, ex = [], from = [];
   if (o.zone === 'legend') {
-    if (all(G, x => inPlay(x) && !x.fd && x.ctl === o.ctl && C(x).fx.statics.some(s => s.k === 'soulLegend')).length) ex.push(SOUL_AB);
-    if (G.bfs.some((b, i) => b.ctrl === o.ctl && bfStat(G, i, 'fluft').length)) ex.push(FLUFT_AB);
+    if (all(G, x => inPlay(x) && !x.fd && x.ctl === o.ctl && C(x).fx.statics.some(s => s.k === 'soulLegend')).length) { ex.push(SOUL_AB); from.push('Heartening Soul'); }
+    if (G.bfs.some((b, i) => b.ctrl === o.ctl && bfStat(G, i, 'fluft').length)) { ex.push(FLUFT_AB); from.push('Forge of the Fluft'); }
   }
-  if (inPlay(o) && C(o).fx.statics.some(s => s.k === 'heimer')) for (const x of all(G, y => y.uid !== o.uid && y.ctl === o.ctl && !y.fd && (inPlay(y) || y.zone === 'legend'))) for (const a of C(x).fx.abilities) if (a.cost.tap && !ex.includes(a) && !own.includes(a)) ex.push(a);
-  if (o.domTn === G.tn) ex.push(DOM_AB);
-  return ex.length ? own.concat(ex) : own;
+  if (inPlay(o) && C(o).fx.statics.some(s => s.k === 'heimer')) for (const x of all(G, y => y.uid !== o.uid && y.ctl === o.ctl && !y.fd && (inPlay(y) || y.zone === 'legend'))) for (const a of C(x).fx.abilities) if (a.cost.tap && !ex.includes(a) && !own.includes(a)) { ex.push(a); from.push(C(x).name); }
+  if (o.domTn === G.tn) { ex.push(DOM_AB); from.push('Dominus'); }
+  return { list: ex.length ? own.concat(ex) : own, from: own.map(() => null).concat(from) };
 }
+function abilsOf(G, o) { return abilsInfo(G, o).list; }
+// what the app shows for ability i of a card: its text, and the card it's borrowed from (null for its own)
+function abilityInfo(G, uid, i) { const o = G.O[uid]; if (!o || String(i).startsWith('equip')) return null; const x = abilsInfo(G, o), a = x.list[i]; if (!a) return null; return { text: String(a.text || '').replace(/\s*\((Heartening Soul|Forge of the Fluft|Dominus)\)\s*$/, ''), from: x.from[i], emp: !!a.emp }; }
 function abilityOptions(G, pi, uid) {
   const o = G.O[uid], win = window_(G, pi);
   if (!o || !win || o.ctl !== pi || o.fd) return [];
@@ -2803,6 +2812,7 @@ function answer(G, pi, a) {
     if (!pick.length && !P.upTo) return { err: 'Choose a target.' };
     if (pick.length > P.n) pick = pick.slice(0, P.n);
     if (P.sameLocation && (new Set(pick).size !== pick.length || pick.some(u => !sameLocation(G.O[u], G.O[pick[0]])))) return { err: 'Choose distinct units at the same location.' };
+    if (P.maxTotM !== undefined && pick.reduce((s, u) => s + might(G, G.O[u]), 0) > P.maxTotM) return { err: `Their total might must be ${P.maxTotM} or less.` };
     const op = G.q[0]; op.tg = pick;
     if (P.deflect) payDeflect(G, pi, pick);
     G.pend = null; return;
@@ -3293,7 +3303,7 @@ function useAbility(G, pi, uid, i) {
     beginEquip(G, pi, o); return;
   }
   (o.abTn = o.abTn || {})[i] = G.tn;
-  const a = abilsOf(G, o)[i], p = G.P[pi];
+  const ai = abilsInfo(G, o), a = ai.list[i], aFrom = ai.from[i], p = G.P[pi];
   const plan = planPay(G, pi, abilCost(a, G, pi, o)); const paid = doPay(G, pi, plan); if (C(o).type === 'G') p.pfTn = G.tn; // Piltovan Forge
   if (a.cost.tap) exhaustObj(G, o);
   if (a.cost.xp) p.xp -= a.cost.xp;
@@ -3320,7 +3330,7 @@ function useAbility(G, pi, uid, i) {
   }
   const addOnly = a.ops.length && a.ops.every(x => x.op === 'add');
   if (addOnly) log(G, `${G.names[pi]} uses ${C(o).name.split(',')[0]} to add ${a.ops.map(x => addWords(x.empCost && o.emp ? x.empCost : x.cost)).join(' and ')}${a.cost.killThis ? ' (it is used up)' : ''}.`, pi);
-  else log(G, `${G.names[pi]} uses ${C(o).name.split(',')[0]}: ${a.text.replace(/\{[^}]+\}[, ]*/g, '').replace(/^[:\s]+/, '')}${paid ? ' (' + paid + ')' : ''}`, pi);
+  else log(G, `${G.names[pi]} uses ${C(o).name.split(',')[0]}${aFrom ? ` (${aFrom.split(',')[0]}'s ability)` : ''}: ${a.text.replace(/\{[^}]+\}[, ]*/g, '').replace(/^[:\s]+/, '')}${paid ? ' (' + paid + ')' : ''}`, pi);
   const here = o.zone === 'bf' ? o.bf : -1;
   bigPlayWatch(G, pi, o, 'abil', a.cost.e || 0);
   if (C(o).type === 'G') for (const x of all(G, y => inPlay(y) && isUnit(y) && !y.fd && y.ctl === pi && C(y).fx.statics.some(st => st.k === 'gearAbilM'))) { x.tmp += 1; log(G, `${nm(x)} gets +1 might this turn (a gear ability was used).`, pi); } // Prize of Progress
@@ -4223,6 +4233,8 @@ function cands(G, op) {
     if (t.prevLoc) { const q = G.O[(G.lastTg || [])[0]]; if (!q || !(q.zone === o.zone && (q.zone === 'bf' ? q.bf === o.bf : q.ctl === o.ctl))) return false; }
     if (t.pairEnemy && !(o.zone === 'bf' && enemyUnitsAt(G, o.bf, op.ctl).length)) return false;
     if (t.maxM !== undefined && might(G, o) > t.maxM) return false;
+    if (t.dom && !C(o).dom.includes(t.dom)) return false; // Decree of Discord: enemy Order units
+    if (t.maxTotM !== undefined && might(G, o) > t.maxTotM) return false; // can't fit under the total on its own
     if (t.lessKey) { const me = G.O[pkGet(G, op, t.lessKey)]; if (!me || might(G, o) >= might(G, me)) return false; } // Public Execution
     if (t.unitBf && isUnit(o) && o.zone !== 'bf') return false; // Fading Memories: a unit at a battlefield, or a gear
     if (t.notTemp && hasTemporary(o)) return false; // Shadow's Call
@@ -4302,7 +4314,7 @@ function processQ(G) {
           const pi = op.ctl;
           if (cs.length <= n && !op.t.upTo && (G.bots[pi] || G.auto[pi] || cs.length === 1)) op.tg = cs;
           else if (G.bots[pi]) { op.tg = botTargets(G, pi, { op, cands: cs, n, upTo: op.t.upTo }); if (!noDeflect(G, op)) payDeflect(G, pi, op.tg); }
-          else { G.pend = { pi, kind: 'target', cands: cs, n, upTo: !!op.t.upTo, sameLocation: !!op.t.sameLocation, deflect: !noDeflect(G, op), label: opLabel(op), ...(op.t.movedThrough && { moveDamage: true }) }; return; }
+          else { G.pend = { pi, kind: 'target', cands: cs, n, upTo: !!op.t.upTo, sameLocation: !!op.t.sameLocation, ...(op.t.maxTotM !== undefined && { maxTotM: op.t.maxTotM }), deflect: !noDeflect(G, op), label: opLabel(op), ...(op.t.movedThrough && { moveDamage: true }) }; return; }
         }
       }
     }
@@ -4963,7 +4975,7 @@ function runOp(G, op0) {
         if (cs.length <= n && !q.t.upTo && (G.bots[who] || G.auto[who] || cs.length === 1)) { it.tgs[j] = cs; continue; }
         if (G.bots[who]) { it.tgs[j] = botTargets(G, who, { op: q, cands: cs, n, upTo: q.t.upTo }); if (!noDeflect(G, q)) payDeflect(G, who, it.tgs[j]); continue; }
         G.q.unshift({ op: 'castPick', cid: op.cid, j, src: it.uid, ctl: who, here: -1 });
-        G.pend = { pi: who, kind: 'target', cands: cs, n, upTo: !!q.t.upTo, sameLocation: !!q.t.sameLocation, deflect: !noDeflect(G, q), label: opLabel(q), cast: true };
+        G.pend = { pi: who, kind: 'target', cands: cs, n, upTo: !!q.t.upTo, sameLocation: !!q.t.sameLocation, ...(q.t.maxTotM !== undefined && { maxTotM: q.t.maxTotM }), deflect: !noDeflect(G, q), label: opLabel(q), cast: true };
         asked = true; break;
       }
       if (!asked) { const T2 = itemTargets(G, it).map(u => G.O[u]).filter(Boolean); if (T2.length) log(G, `${itemName(G, it)} chooses ${T2.map(nm).join(', ')}.`, it.ctl); }
@@ -6279,6 +6291,8 @@ function botTargets(G, pi, P) {
   const group = together ? scored.filter(([u]) => sameLocation(G.O[u], G.O[scored[0][0]])) : scored;
   let pick = group.slice(0, n);
   if (P.upTo) pick = pick.filter(x => x[1] > -40);
+  const cap = P.maxTotM ?? op.t?.maxTotM; // Fox-Fire, Decree of Discord: best picks that fit under the total
+  if (cap !== undefined) { let tot = 0; pick = pick.filter(([u]) => { const m = might(G, G.O[u]); if (tot + m > cap) return false; tot += m; return true; }); }
   return pick.map(x => x[0]);
 }
 function botDiscard(G, pi, n, only) {
@@ -6501,7 +6515,7 @@ function redact(G, seat, logN) {
 
 const API = { DOMAINS, WIN, loadDB, card, cards: () => CARDS.slice(0, HIDDEN < 0 ? CARDS.length : HIDDEN), hiddenIdx: () => HIDDEN, imgUrl, codes: () => CODES, dbVersion: () => DBV, findCard, normName,
   parseCard, parseOps, decodeDeckCode, encodeDeckCode, importDeck, exportDeckCode, exportDeckText, validateDeck, buildStarter, deckEntries, sideSwap, SIDE_MAX };
-Object.assign(API, { live, newGame, act, conquer, actor, phaseWindow: window_, playOptions, abilityOptions, moveOptions, might, kwOf, botAction, botStep, settle, suggest, planPay, playCost, hasResponse, unitsAt, cands, labelTrig, redact, addlText, addlOk, handToolsAllowed, dmgSplit, dmgCheck, combatRole, isEquip, eqMoves, rivenReforged, parseOps, bfAbilOptions, LIM_TEXT, dealsCombat, combatFinish, canPeek });
+Object.assign(API, { live, newGame, act, conquer, actor, phaseWindow: window_, playOptions, abilityOptions, abilityInfo, moveOptions, might, kwOf, botAction, botStep, settle, suggest, planPay, playCost, hasResponse, unitsAt, cands, labelTrig, redact, addlText, addlOk, handToolsAllowed, dmgSplit, dmgCheck, combatRole, isEquip, eqMoves, rivenReforged, parseOps, bfAbilOptions, LIM_TEXT, dealsCombat, combatFinish, canPeek });
 Object.assign(API, { opponents, allies, isEnemy, nextSeat, teamScore, sameLocation });
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RB = API;
 })(typeof window !== 'undefined' ? window : globalThis);
