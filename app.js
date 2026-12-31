@@ -1406,6 +1406,8 @@ function matParts(pi, objs, withGear) {
   const G = S.G, p = G.P[pi], me = S.me;
   const L = p.legend && G.O[p.legend], ch = p.champ && G.O[p.champ];
   const base = objs.filter(o => o.zone === 'base' && o.ctl === pi && !o.att);
+  const baseMight = base.filter(o => (C_(o).type === 'U' || o.oriU) && !o.fd).reduce((n, o) => n + RB.might(G, o), 0);
+  const baseTot = base.some(o => C_(o).type === 'U' || o.oriU) ? `<span class="btot"> · ${baseMight} might</span>` : '';
   // a card moving a unit (Charm, Skyward Strike...) can send it to its own base: that base gets a button too, not just the bar
   const DP = G.pend && G.pend.kind === 'dest' && G.pend.pi === me && myTurnUI(G, me) ? G.pend : null, mv = DP && G.O[DP.uid];
   const toBase = mv && mv.ctl === pi && DP.dests.includes('base') ? `<button class="btn pri godest" data-act="destc" data-v="base">Move ${esc(card(mv.c).name.split(',')[0])} here</button>` : '';
@@ -1413,7 +1415,7 @@ function matParts(pi, objs, withGear) {
   const topImg = top && S.art && card(top.c) && card(top.c).img ? img(card(top.c), 160) : '';
   return {
     lc: `<div class="slot lc"><label>${ch && ch.zone === 'champ' ? 'Legend · Champion' : 'Legend'}</label>${L ? cardHtml(L, 'small ' + cardState(L)) : ''}${(p.xLeg || []).map(u => G.O[u]).filter(Boolean).map(x => cardHtml(x, 'small ' + cardState(x))).join('')}${ch && ch.zone === 'champ' ? cardHtml(ch, 'small ' + cardState(ch)) : ''}</div>`,
-    base: `<div class="slot base${toBase ? ' destok' : ''}" data-lane="base${pi}"${pi === me ? ' data-drop="base"' : ''}>${toBase}<label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>`,
+    base: `<div class="slot base${toBase ? ' destok' : ''}" data-lane="base${pi}"${pi === me ? ' data-drop="base"' : ''}>${toBase}<label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}${baseTot}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>`,
     piles: `<div class="slot piles"><label>Deck · Trash</label><span class="pile" data-pile="deck${pi}" title="${p.deck.length} cards in deck"><span class="n">${p.deck.length}</span><span class="t">Deck</span></span><button class="pile trash" data-pile="trash${pi}" data-act="trash" data-p="${pi}" title="${p.trash.length} cards in trash">${topImg}<span class="n">${p.trash.length}</span><span class="t">Trash</span></button></div>`,
   };
 }
