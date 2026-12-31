@@ -36,7 +36,29 @@ The 5, 10 and 20 point steps follow the ones chess sites use for lost win chance
 
 ## Accuracy
 
-@@ACC@@
+**Win chances.** In 768 fresh games, the review's estimate was taken once per game and compared with who went on to win.
+
+| Estimate | Games | Average estimate | Actually won |
+|---|---|---|---|
+| under 20% | 215 | 6% | 7% |
+| 20 to 40% | 115 | 29% | 31% |
+| 40 to 60% | 133 | 50% | 56% |
+| 60 to 80% | 119 | 69% | 72% |
+| over 80% | 186 | 93% | 95% |
+
+**Grades.** 75 plays, half from the bot and half picked at random, were graded the way the site does it and then compared again in 400 new simulated games.
+
+| Grade | Plays | Cost shown | Cost on recheck | Suggested play really was better |
+|---|---|---|---|---|
+| Best | 32 | 0 | 0 | no cost of 5 points or more was missed |
+| Close call or Good | 5 | 3 | 4 | 5 of 5 |
+| Inaccuracy | 10 | 8 | 8 | 10 of 10 |
+| Mistake | 12 | 15 | 16 | 12 of 12 |
+| Blunder | 16 | 42 | 46 | 16 of 16 |
+
+The recheck uses the same simulated players, so it tests the arithmetic and the luck, not whether a strong human would agree.
+
+**Hints.** A simulated player that followed only the hints won 24 of 26 games against the site's bot, with random decks on both sides. An earlier version won 46 of 48.
 
 Measured on bot games, because there are no recorded human games to test against.
 
