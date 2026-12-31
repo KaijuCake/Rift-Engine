@@ -209,9 +209,9 @@ function frame(id) {
       <p class="num"><b data-r="winN"></b> <span data-r="winR"></span></p>
       <div class="rvw-graph" data-r="graph" data-rvw="graph" role="slider" tabindex="0" aria-label="Place in the game" aria-valuemin="1"></div>
       <div class="rvw-tbl" id="${id}tb" data-r="tbl" tabindex="0" role="region" aria-label="Win chance as a table" hidden></div></section>
-    <section class="rvw-dec" aria-labelledby="${id}dh"><div class="rtop"><p class="when" data-r="when"></p><span data-r="grade"></span></div><h3 id="${id}dh"><span class="lbl" data-r="lbl"></span> <span data-r="play"></span></h3>
+    <section class="rvw-dec" data-r="dec" aria-labelledby="${id}dh"><div class="rtop"><p class="when" data-r="when"></p><span data-r="grade"></span></div><h3 id="${id}dh"><span class="lbl" data-r="lbl"></span> <span data-r="play"></span></h3>
       <p class="sug" data-r="sug" hidden></p><div class="ft"><p class="cost" data-r="cost" hidden></p>${btn('full', 'Full decision', ' data-r="full" hidden')}</div><p class="say" data-r="say" hidden></p><ul class="lines" data-r="lines" aria-label="What happened" hidden></ul></section>
-    <section class="rvw-time" aria-labelledby="${id}th"><h3 id="${id}th">Timeline</h3><ol class="rvw-tl" data-r="tl">${timeline(id)}</ol>
+    <section class="rvw-time" data-r="time" aria-labelledby="${id}th"><h3 id="${id}th">Timeline</h3><ol class="rvw-tl" data-r="tl">${timeline(id)}</ol>
       <details class="rvw-keys"><summary>Keys</summary><dl><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next step</dd></div><div><dt><kbd>Shift</kbd> with an arrow key</dt><dd>Previous or next turn</dd></div><div><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Start or end of the game</dd></div><div><dt><kbd>M</kbd></dt><dd>Next play to look at</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close</dd></div></dl></details></section>
   </div></div>
   <div class="rvw-nav" role="group" aria-label="Move through the game"><div class="r1">${btn('pturn', 'Previous turn', ' data-r="pturn"')}${btn('nturn', 'Next turn', ' data-r="nturn"')}${btn('nbad', 'Next play to look at', ' data-r="nbad"')}</div><div class="r2">${btn('prev', '<span aria-hidden="true">←</span> Previous', ' data-r="prev"')}<p class="cnt"><span data-r="cnt"></span><span data-r="cntG"></span></p>${btn('next', 'Next <span aria-hidden="true">→</span>', ' data-r="next"')}</div></div>
@@ -528,10 +528,15 @@ function openRec(rec, from) {
   D().body.appendChild(el); D().documentElement.classList.add('rvw-open');
   el.addEventListener('click', onClick); root.addEventListener('keydown', onKey, true); root.addEventListener('error', onImg, true);
   steps().forEach((s, i) => { if (s.r && BAD.includes(s.r.grade)) patchRow(i); });
-  drawGraph(); drawBoard(); drawDecision(); drawWin(); drawNav(); drawSummary(); markRow(-1);
-  if (root.ResizeObserver) { let w = 0; st.ro = new root.ResizeObserver(() => { const n = $.graph.clientWidth; if (st && n && n !== w) { w = n; drawGraph(); } }); st.ro.observe($.graph); }
+  settle(); drawGraph(); drawBoard(); drawDecision(); drawWin(); drawNav(); drawSummary(); markRow(-1);
+  if (root.ResizeObserver) { let w = 0; st.ro = new root.ResizeObserver(() => { const n = $.graph.clientWidth; if (st && n && n !== w) { w = n; settle(); drawGraph(); } }); st.ro.observe($.graph); }
   el.focus({ preventScroll: true });
   const me = st; setTimeout(() => { if (st === me) { start(); thumbs(0); } }, 0); // first paint, then the slow parts
+}
+/* what you played and what was better: over the board on a phone, beside it on a wide screen */
+function settle() {
+  const $ = st.$, up = narrow(); if (up === ($.dec.parentNode === $.scroll)) return; const f = D().activeElement, held = f && $.dec.contains(f);
+  if (up) $.scroll.insertBefore($.dec, $.boardS); else $.panel.insertBefore($.dec, $.time); if (held) f.focus({ preventScroll: true });
 }
 function close(quiet) {
   if (!st) return; const s = st; st = null;

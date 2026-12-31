@@ -143,6 +143,10 @@ UI.init({ RB, RR, RV, W: RVW, onClose: x => closed.push(x.id) });
     UI.openRec(rc); await wait(30); key('End'); const mats = $$('.rvw-ops .rvw-p').length, b = txt(r('board')); let od = 0; for (let k = 0; k < 90; k++) { if (bad.test(txt($('.rvw')).replace(/[–—]/g, ''))) od++; key('ArrowLeft'); }
     ok(mats === n - 1 && !od && !/Ann/.test(txt($('.rvw-ops'))) && /You/.test(b), `${n} players: every other player has a side (${txt($('.rvw-head p b'))})`); UI.close();
   }
+  /* a phone: the verdict sits over the board, and goes back beside it on a wide screen */
+  { const mm = w.matchMedia, set = on => { w.matchMedia = q => ({ matches: on && /max-width:759px/.test(q), addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }); };
+    set(true); UI.openRec(fixture()); await wait(30); ok(r('dec').nextElementSibling === r('boardS'), 'phone: your play and the better one come before the board'); key('m'); ok(txt(r('grade')), 'phone: the grade still fills in'); UI.close();
+    set(false); UI.openRec(fixture()); await wait(30); ok(r('dec').parentNode === r('panel') && r('dec').nextElementSibling === r('time'), 'wide: they stay in the side panel'); UI.close(); w.matchMedia = mm; }
   /* 300 steps */
   { const big = fixture(), one = big.steps; big.steps = []; while (big.steps.length < 300) big.steps.push(...one.slice(3, 42).map(s => Object.assign({}, s, { tn: s.tn + big.steps.length }))); const t0 = Date.now(); UI.openRec(big); const t1 = Date.now(); await wait(30); const r0 = $$('.rvw-row')[5]; const t2 = Date.now(); for (let i = 0; i < 40; i++) key('ArrowRight'); const t3 = Date.now(); ok(t1 - t0 < 4000 && (t3 - t2) / 40 < 120 && $$('.rvw-row')[5] === r0, `300 steps: opens in ${t1 - t0} ms, ${Math.round((t3 - t2) / 40)} ms a step here`); UI.close(); }
 
