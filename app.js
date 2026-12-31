@@ -5219,6 +5219,22 @@ if (/[?&]debug\b/.test(location.search) && /[?&]demo=showoff\b/.test(location.se
     renderGame(); toast('Demo: Show Off and Predict cards added to your hand');
   }, 400);
 }
+// ?debug&demo=tricksy: Tricksy Tentacles and Bard, Mercurial in your hand with runes for both, two of your units at base,
+// four enemy units at the first battlefield (2, 3, 2 and 5 might)
+if (/[?&]debug\b/.test(location.search) && /[?&]demo=tricksy\b/.test(location.search)) {
+  const iv = setInterval(() => {
+    const G = S.G; if (!G || G.phase !== 'main' || RB.actor(G) !== 0 || G.turn !== 0 || G.pend) return;
+    clearInterval(iv);
+    const put = (c, pi, where) => { const q = G.P[pi], u = q.deck.pop(), o = G.O[u]; if (!c) return; o.c = c.i; o.own = pi; o.ctl = pi; o.exh = false; if (where === 'hand') { o.zone = 'hand'; q.hand.push(u); } else if (where === 'base') o.zone = 'base'; else { o.zone = 'bf'; o.bf = where; G.bfs[where].ctrl = pi; } };
+    const named = n => RB.cards().find(x => x.name === n), plain = m => RB.cards().find(x => x.type === 'U' && x.m === m && !(x.text || '').trim());
+    put(named('Tricksy Tentacles'), 0, 'hand'); put(named('Bard, Mercurial'), 0, 'hand');
+    put(plain(2), 0, 'base'); put(plain(3), 0, 'base');
+    [2, 3, 2, 5].forEach(m => put(plain(m), 1, 0)); G.bfs[1].ctrl = null;
+    const rc = d => RB.cards().find(c => c.type === 'R' && c.dom[0] === d).i;
+    G.P[0].runes = ['Calm', 'Mind'].flatMap(d => Array(5).fill(0).map(() => ({ c: rc(d), exh: false })));
+    renderGame(); toast('Demo: Tricksy Tentacles and Bard added to your hand');
+  }, 400);
+}
 // ?debug&demo=3d: your Ahri and Yasuo are ready at base, enemy Darius and Jinx hold the first battlefield and Garen the second
 if (/[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search)) {
   const iv = setInterval(() => {
