@@ -74,7 +74,7 @@ const RiftHomes = (() => {
         if (h.sig !== sig || !seats.has(h.key)) return;
         const L = { sky, fire }, light = LIGHT[h.light];
         for (const c of [h.low, h.high]) { c.width = w; c.height = ht; }
-        if (!paint(h.low, L, light, { sky: .82, fire: .74 }) || !paint(h.high, L, light, { sky: 1.06, fire: 1.3 })) return;
+        if (!paint(h.low, L, light, { sky: .95, fire: .92 }) || !paint(h.high, L, light, { sky: 1.15, fire: 1.5 })) return;
         h.ready = true; mark(h);
       } catch (e) { if (h.sig === sig) h.sig = ''; return; } // offline or missing file: the plain table stays
     }
@@ -84,7 +84,7 @@ const RiftHomes = (() => {
         const [sky, fire, surge] = await Promise.all([file(pre + 'sky'), file(pre + 'fire'), file(pre + 'surge')]);
         if (h.sig !== sig || !seats.has(h.key)) return;
         h.top.width = w; h.top.height = ht;
-        paint(h.top, { sky, fire, surge }, LIGHT[h.light], { sky: 1, fire: 1.1, surge: .92 }); h.root.classList.add('near'); level(h);
+        paint(h.top, { sky, fire, surge }, LIGHT[h.light], { sky: 1.05, fire: 1.2, surge: .92 }); h.root.classList.add('near'); level(h);
       } catch (e) { h.topSig = ''; }
     }
   }
@@ -205,7 +205,7 @@ if (/[?&]debug\b/.test(location.search) && /[?&]demo=home\b/.test(location.searc
     R.startGame(legs.map((l, k) => RB.buildStarter(l.i, k + 3)), ['You', 'Bot', 'Rowan', 'Sage'].slice(0, n), Array(n).fill(false), n === 2 ? 'duel' : 'ffa', { first: 0, pickBfs: false });
     S.mode = 'bot'; S.coverFor = 0;
     const G = S.G; for (let k = 0; k < 40 && G.pend; k++) RB.act(G, G.pend.pi, { t: 'answer', uids: [], auto: true });
-    const units = RB.cards().filter(c => c.type === 'U' && c.img && c.might >= 2);
+    const units = RB.cards().filter(c => c.type === 'U' && c.img && c.m >= 2);
     G.P.forEach((p, pi) => {
       for (let k = 0; k < num('units', 2) && p.deck.length; k++) { const o = G.O[p.deck.pop()], mine = units.filter(c => c.dom.some(d => legs[pi].dom.includes(d))); o.c = mine[(k * 37 + pi * 11) % mine.length].i; o.zone = 'base'; o.own = o.ctl = pi; o.exh = false; }
       const pts = num(pi ? 'oppts' : 'pts', 0); p.pts = pts; if (G.teamPts) G.teamPts[G.teams ? G.teams[pi] : pi] = pts;
