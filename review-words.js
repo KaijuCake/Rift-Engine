@@ -106,7 +106,7 @@ function report(job, onTick) {
   const g = RV.study(job); let r;
   for (;;) { r = g.next(); if (r.done) break; if (onTick && onTick(r.value.runs)) return null; }
   const s = r.value, G = RV.world(typeof job.V === 'string' ? job.V : JSON.stringify(job.V), job.seat, job.know, 5), seat = job.seat;
-  const out = { grade: s.grade, sure: s.sure, gap: s.gap || 0, lo: s.lo || 0, hi: s.hi || 0, win: s.win, se: s.winSe !== undefined ? s.winSe : s.se || 0, playedWin: s.playedWin, decided: !!s.decided, mine: !!s.mine, lead: s.lead, leadSe: s.leadSe, n: s.n, runs: s.runs, f: s.f || 0, ms: s.ms, opts: [], why: [], notes: [], sug: null, you: null };
+  const out = { grade: s.grade, sure: s.sure, gap: s.gap || 0, lo: s.lo || 0, hi: s.hi || 0, win: s.win, se: s.winSe !== undefined ? s.winSe : s.se || 0, playedWin: s.playedWin, decided: !!s.decided, mine: !!s.mine, lead: s.lead, leadSe: s.leadSe, n: s.n, runs: s.runs, nopt: 0, f: s.f || 0, ms: s.ms, opts: [], why: [], notes: [], sug: null, you: null };
   const say = o => ({ t: label(G, seat, o.a), c: face(G, o.a), win: o.m, se: o.se, final: o.final, played: !!o.played, best: !!o.best });
   out.opts = (s.opts || []).map(say);
   const best = (s.opts || []).find(o => o.best), you = (s.opts || []).find(o => o.played);

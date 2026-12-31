@@ -27,13 +27,17 @@ function seatView(G, seat) {
   V.log = [];
   return V;
 }
-/* the cards a seat started with: its own list is known to it; an opponent's isn't unless the player chose that deck.
-   Works on the full state only, at the start of a game. */
+/* the cards a seat started with, from the full state: a player knows their own list, not an opponent's */
 function listOf(G, seat) {
-  const main = [], runes = G.P[seat].runeDeck.concat(G.P[seat].runes.map(r => r.c));
-  for (const u in G.O) { const o = G.O[u]; if (o.own === seat && !o.tok && (o.zone === 'deck' || o.zone === 'hand')) main.push(o.c); }
+  const main = [], p = G.P[seat], runes = p.runeDeck.concat(p.runes.map(r => r.c));
+  for (const u in G.O) { const o = G.O[u]; if (o.own === seat && !o.tok && o.zone !== 'legend' && u !== p.champ) main.push(o.origC !== undefined ? o.origC : o.c); }
   return { main, runes };
 }
+/* the same from a deck record, for an online guest, whose page never has the full state */
+function listOfDeck(d) { return { main: d.main.slice(), runes: (d.runes || []).slice(0, 12) }; }
+/* cards in a deck are all face down, so a stored view keeps only their ids (in P[q].deck) and unpack() puts them back */
+function pack(V) { const W = Object.assign({}, V, { O: {} }), d = new Set(); for (const p of V.P) for (const u of p.deck) d.add(u); const seen = new Set((V.pend && V.pend.cards) || []); for (const u in V.O) if (!d.has(u) || V.O[u].c !== RB.hiddenIdx() || seen.has(u)) W.O[u] = V.O[u]; return W; }
+function unpack(W) { const V = typeof W === 'string' ? JSON.parse(W) : W, c = RB.hiddenIdx(); V.P.forEach((p, q) => { for (const u of p.deck) if (!V.O[u]) V.O[u] = { uid: u, c, own: q, ctl: q, zone: 'deck', bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, tok: false, fd: false, att: null, moved: false, eq: 0 }; }); return V; }
 const starters = new Map();
 function guessDeck(legend, seed) {
   const k = legend + ':' + seed; let d = starters.get(k);
@@ -43,7 +47,7 @@ function guessDeck(legend, seed) {
 /* one possible world: every hidden card gets a face that fits what the seat has seen. know = { lists: { seat: {main, runes} } } */
 function world(V, seat, know, seed) {
   cards();
-  const G = JSON.parse(typeof V === 'string' ? V : JSON.stringify(V)), r = rng(hash(seed, 77));
+  const G = unpack(typeof V === 'string' ? V : JSON.stringify(V)), r = rng(hash(seed, 77));
   G.rs = hash(seed, 1234567); G.log = []; G.autoHold = false; G.noResp = null; G.bots = G.P.map(() => true); G.sim = true;
   if (!G.auto) G.auto = G.P.map(() => true);
   const lists = (know && know.lists) || {};
@@ -251,7 +255,7 @@ function verdict(d, opts) {
   if (g) sure = 'clear';
   else if (raw - Z90 * se > 0 && gap >= 2) sure = 'lean';
   else if (Math.abs(raw) + Z90 * se <= 5) sure = 'equal';
-  if (!g) g = gap >= 2 ? 'good' : 'best';
+  if (!g) g = sure === 'lean' ? 'good' : gap >= 2 && sure !== 'equal' ? 'close' : 'best';
   if (opts && opts.decided && (g === 'blunder' || g === 'mistake')) g = 'inaccuracy';
   return { gap: Math.max(0, gap), lo: Math.max(0, lo), hi: Math.max(0, hi), raw, se, grade: g, sure };
 }
@@ -285,17 +289,20 @@ function* study(job) {
   yield* fill(O, 0, look); O = O.filter(x => !x.bad);
   O.forEach(x => { x.s = mean(x, 0, look); });
   let top = O.slice().sort((a, b) => b.s - a.s).slice(0, Math.max(cfg.keep, 2)); const pl = O.find(x => x.played); if (pl && !top.includes(pl)) top.push(pl);
-  yield* fill(top, look, look + cfg.mid);
-  top.forEach(x => { x.s = mean(x, 0, look + cfg.mid); });
+  let f0 = look; const lateMid = () => cfg.ms && Date.now() - t0 > cfg.ms * 0.5;
+  while (f0 < look + cfg.mid && !(lateMid() && f0 >= look + 6)) { const to = Math.min(f0 + 6, look + cfg.mid); yield* fill(top, f0, to); f0 = to; }
+  top.forEach(x => { x.s = mean(x, 0, f0); });
   top.sort((a, b) => b.s - a.s);
   // 3. fresh worlds for the numbers that are shown: the played option against the best other ones
   const others = top.filter(x => !x.played).slice(0, pl ? 2 : 3), fin = pl ? [pl, ...others] : others;
-  const f0 = look + cfg.mid; let done = f0;
+  let done = f0;
   const same = (x, y) => { for (let i = 0; i < x.v.length; i++) if (x.v[i] !== undefined && y.v[i] !== undefined && Math.abs(x.v[i] - y.v[i]) > 1e-9) return false; return true; };
   run.measure = true;
-  const chunk = Math.max(20, Math.floor(cfg.final / 4));
+  const late = () => cfg.ms && Date.now() - t0 > cfg.ms;
+  const chunk = cfg.ms ? 10 : Math.max(20, Math.floor(cfg.final / 4));
   while (done < f0 + cfg.final) {
     const to = Math.min(done + chunk, f0 + cfg.final); yield* fill(fin, done, to); done = to;
+    if (done - f0 >= 30 && late()) break;
     // stop early once it's settled either way
     if (pl && done - f0 >= 40) { const b = others[0]; const d = stats(b.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])); const mg = 100 * Z95 * d.se; if (100 * d.m + mg < 2 && others.every(o => { const e = stats(o.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])); return 100 * e.m + 196 * e.se < 2; })) break; }
   }
@@ -310,7 +317,7 @@ function* study(job) {
     const decided = Math.max(...fin.map(x => x.f.m)) < 0.05 || Math.min(...fin.map(x => x.f.m)) > 0.95;
     const vd = eq ? { gap: 0, lo: 0, hi: 0, raw: 0, se: 0, grade: 'best', sure: 'same' } : verdict(d, { decided });
     // the played option is as good as anything we found: no suggestion to make
-    const mine = vd.grade === 'best';
+    const mine = vd.grade === 'best' || vd.grade === 'close';
     Object.assign(res, vd, { decided, win: pl.f.m + vd.gap / 100, winSe: pl.f.se, playedWin: pl.f.m, mine, best: best.i, why: mine ? null : contrast(best.x || [], pl.x || []) });
   } else {
     // a hint: no played option. How sure is the first over the second?
@@ -338,6 +345,6 @@ function follow(job, a, n) {
   return steps;
 }
 
-const API = { init, seatView, listOf, world, options, key, feats, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, hasModel: () => !!MODEL };
+const API = { init, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, hasModel: () => !!MODEL };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RV = API;
 })(typeof self !== 'undefined' ? self : globalThis);
