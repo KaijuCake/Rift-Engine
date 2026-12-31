@@ -147,7 +147,7 @@ function field(G, i, marks, f) {
   const side = b.ctrl === null || b.ctrl === undefined ? '' : b.ctrl === seat ? 'me' : byMe(st.rec, b.ctrl) ? 'ally' : 'op';
   const half = qs => qs.map(q => {
     const u = os.filter(o => o.ctl === q); if (!u.length) return '';
-    return `<div class="grp">${G.P.length > 2 ? `<span class="who">${esc(who(q))}</span>` : ''}${cardList(G, u, marks, `${whose(q)} cards at ${name}`)}</div>`;
+    return `<div class="rgp">${G.P.length > 2 ? `<span class="who">${esc(who(q))}</span>` : ''}${cardList(G, u, marks, `${whose(q)} cards at ${name}`)}</div>`;
   }).join('');
   const tot = G.P.map((x, q) => [q, os.filter(o => o.ctl === q && isUnit(o)).reduce((n, o) => n + mightOf(G, o), 0)]).filter(x => x[1]).map(([q, n]) => `${esc(who(q))} ${n} might`).join(', ');
   const all = G.P.map((x, q) => q), url = c && c.img && !(O.art && !O.art()) ? RB.imgUrl(c, 640).replace(/["'()\\\s]/g, x => '%' + x.charCodeAt(0).toString(16)) : '';
@@ -236,9 +236,9 @@ function timeline(id) {
     const q = t.tn ? turnOf(t.i) : -1;
     return `<li><h4>${t.tn ? `Turn ${t.tn}${q >= 0 ? `, ${esc(whose(q).replace(/^Your$/, 'your'))} turn` : ''}` : 'Before turn 1'}</h4><ol>${t.g.map(k => {
       const g = st.gs[k], n = g.length - 1;
-      return `<li class="grp"><div class="ln">${rowBtn(g[0])}${n ? `<button type="button" class="rvw-x" data-rvw="fold" data-k="${k}" aria-expanded="false" aria-controls="${id}g${k}">+${n}<span class="rvw-sr"> follow-up ${n === 1 ? 'step' : 'steps'}: ${esc(T(steps()[g[0]]))}</span><span class="car" aria-hidden="true"></span></button>` : ''}</div>${n ? `<ol class="sub" id="${id}g${k}" hidden>${g.slice(1).map(i => `<li>${rowBtn(i)}</li>`).join('')}</ol>` : ''}</li>`;
+      return `<li class="rgp"><div class="ln">${rowBtn(g[0])}${n ? `<button type="button" class="rvw-x" data-rvw="fold" data-k="${k}" aria-expanded="false" aria-controls="${id}g${k}">+${n}<span class="rvw-sr"> follow-up ${n === 1 ? 'step' : 'steps'}: ${esc(T(steps()[g[0]]))}</span><span class="car" aria-hidden="true"></span></button>` : ''}</div>${n ? `<ol class="sub" id="${id}g${k}" hidden>${g.slice(1).map(i => `<li>${rowBtn(i)}</li>`).join('')}</ol>` : ''}</li>`;
     }).join('')}</ol></li>`;
-  }).join('') + (st.rec.endV ? `<li><h4>End</h4><ol><li class="grp"><div class="ln"><button type="button" class="rvw-row" data-rvw="go" data-i="${steps().length}"><span class="th"></span><span class="tx">Final position</span><span class="g"></span></button></div></li></ol></li>` : '');
+  }).join('') + (st.rec.endV ? `<li><h4>End</h4><ol><li class="rgp"><div class="ln"><button type="button" class="rvw-row" data-rvw="go" data-i="${steps().length}"><span class="th"></span><span class="tx">Final position</span><span class="g"></span></button></div></li></ol></li>` : '');
 }
 function fold(k, on) { const x = st.folds[k]; if (!x) return; x.b.setAttribute('aria-expanded', on); x.l.hidden = !on; }
 function markRow(from) {
