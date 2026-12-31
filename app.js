@@ -5163,9 +5163,10 @@ if (/[?&]debug\b/.test(location.search) && /[?&]demo=3d\b/.test(location.search)
   const iv = setInterval(() => {
     const G = S.G; if (!G || G.phase !== 'main' || RB.actor(G) !== 0 || G.turn !== 0 || G.pend) return;
     clearInterval(iv);
-    const put = (name, pi, where) => { const q = G.P[pi], u = q.deck.pop(), o = G.O[u], c = RB.cards().find(x => x.name.startsWith(name + ',') && x.type === 'U'); if (!c) return; o.c = c.i; o.own = pi; o.ctl = pi; o.exh = false; if (where === 'base') o.zone = 'base'; else { o.zone = 'bf'; o.bf = where; G.bfs[where].ctrl = pi; } };
-    put('Ahri', 0, 'base'); put('Yasuo', 0, 'base'); put('Darius', 1, 0); put('Jinx', 1, 0); put('Garen', 1, 1);
-    renderGame(); toast('Demo: move Ahri or Yasuo to a battlefield to start a fight');
+    const put = (name, pi, where) => { const q = G.P[pi], u = q.deck.pop(), o = G.O[u], c = RB.cards().find(x => (x.name === name || x.name.startsWith(name + ',')) && x.type === 'U'); if (!c) return; o.c = c.i; o.own = pi; o.ctl = pi; o.exh = false; if (where === 'base') o.zone = 'base'; else { o.zone = 'bf'; o.bf = where; G.bfs[where].ctrl = pi; } };
+    if (/[?&]sand\b/.test(location.search)) { put('Sand Soldier', 0, 'base'); put('Sand Soldier', 0, 'base'); } else { put('Ahri', 0, 'base'); put('Yasuo', 0, 'base'); }
+    put('Darius', 1, 0); put('Jinx', 1, 0); put('Garen', 1, 1);
+    renderGame(); toast(/[?&]sand\b/.test(location.search) ? 'Demo: move a Sand Soldier to a battlefield to start a fight' : 'Demo: move Ahri or Yasuo to a battlefield to start a fight');
   }, 400);
 }
 /* ------------------------------------------------------------ boot */
