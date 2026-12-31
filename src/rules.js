@@ -631,14 +631,18 @@ function neekoLegends(d) { const out = [], names = new Set(d.legend >= 0 && CARD
 /* round 28: every legend a player has: the starting one, plus any Neeko, Blending In added to the Legend Zone */
 function legendsOf(G, pi) { const p = G.P[pi]; if (!p) return []; return [p.legend, ...(p.xLeg || [])].map(u => u != null && G.O[u]).filter(x => x && x.zone === 'legend'); }
 function friendlySrcs(G, pi) { const p = G.P[pi], a = all(G, x => inPlay(x) && x.ctl === pi && !x.fd); const out = a.concat(legendsOf(G, pi));
-  for (const x of a) { const n = svN(G, x); for (let k = 0; k < n; k++) out.push(x); } // round 28: Svellsongur's copy of the unit's text counts again
+  if (anySv(G)) for (const x of a) { const n = svN(G, x); for (let k = 0; k < n; k++) out.push(x); } // round 28: Svellsongur's copy of the unit's text counts again
   return out; }
 /* round 28: how many Svellsongurs are attached to this unit, each holding a copy of its printed text */
 function printedStatics(G, o, copies = svN(G, o)) {
   const stats = C(o).fx.statics;
   return copies ? Array.from({ length: copies + 1 }, () => stats).flat() : stats;
 }
-function svN(G, o) { if (!G || !G.O || !o || C(o).type !== 'U' || o.zone === 'gone') return 0; let n = 0; for (const x of live(G)) { if (x.att === o.uid && !x.fd && C(x).fx.statics.some(s => s.k === 'svCopy')) n++; } return n; }
+/* is any Svellsongur attached to anything? Almost always no, and then there's nothing to look up per unit */
+let SVC = null, SVD = null;
+function isSv(c) { if (SVD !== CARDS || SVC.length !== CARDS.length) { SVD = CARDS; SVC = CARDS.map(x => !!(x.fx && x.fx.statics && x.fx.statics.some(s => s.k === 'svCopy'))); } return SVC[c]; }
+function anySv(G) { const L = live(G); for (let i = 0; i < L.length; i++) if (L[i].att && !L[i].fd && isSv(L[i].c)) return true; return false; }
+function svN(G, o) { if (!G || !G.O || !o || C(o).type !== 'U' || o.zone === 'gone') return 0; let n = 0; const L = live(G); for (let i = 0; i < L.length; i++) { const x = L[i]; if (x.att === o.uid && !x.fd && isSv(x.c)) n++; } return n; }
 /* [Flow] COST: a spell in your trash can be played for its Flow cost, then it's banished. Kennen gives one Flow equal to its cost for a turn. */
 function flowCost(G, o) {
   const c = C(o); if (!c) return null;

@@ -95,7 +95,7 @@ function world(V, seat, know, seed) {
 
 /* ------------------------------------------------------------------ the options at a decision */
 const sig = (G, u) => { const o = G.O[u]; if (!o) return u; return [o.c, o.zone, o.bf, o.ctl, o.exh ? 1 : 0, o.dmg, o.buff, o.tmp, o.stun ? 1 : 0, o.fd ? u : 0, JSON.stringify(o.grant || {}), o.emp ? 1 : 0, o.att || '', inPlay(o) && all(G, x => x.att === u).length ? u : 0].join('/'); };
-const all = (G, f) => { const r = []; for (const u in G.O) if (f(G.O[u])) r.push(G.O[u]); return r; };
+const all = (G, f) => RB.live(G).filter(f); // everything that isn't in a deck
 function key(G, a) {
   const s = u => sig(G, u), us = a.uids ? a.uids.map(s).sort().join('+') : '';
   if (a.t === 'answer') return ['ans', us, a.auto ? 'auto' : '', a.choice, a.dest, a.first, a.order ? JSON.stringify(a.order) : '', a.recycle ? JSON.stringify(a.recycle) : ''].join('|');
@@ -181,15 +181,31 @@ function feats(G, me) {
 }
 /* the model's chance that seat me (whose turn just started) wins */
 function modelWin(G, me) {
-  let x = feats(G, me); const M = MODEL;
+  return net(MODEL, feats(G, me));
+}
+/* the same for games with three or four players: one seat's numbers, then its opponents (closest to winning first), then a
+   teammate. Read from any seat's side at the start of anyone's turn, so it also has whose turn is how far away. */
+function seatNums(G, q, from) {
+  const p = G.P[q]; let bm = 0, am = 0, u = 0, top = 0, rdy = 0, bf = 0, g = 0;
+  for (const o of all(G, o => inPlay(o) && o.ctl === q)) { if (o.fd || !isUnitCard(G, o)) { g++; continue; } const m = RB.might(G, o); u++; if (o.zone === 'bf') bm += m; else am += m; if (m > top) top = m; if (!o.exh) rdy += m; }
+  for (const b of G.bfs) if (b.ctrl === q) bf++;
+  return [needOf(G, q), bf, bm, am, u, top, rdy, p.runes.length, p.hand.length, g, (q - from + G.P.length) % G.P.length];
+}
+const SEATN = 11;
+function featsN(G, me) {
+  const from = G.turn, none = new Array(SEATN).fill(0), sn = q => seatNums(G, q, from), foe = [], pal = [];
+  G.P.forEach((p, q) => { if (q !== me) (RB.isEnemy(G, q, me) ? foe : pal).push(sn(q)); });
+  foe.sort((a, b) => a[0] - b[0] || (b[2] + b[3]) - (a[2] + a[3]));
+  return [].concat(sn(me), foe[0] || none, foe[1] || none, foe[2] || none, pal[0] || none, [G.P.length === 4 ? 1 : 0, pal.length, G.tn]);
+}
+function net(M, x) {
   x = x.map((v, i) => (v - M.mean[i]) / M.sd[i]);
-  for (let l = 0; l < M.W.length; l++) {
-    const W = M.W[l], b = M.b[l], y = new Array(b.length);
-    for (let j = 0; j < b.length; j++) { let s = b[j]; const w = W[j]; for (let i = 0; i < w.length; i++) s += w[i] * x[i]; y[j] = l < M.W.length - 1 ? Math.tanh(s) : s; }
-    x = y;
-  }
+  for (let l = 0; l < M.W.length; l++) { const W = M.W[l], b = M.b[l], y = new Array(b.length); for (let j = 0; j < b.length; j++) { let s = b[j]; const w = W[j]; for (let i = 0; i < w.length; i++) s += w[i] * x[i]; y[j] = l < M.W.length - 1 ? Math.tanh(s) : s; } x = y; }
   return 1 / (1 + Math.exp(-(x[0] * (M.a || 1) + (M.c || 0))));
 }
+/* the chance that seat's side wins, at the start of anyone's turn; which model depends on the number of players */
+const hasModel = G => !!MODEL && (G.P.length === 2 || !!MODEL.many);
+const winAt = (G, seat) => { if (G.P.length > 2) return net(MODEL.many, featsN(G, seat)); const w = modelWin(G, G.turn); return G.turn === seat ? w : 1 - w; };
 const quiet = G => G.phase === 'main' && !G.pend && !G.prio && !G.sd && !G.sdQ && !G.chain.length && !(G.q && G.q.length);
 /* The table's bots play every unit to their base before they move, and never defend what they hold. Lines judged only by
    players like that come out wrong, so the simulated games also use a second style: it attacks first, plays units where the
@@ -267,13 +283,13 @@ const MIX = [0.15, 0.15, 0.7]; // how often a side plays like the table's bot, t
 const STYLES = [null, style2, style3];
 /* let the bots play G on. eps: how often a side strays from the bot's choice, so a line isn't judged on one exact reply */
 function playOn(G, o, r) {
-  const stop = o.turns && MODEL && G.P.length === 2 ? G.tn + o.turns : Infinity, cap = o.cap || 1500;
-  const sure = MODEL && G.P.length === 2; let k = 0, seen = G.tn;
+  const stop = o.turns && hasModel(G) ? G.tn + o.turns : Infinity, cap = o.cap || 1500;
+  const sure = hasModel(G); let k = 0, seen = G.tn;
   let snap = o.snap || null;
   while (G.win === null && k++ < cap) {
     if (snap && G.tn >= snap.tn && quiet(G)) { snap.f(G); snap = null; }
     if (G.tn >= stop && quiet(G)) return { win: null, G };
-    if (sure && G.tn > seen && quiet(G)) { seen = G.tn; const w = modelWin(G, G.turn); if (w < 0.012 || w > 0.988) return { win: null, G }; } // as good as over
+    if (sure && G.tn > seen && quiet(G)) { seen = G.tn; const w = winAt(G, o.seat === undefined ? G.turn : o.seat); if (w < 0.012 || w > 0.988) return { win: null, G }; } // as good as over
     if (G.tn > 90) break;
     if (G.log.length > 60) G.log.length = 0;
     if (o.eps && r() < o.eps) {
@@ -288,7 +304,7 @@ function playOn(G, o, r) {
 function worth(res, seat) {
   const G = res.G;
   if (G.win !== null) return RB.isEnemy(G, G.win, seat) ? 0 : 1;
-  if (MODEL && G.P.length === 2 && quiet(G)) { const w = modelWin(G, G.turn); return G.turn === seat ? w : 1 - w; }
+  if (hasModel(G) && quiet(G)) return winAt(G, seat);
   // no result and no model: whoever is ahead, softly
   const mine = RB.teamScore(G, seat), best = Math.max(...G.P.map((p, q) => RB.isEnemy(G, q, seat) ? RB.teamScore(G, q) : -1));
   return 0.5 + Math.max(-0.45, Math.min(0.45, (mine - best) * 0.08));
@@ -299,7 +315,7 @@ function tryOption(Vs, seat, know, a, seed, o) {
   if (a) { const r = RB.act(G, seat, a); if (r && r.err) return { err: r.err }; }
   const b0 = o.measure ? [RB.teamScore(G, seat), oppScore(G, seat)] : null, s0 = o.measure ? o.from : null;
   let x = null; const snap = b0 ? { tn: G.tn + 3, f: H => { x = measure(H, seat, s0 || b0); } } : null; // counted a few turns on, while the choice still shows
-  const z = rng(hash(seed, 55)), res = playOn(G, Object.assign({ style: G.P.map(() => { const k = z(), m = o.mix || MIX; return k < m[0] ? 0 : k < m[0] + m[1] ? 1 : 2; }) }, snap ? { snap } : {}, o), rng(hash(seed, 99))); // each side plays in one of the two styles, the same one for every option in this world
+  const z = rng(hash(seed, 55)), res = playOn(G, Object.assign({ seat, style: G.P.map(() => { const k = z(), m = o.mix || MIX; return k < m[0] ? 0 : k < m[0] + m[1] ? 1 : 2; }) }, snap ? { snap } : {}, o), rng(hash(seed, 99))); // each side plays in one of the two styles, the same one for every option in this world
   if (b0 && !x) x = measure(res.G, seat, s0 || b0);
   return { v: worth(res, seat), G: res.G, x };
 }
@@ -354,7 +370,7 @@ function* study(job) {
   const V0 = world(Vs, seat, know, 5); // for listing the options; everything they need is in plain sight for this seat
   V0.bots = V0.bots.map(() => true);
   const xs = options(V0, seat, job.played || null), t0 = Date.now(), base = hash(job.seed || 1, 31);
-  const duel = V0.P.length === 2 && !!MODEL, run = { turns: duel ? cfg.lookTurns : 0, eps: cfg.eps };
+  const cut = hasModel(V0), rounds = t => t && cut ? Math.round(t * V0.P.length / 2) : 0, run = { turns: rounds(cfg.lookTurns), eps: cfg.eps };
   run.from = [RB.teamScore(V0, seat), oppScore(V0, seat)];
   let O = xs.map((a, i) => ({ a, i, v: [], played: !!job.played && i === 0 }));
   let runs = 0; const many = job.far || 1; // how many workers share the games
@@ -378,7 +394,7 @@ function* study(job) {
   yield* fill(O, 0, look); O = O.filter(x => !x.bad);
   O.forEach(x => { x.s = mean(x, 0, look); });
   let top = O.slice().sort((a, b) => b.s - a.s).slice(0, Math.max(cfg.keep, 2)); const pl = O.find(x => x.played); if (pl && !top.includes(pl)) top.push(pl);
-  run.turns = duel ? cfg.midTurns : 0;
+  run.turns = rounds(cfg.midTurns);
   let f0 = look; const lateMid = () => cfg.ms && Date.now() - t0 > cfg.ms * 0.5;
   while (f0 < look + cfg.mid && !(lateMid() && f0 >= look + 6)) { const to = Math.min(f0 + 6 * many, look + cfg.mid); yield* fill(top, f0, to); f0 = to; }
   top.forEach(x => { x.s = mean(x, look, f0); });
@@ -387,7 +403,7 @@ function* study(job) {
   let others = top.filter(x => !x.played).slice(0, pl ? 2 : 3); const fin = pl ? [pl, ...others] : others;
   let done = f0;
   const same = (x, y) => { for (let i = 0; i < x.v.length; i++) if (x.v[i] !== undefined && y.v[i] !== undefined && Math.abs(x.v[i] - y.v[i]) > 1e-9) return false; return true; };
-  run.measure = true; run.turns = duel ? cfg.finalTurns : 0; const ferr = CUTERR(run.turns);
+  run.measure = true; run.turns = rounds(cfg.finalTurns); const ferr = CUTERR(run.turns ? cfg.finalTurns : 0);
   const late = () => cfg.ms && Date.now() - t0 > cfg.ms;
   const chunk = cfg.ms ? 10 * many : Math.max(20, Math.floor(cfg.final / 4));
   while (done < f0 + cfg.final) {
@@ -443,6 +459,6 @@ function follow(job, a, n) {
   return steps;
 }
 
-const API = { init, MIX, style2, style3, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, batch, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, hasModel: () => !!MODEL };
+const API = { init, MIX, style2, style3, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, featsN, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, batch, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, winAt, hasModel: () => !!MODEL };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RV = API;
 })(typeof self !== 'undefined' ? self : globalThis);
