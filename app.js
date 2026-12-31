@@ -1515,6 +1515,8 @@ function matParts(pi, objs, withGear) {
   const G = S.G, p = G.P[pi], me = S.me;
   const L = p.legend && G.O[p.legend], ch = p.champ && G.O[p.champ];
   const base = objs.filter(o => o.zone === 'base' && o.ctl === pi && !o.att);
+  const baseMight = base.filter(o => (C_(o).type === 'U' || o.oriU) && !o.fd).reduce((n, o) => n + RB.might(G, o), 0);
+  const baseTot = base.some(o => C_(o).type === 'U' || o.oriU) ? `<span class="btot"> · ${baseMight} might</span>` : '';
   // a card moving a unit (Charm, Skyward Strike...) can send it to its own base: that base gets a button too, not just the bar
   const DP = G.pend && G.pend.kind === 'dest' && G.pend.pi === me && myTurnUI(G, me) ? G.pend : null, mv = DP && G.O[DP.uid];
   const toBase = mv && mv.ctl === pi && DP.dests.includes('base') ? `<button class="btn pri godest" data-act="destc" data-v="base">Move ${esc(card(mv.c).name.split(',')[0])} here</button>` : '';
@@ -1522,7 +1524,7 @@ function matParts(pi, objs, withGear) {
   const topImg = top && S.art && card(top.c) && card(top.c).img ? img(card(top.c), 160) : '';
   return {
     lc: `<div class="slot lc"><label>${ch && ch.zone === 'champ' ? 'Legend · Champion' : 'Legend'}</label>${L ? cardHtml(L, 'small ' + cardState(L)) : ''}${(p.xLeg || []).map(u => G.O[u]).filter(Boolean).map(x => cardHtml(x, 'small ' + cardState(x))).join('')}${ch && ch.zone === 'champ' ? cardHtml(ch, 'small ' + cardState(ch)) : ''}</div>`,
-    base: `<div class="slot base${toBase ? ' destok' : ''}" data-lane="base${pi}"${pi === me ? ' data-drop="base"' : ''}>${toBase}<label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>`,
+    base: `<div class="slot base${toBase ? ' destok' : ''}" data-lane="base${pi}"${pi === me ? ' data-drop="base"' : ''}>${toBase}<label>${pi === me && !(S.net && S.net.role === 'spec') && !(S.mode === 'watch' && !S.net) ? 'Your base' : esc(poss(G.names[pi])) + ' base'}${baseTot}</label>${base.map(withGear).join('') || `<span class="empty-hint">${pi === me ? 'Play units here, then move them to a battlefield.' : 'Empty'}</span>`}</div>`,
     piles: `<div class="slot piles"><label>Deck · Trash</label><span class="pile" data-pile="deck${pi}" title="${p.deck.length} cards in deck"><span class="n">${p.deck.length}</span><span class="t">Deck</span></span><button class="pile trash" data-pile="trash${pi}" data-act="trash" data-p="${pi}" title="${p.trash.length} cards in trash">${topImg}<span class="n">${p.trash.length}</span><span class="t">Trash</span></button></div>`,
   };
 }
@@ -4680,7 +4682,7 @@ window.addEventListener('scroll', hideZoom, true);
 window.addEventListener('blur', hideZoom);
 new MutationObserver(() => { if (zoomFor && !zoomFor.isConnected) hideZoom(); }).observe(document.getElementById('app'), { childList: true, subtree: true });
 
-/* ------------------------------------------------------------ drag a card to your base or a battlefield (mouse and pen) */
+/* ------------------------------------------------------------ drag a card to your base or a battlefield (mouse, pen and touch) */
 let drag = null;
 function dropDest(x, y) {
   const el = document.elementFromPoint(x, y), z = el && el.closest('[data-drop]');
@@ -4695,40 +4697,79 @@ function dragPlan(d, dest) {
   if (plain && fit.some(p => p.hide)) return 'sheet'; // a [Hidden] card dropped on your battlefield: ask whether to play it or hide it
   return plain ? Object.assign({ t: 'play', uid: d.uid }, plain) : fit.length ? 'sheet' : null;
 }
+// Touch (Dec 31): press and hold a card for a moment, then drag it. A quick swipe still scrolls the hand or the page,
+// and a tap still opens the card, so nothing changes for people who don't drag.
+function dragBlock(e) { if (drag && drag.on) e.preventDefault(); }
+function dragEdge() { // scroll the page while a dragged card sits near the top or bottom edge, so an off-screen battlefield can be reached
+  if (!drag || !drag.on) return;
+  const h = window.innerHeight, y = drag.cy, zone = 70;
+  const v = y < zone ? -Math.ceil((zone - y) / 5) : y > h - zone ? Math.ceil((y - (h - zone)) / 5) : 0;
+  if (v) { window.scrollBy(0, v); dragOver(drag.cx, drag.cy); }
+  drag.raf = requestAnimationFrame(dragEdge);
+}
+function dragClear(d) {
+  if (!d) return;
+  clearTimeout(d.hold); if (d.raf) cancelAnimationFrame(d.raf);
+  if (d.g) d.g.remove(); d.el.classList.remove('dragging');
+  document.querySelectorAll('.droppable,.dropover').forEach(z => z.classList.remove('droppable', 'dropover'));
+  document.body.classList.remove('carddrag');
+  if (d.touch) removeEventListener('touchmove', dragBlock, { passive: false });
+}
+function dragBegin(x, y) {
+  drag.on = true; hideZoom();
+  const r = drag.el.getBoundingClientRect();
+  const g = document.createElement('div'); g.className = 'ghost dragghost' + (drag.touch ? ' touch' : ''); g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
+  g.appendChild(drag.el.cloneNode(true)); document.body.appendChild(g); drag.g = g;
+  // a finger covers the card, so hold the ghost above it; a mouse holds it where it was grabbed
+  drag.ox = drag.touch ? r.width / 2 : x - r.left; drag.oy = drag.touch ? r.height + 18 : y - r.top;
+  drag.el.classList.add('dragging'); document.body.classList.add('carddrag');
+  document.querySelectorAll('[data-drop]').forEach(z => { const d = z.dataset.drop === 'base' ? 'base' : +z.dataset.drop; if (dragPlan(drag, d)) z.classList.add('droppable'); });
+  if (drag.touch) { if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {} drag.raf = requestAnimationFrame(dragEdge); }
+  dragOver(x, y);
+}
+function dragOver(x, y) {
+  drag.cx = x; drag.cy = y;
+  drag.g.style.transform = `translate(${x - drag.ox}px,${y - drag.oy}px) rotate(-4deg)`;
+  const d = dropDest(x, y);
+  document.querySelectorAll('.dropover').forEach(z => z.classList.remove('dropover'));
+  if (d !== null && dragPlan(drag, d)) { const z = document.querySelector(`[data-drop="${d}"]`); if (z) z.classList.add('dropover'); }
+}
 document.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || e.pointerType === 'touch' || !S.G || S.view !== 'game') return;
+  if (e.button > 0 || !S.G || S.view !== 'game') return;
   const el = e.target.closest('.cd[data-u]'); if (!el) return;
   const G = S.G, me = humanSeat(), o = G.O[el.dataset.u];
   if (!o || (o.own !== me && o.ctl !== me) || G.pend || !myTurnUI(G, me)) return;
   const plays = (o.zone === 'hand' || o.zone === 'champ' || o.fd) ? RB.playOptions(G, me, o.uid) : [];
   const moves = !o.fd && (o.zone === 'base' || o.zone === 'bf') ? RB.moveOptions(G, me, o.uid) : [];
   if (!plays.length && !moves.length) return;
-  drag = { el, uid: o.uid, x: e.clientX, y: e.clientY, plays, moves, on: false };
+  dragClear(drag);
+  const touch = e.pointerType === 'touch';
+  drag = { el, uid: o.uid, x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, plays, moves, on: false, touch, id: e.pointerId };
+  if (touch) {
+    addEventListener('touchmove', dragBlock, { passive: false });
+    const d = drag; d.hold = setTimeout(() => { if (drag === d && !d.on) dragBegin(d.cx, d.cy); }, 230);
+  }
 });
 document.addEventListener('pointermove', e => {
-  if (!drag) return;
+  if (!drag || (drag.id !== undefined && e.pointerId !== drag.id)) return;
   if (!drag.on) {
-    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
-    drag.on = true; hideZoom();
-    const r = drag.el.getBoundingClientRect();
-    const g = document.createElement('div'); g.className = 'ghost dragghost'; g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
-    g.appendChild(drag.el.cloneNode(true)); document.body.appendChild(g); drag.g = g; drag.ox = e.clientX - r.left; drag.oy = e.clientY - r.top;
-    drag.el.classList.add('dragging');
-    document.querySelectorAll('[data-drop]').forEach(z => { const d = z.dataset.drop === 'base' ? 'base' : +z.dataset.drop; if (dragPlan(drag, d)) z.classList.add('droppable'); });
+    const dist = Math.hypot(e.clientX - drag.x, e.clientY - drag.y);
+    if (drag.touch) { drag.cx = e.clientX; drag.cy = e.clientY; if (dist > 10) { dragClear(drag); drag = null; } return; } // moved before the hold: the person is scrolling
+    if (dist < 8) return;
+    dragBegin(e.clientX, e.clientY);
+    return;
   }
-  drag.g.style.transform = `translate(${e.clientX - drag.ox}px,${e.clientY - drag.oy}px) rotate(-4deg)`;
-  const d = dropDest(e.clientX, e.clientY);
-  document.querySelectorAll('.dropover').forEach(z => z.classList.remove('dropover'));
-  if (d !== null && dragPlan(drag, d)) { const z = document.querySelector(`[data-drop="${d}"]`); if (z) z.classList.add('dropover'); }
+  dragOver(e.clientX, e.clientY);
 });
 document.addEventListener('pointerup', e => {
-  const d = drag; drag = null; if (!d || !d.on) return;
+  const d = drag; if (!d || (d.id !== undefined && e.pointerId !== d.id)) return;
+  drag = null; dragClear(d); if (!d.on) return;
   S.dragEnd = Date.now();
-  if (d.g) d.g.remove(); d.el.classList.remove('dragging');
-  document.querySelectorAll('.droppable,.dropover').forEach(z => z.classList.remove('droppable', 'dropover'));
   const plan = dragPlan(d, dropDest(e.clientX, e.clientY));
-  if (plan === 'sheet') openCard(d.uid); else if (plan) doAct(plan);
+  if (plan === 'sheet') openCard(d.uid); else if (plan) doAct(plan); // anywhere else, the card stays where it was
 });
+document.addEventListener('pointercancel', e => { const d = drag; if (!d || (d.id !== undefined && e.pointerId !== d.id)) return; drag = null; dragClear(d); if (d.on) S.dragEnd = Date.now(); });
+document.addEventListener('contextmenu', e => { if (drag && drag.touch) e.preventDefault(); }); // no long-press menu over a card being lifted
 document.addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('.cd')) e.preventDefault(); });
 
 /* ------------------------------------------------------------ events */
