@@ -446,8 +446,9 @@ function* study(job) {
     // a hint: no played option. How sure is the first over the second?
     const b = best, second = others.filter(x => x !== best)[0];
     const d = second ? stats(b.v.slice(f0, done).map((v, i) => v - second.v[f0 + i])) : { m: 0, se: 0.5 };
+    // a hint may lean on less than a grade needs: leads of 4 points or more that weren't certain yet were real 20 of 22 times (docs/GAME_REVIEW.md)
     const eq = second && same(b, second); d.se = Math.sqrt(d.se * d.se + ferr * ferr / 1e4);
-    Object.assign(res, { win: b.f.m, winSe: b.f.se, best: b.i, lead: 100 * d.m, leadSe: 100 * d.se, sure: eq ? 'same' : d.m > Z95 * d.se && d.m >= 0.03 ? 'clear' : d.m > Z90 * d.se && d.m >= 0.015 ? 'lean' : 'close', why: second ? contrast(best.x || [], second.x || []) : null });
+    Object.assign(res, { win: b.f.m, winSe: b.f.se, best: b.i, lead: 100 * d.m, leadSe: 100 * d.se, sure: eq ? 'same' : d.m > Z95 * d.se && d.m >= 0.03 ? 'clear' : d.m > Z90 * d.se && d.m >= 0.015 || d.m > d.se && d.m >= 0.04 ? 'lean' : 'close', why: second ? contrast(best.x || [], second.x || []) : null });
   }
   const rank = O.slice().sort((x, y) => (y.f ? y.f.m : y.s) - (x.f ? x.f.m : x.s));
   res.opts = rank.map(x => ({ a: x.a, i: x.i, played: x.played, best: x === best, m: x.f ? x.f.m : x.s, se: x.f ? x.f.se : null, final: !!x.f }));

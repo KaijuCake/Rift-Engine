@@ -62,7 +62,10 @@ Shown costs are lower than the recheck on purpose, see "Costs are pulled in a li
 
 **The simulated players.** The third style wins about 60% of games against the second and about 67% against the site's bot. The guess at the opponent's hidden cards is right for about 26% of cards on turn 3, 32% on turn 7 and 40% on turn 11.
 
-**Hints.** A simulated player that followed only the hints won 24 of 26 games against the site's bot, with random decks on both sides. The newer hints play no better than the first version: over 146 games between the two, they won about half. A hint takes about 2 seconds, or up to 4 on a slow device, where the first version always took about 3.5. They look 8 turns ahead instead of 6, which cuts the error on the gap between two plays from about 4 points to 3, so they name one play a little more often instead of saying it's too close to call: in 44 of 199 positions, up from 34. In a recheck with 500 full games each, 20 of 21 such hints were right (16 of 16 when looking 6 turns ahead).
+**Hints.** A simulated player that followed only the hints won 24 of 26 games against the site's bot, with random decks on both sides. The newer hints play no better than the first version: over 146 games between the two, they won about half. A hint takes about 2 seconds, or up to 4 on a slow device, where the first version always took about 3.5. They name one play more often instead of saying it's too close to call: in 36 of 93 fresh positions, up from 34 of 199 with the first settings. In a recheck with 300 full games each, the named play really was ahead in 31 of those 36. Two changes did that:
+
+- They look 8 turns ahead instead of 6, which cuts the error on the gap between two plays from about 4 points to 3.
+- A lead of 4 points or more counts as "leaning" even when it isn't certain. Before the change, leads like that were real 20 of 22 times. A grade in the review still needs the stronger evidence described above.
 
 **What didn't help.** More simulated games per hint (three times as many: 48% of 46 games), and a retrained model on strong games (average squared error .1976 against .1963 for the first one; it is a little better on ordinary games, .1785 against .1819).
 
