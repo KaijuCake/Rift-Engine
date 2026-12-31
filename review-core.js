@@ -1,0 +1,343 @@
+/* Game review and hints: the thinking part. No page code here, so it runs in a Web Worker, in the page and in Node.
+   Everything starts from the view one seat had (RB.redact): the hidden cards are not in it, so no estimate can lean on
+   them. For each decision the engine
+     1. fills the unseen cards in at random, many times over ("worlds"), from what that player could expect;
+     2. tries every legal option in the same worlds, with the same shuffles;
+     3. lets two bots play on, each deciding from its own side, for a few turns, and scores where that leads with a
+        small model trained on bot games (review-model.js), or plays to the end where the model doesn't apply;
+     4. compares the options in fresh worlds, so the luckiest option of the first look isn't mistaken for the best.
+   Why it's built this way, with sources and measured accuracy: docs/GAME_REVIEW.md. */
+(function (root) {
+'use strict';
+let RB = root.RB, MODEL = null, CS = null, HID = -1;
+function init(rb, model) { RB = rb; MODEL = model || null; CS = null; }
+function cards() { if (!CS) { CS = RB.cards(); HID = RB.hiddenIdx(); } return CS; }
+const card = i => cards()[i] || { i, name: 'Hidden card', type: 'X', dom: [], tags: [], e: 0, p: 0, m: 0, kw: {}, fx: { statics: [], play: [] } };
+const short = n => String(n).split(',')[0];
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function hash(...xs) { let h = 2166136261; for (const x of xs) { h ^= x >>> 0; h = Math.imul(h, 16777619); h ^= h >>> 13; h = Math.imul(h, 1540483477); h ^= h >>> 15; } return h >>> 0; }
+function mix(r, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+const inPlay = o => o.zone === 'base' || o.zone === 'bf';
+
+/* ------------------------------------------------------------------ what a seat could know */
+/* the view a seat has, made small enough to keep one per decision. G may already be a redacted view (an online guest). */
+function seatView(G, seat) {
+  const V = RB.redact(G, seat, 1);
+  for (const k of ['log', 'vfx', 'revs', 'lastChain', 'cRec', 'uv', 'ucan', 'uk', 'ccan', 'plays0']) delete V[k];
+  V.log = [];
+  return V;
+}
+/* the cards a seat started with: its own list is known to it; an opponent's isn't unless the player chose that deck.
+   Works on the full state only, at the start of a game. */
+function listOf(G, seat) {
+  const main = [], runes = G.P[seat].runeDeck.concat(G.P[seat].runes.map(r => r.c));
+  for (const u in G.O) { const o = G.O[u]; if (o.own === seat && !o.tok && (o.zone === 'deck' || o.zone === 'hand')) main.push(o.c); }
+  return { main, runes };
+}
+const starters = new Map();
+function guessDeck(legend, seed) {
+  const k = legend + ':' + seed; let d = starters.get(k);
+  if (!d) { d = RB.buildStarter(legend, seed); if (starters.size > 400) starters.clear(); starters.set(k, d); }
+  return d;
+}
+/* one possible world: every hidden card gets a face that fits what the seat has seen. know = { lists: { seat: {main, runes} } } */
+function world(V, seat, know, seed) {
+  cards();
+  const G = JSON.parse(typeof V === 'string' ? V : JSON.stringify(V)), r = rng(hash(seed, 77));
+  G.rs = hash(seed, 1234567); G.log = []; G.autoHold = false; G.noResp = null; G.bots = G.P.map(() => true); G.sim = true;
+  if (!G.auto) G.auto = G.P.map(() => true);
+  const lists = (know && know.lists) || {};
+  const seenHands = (G.P[seat] && G.P[seat].revealedHands) || {};
+  for (const q in seenHands) for (const u in seenHands[q]) { const o = G.O[u]; if (o && o.c === HID && o.zone === 'hand') o.c = seenHands[q][u]; }
+  for (let q = 0; q < G.P.length; q++) {
+    const p = G.P[q], hid = [], seen = new Map();
+    for (const u in G.O) {
+      const o = G.O[u]; if (o.own !== q || o.tok) continue;
+      if (o.c === HID) { hid.push(o); continue; }
+      if (o.zone === 'legend' || u === p.champ) continue;
+      const c = o.origC !== undefined ? o.origC : o.c; seen.set(c, (seen.get(c) || 0) + 1);
+    }
+    const L = p.legend && G.O[p.legend] ? G.O[p.legend].c : -1;
+    const known = lists[q], gd = known || (L >= 0 ? guessDeck(L, 1 + Math.floor(r() * 60)) : null);
+    if (hid.length) {
+      const names = new Map(); for (const [c, n] of seen) { const k = card(c).name; names.set(k, (names.get(k) || 0) + n); }
+      let pool = [];
+      for (const c of gd ? gd.main : []) { const k = card(c).name, n = names.get(k) || 0; if (n > 0) names.set(k, n - 1); else pool.push(c); }
+      mix(r, pool);
+      for (let k = 0; pool.length < hid.length && k < 6; k++) pool = pool.concat(mix(r, (known ? known.main : guessDeck(L >= 0 ? L : cards().find(c => c.type === 'L').i, 61 + k).main).slice()));
+      if (known && pool.length > hid.length) pool.length = Math.max(hid.length, pool.length);
+      // face-down cards must have [Hidden]; then hands, then decks
+      hid.sort((a, b) => (b.fd ? 2 : b.zone === 'hand' ? 1 : 0) - (a.fd ? 2 : a.zone === 'hand' ? 1 : 0));
+      for (const o of hid) {
+        let j = pool.length - 1;
+        if (o.fd) { const k = pool.findIndex(c => card(c).kw && card(c).kw.hidden); if (k >= 0) j = k; else { const f = cards().filter(c => c.kw.hidden && c.type !== 'B' && (L < 0 || c.dom.every(d => card(L).dom.includes(d)))); if (f.length) { o.c = f[Math.floor(r() * f.length)].i; continue; } } }
+        o.c = pool.splice(j, 1)[0];
+      }
+    }
+    // rune decks: the seat's own composition is known, an opponent's is guessed from its legend
+    if (p.runeDeck.length && (!known || known.runes || p.runeDeck.some(x => !x))) {
+      const full = (known && known.runes ? known.runes : gd ? gd.runes : []).slice();
+      for (const x of p.runes) { const i = full.indexOf(x.c); if (i >= 0) full.splice(i, 1); else full.pop(); }
+      mix(r, full); while (full.length < p.runeDeck.length) full.push(p.runes.length ? p.runes[0].c : 0);
+      p.runeDeck = full.slice(0, p.runeDeck.length);
+    }
+  }
+  return G;
+}
+
+/* ------------------------------------------------------------------ the options at a decision */
+const sig = (G, u) => { const o = G.O[u]; if (!o) return u; return [o.c, o.zone, o.bf, o.ctl, o.exh ? 1 : 0, o.dmg, o.buff, o.tmp, o.stun ? 1 : 0, o.fd ? u : 0, JSON.stringify(o.grant || {}), o.emp ? 1 : 0, o.att || '', inPlay(o) && all(G, x => x.att === u).length ? u : 0].join('/'); };
+const all = (G, f) => { const r = []; for (const u in G.O) if (f(G.O[u])) r.push(G.O[u]); return r; };
+function key(G, a) {
+  const s = u => sig(G, u), us = a.uids ? a.uids.map(s).sort().join('+') : '';
+  if (a.t === 'answer') return ['ans', us, a.auto ? 'auto' : '', a.choice, a.dest, a.first, a.order ? JSON.stringify(a.order) : '', a.recycle ? JSON.stringify(a.recycle) : ''].join('|');
+  return [a.t, a.uid !== undefined ? s(a.uid) : '', us, a.dest, a.i, a.bf, ['accel', 'hide', 'addl', 'repeat', 'reveal', 'vu', 'vk', 'sera', 'hideE', 'roost', 'flow', 'ban'].map(k => a[k] ? k + (a[k] === true ? '' : a[k]) : '').join(',')].join('|');
+}
+function combos(xs, n, cap) {
+  const out = []; const go = (i, cur) => { if (out.length >= cap) return; if (cur.length === n) { out.push(cur.slice()); return; } for (let k = i; k < xs.length; k++) { cur.push(xs[k]); go(k + 1, cur); cur.pop(); } };
+  go(0, []); return out;
+}
+/* abilities that only make mana: the engine taps those by itself when it pays, so using one isn't a choice worth grading */
+const manaOnly = (G, o, i) => { const ab = (card(o.c).fx.abilities || [])[i]; return !!ab && ab.ops.length > 0 && !ab.manual.length && ab.ops.every(x => x.op === 'add'); };
+/* every legal option for the seat, with equal ones merged. played (the action really taken) is always kept. */
+function options(G, seat, played) {
+  cards();
+  const out = [], seen = new Set();
+  const add = a => { const k = key(G, a); if (seen.has(k)) return; seen.add(k); out.push(a); };
+  if (played) add(played);
+  const p = G.P[seat];
+  if (G.pend) {
+    const P = G.pend; if (P.pi !== seat) return out;
+    const one = us => { for (const u of us) add({ t: 'answer', uids: [u] }); };
+    if (P.kind === 'first') { add({ t: 'answer', first: true }); add({ t: 'answer', first: false }); }
+    else if (P.kind === 'bfpick') for (const c of P.options) add({ t: 'answer', choice: c });
+    else if (P.kind === 'mull') { add({ t: 'answer', uids: [] }); one(p.hand); for (const c of combos(p.hand, 2, 12)) add({ t: 'answer', uids: c }); }
+    else if (P.kind === 'discard') { const us = p.hand.filter(u => !P.only || card(G.O[u].c).type === P.only); const n = Math.min(P.n, us.length); for (const c of combos(us, n, 24)) add({ t: 'answer', uids: c }); }
+    else if (P.kind === 'choice') P.options.forEach((x, i) => add({ t: 'answer', choice: i }));
+    else if (P.kind === 'target') {
+      const n = Math.min(P.n || 1, P.cands.length);
+      if (P.upTo) add({ t: 'answer', uids: [] });
+      if (n === 1 || P.upTo) one(P.cands);
+      if (n > 1) { for (const c of combos(P.cands, n, 14)) if (!P.sameLocation || c.every(u => RB.sameLocation(G.O[u], G.O[c[0]]))) add({ t: 'answer', uids: c }); if (P.sameLocation) one(P.cands); }
+    } else if (P.kind === 'equip') one(P.cands);
+    else if (P.kind === 'dest') for (const d of P.dests) add({ t: 'answer', dest: d });
+    else if (P.kind === 'showoff') { add({ t: 'answer', uids: [] }); one(P.cands); }
+    else if (P.kind === 'handpick') { if (P.may || !P.ok.length) add({ t: 'answer', uids: [] }); one(P.ok); }
+    else if (P.kind === 'predict') {
+      const cs = P.cards; for (let m = 0; m < 1 << Math.min(3, cs.length); m++) { const rec = cs.filter((u, i) => i < 3 && m >> i & 1); add({ t: 'answer', recycle: rec, order: cs.filter(u => !rec.includes(u)) }); }
+    } else if (P.kind === 'dmg') { add({ t: 'answer', auto: true }); if (P.cands.length > 1 && P.cands.length <= 4) for (const u of P.cands) { const o = [u].concat(P.cands.filter(x => x !== u)); if (!RB.dmgCheck(P, o).err) add({ t: 'answer', order: o }); } }
+    else add({ t: 'answer', auto: true });
+    return out;
+  }
+  const win = RB.phaseWindow(G, seat); if (!win) return out;
+  const src = p.hand.concat(p.champ && G.O[p.champ] && G.O[p.champ].zone === 'champ' ? [p.champ] : [])
+    .concat(all(G, o => (o.fd && o.ctl === seat && o.zone === 'bf') || (o.own === seat && ((o.zone === 'banish' && o.bpPi === seat) || o.zone === 'trash'))).map(o => o.uid));
+  for (const u of src) if (G.O[u].c !== HID) for (const x of RB.playOptions(G, seat, u)) add(Object.assign({ t: 'play', uid: u }, x));
+  for (const o of all(G, o => (o.zone === 'legend' || inPlay(o)) && o.ctl === seat && !o.fd)) for (const i of RB.abilityOptions(G, seat, o.uid)) if (!manaOnly(G, o, i)) add({ t: 'ability', uid: o.uid, i });
+  if (win === 'main') {
+    for (const x of RB.bfAbilOptions(G, seat)) add(Object.assign({ t: 'bfAbility', bf: x.bf }, x.uid !== undefined ? { uid: x.uid } : {}));
+    // moves: each unit alone, then groups to the same place, strongest first
+    const by = new Map();
+    for (const o of all(G, o => inPlay(o) && o.ctl === seat && !o.fd)) for (const d of RB.moveOptions(G, seat, o.uid)) { add({ t: 'move', uids: [o.uid], dest: d }); if (!by.has(d)) by.set(d, []); by.get(d).push(o); }
+    for (const [d, os] of by) if (d !== 'base' && os.length > 1) {
+      const s = os.slice().sort((a, b) => RB.might(G, b, 'att') - RB.might(G, a, 'att'));
+      for (let n = 2; n <= Math.min(5, s.length); n++) add({ t: 'move', uids: s.slice(0, n).map(o => o.uid), dest: d });
+      if (s.length > 2 && s.length <= 5) for (const c of combos(s.map(o => o.uid), 2, 6)) add({ t: 'move', uids: c, dest: d });
+    }
+    add({ t: 'end' });
+  } else add({ t: 'pass' });
+  return out;
+}
+
+/* ------------------------------------------------------------------ playing on */
+/* what the numbers in a position are, from seat me's side; used by the trained model at the start of a turn (1v1) */
+const FEATS = ['myNeed', 'opNeed', 'myNeed1', 'opNeed1', 'myNeed2', 'opNeed2', 'myBf', 'opBf', 'myBfM', 'opBfM', 'myBaseM', 'opBaseM', 'myUnits', 'opUnits', 'myRunes', 'opRunes', 'myHand', 'opHand', 'myPlay', 'opPlay', 'myHandM', 'opHandM', 'mySpell', 'opSpell', 'myGear', 'opGear', 'tn', 'myReady', 'myTake', 'opTake', 'myXp', 'opXp', 'myChamp', 'opChamp', 'myTop', 'opTop', 'myDeck', 'opDeck'];
+function feats(G, me) {
+  const op = 1 - me, P = G.P, need = q => Math.max(0, G.target - RB.teamScore(G, q));
+  const f = { n: [need(me), need(op)], bf: [0, 0], bm: [0, 0], ba: [0, 0], u: [0, 0], g: [0, 0], top: [0, 0], rd: [0, 0] };
+  const at = G.bfs.map(() => [0, 0]); const base = [[], []];
+  for (const o of all(G, inPlay)) {
+    const s = o.ctl === me ? 0 : 1; const c = card(o.c);
+    if (o.fd) { f.g[s] += 0.7; continue; }
+    if (c.type !== 'U' && !o.oriU) { f.g[s]++; continue; }
+    const m = RB.might(G, o); f.u[s]++; if (m > f.top[s]) f.top[s] = m;
+    if (o.zone === 'bf') { f.bm[s] += m; if (at[o.bf]) at[o.bf][s] += m; } else { f.ba[s] += m; base[s].push(m); }
+  }
+  G.bfs.forEach(b => { if (b.ctrl === me) f.bf[0]++; else if (b.ctrl === op) f.bf[1]++; });
+  const take = s => { let n = 0; const b = base[s].reduce((x, y) => x + y, 0); at.forEach((a, i) => { if (G.bfs[i].ctrl === (s ? op : me)) return; if (base[s].length && b > a[1 - s]) n++; }); return Math.min(n, base[s].length); };
+  const hand = q => { let e = 0, m = 0, sp = 0; const r = P[q].runes.length + 2; const hs = P[q].hand.concat(P[q].champ && G.O[P[q].champ] && G.O[P[q].champ].zone === 'champ' ? [P[q].champ] : []); for (const u of hs) { const c = card(G.O[u].c); if (c.type === 'S') sp++; if (c.type === 'U' && c.e <= r) { m += c.m; } if (c.e <= r) e++; } return [e, m, sp]; };
+  const h0 = hand(me), h1 = hand(op), ch = q => P[q].champ && G.O[P[q].champ] && G.O[P[q].champ].zone === 'champ' ? 1 : 0;
+  return [f.n[0], f.n[1], f.n[0] <= 1 ? 1 : 0, f.n[1] <= 1 ? 1 : 0, f.n[0] <= 2 ? 1 : 0, f.n[1] <= 2 ? 1 : 0, f.bf[0], f.bf[1], f.bm[0], f.bm[1], f.ba[0], f.ba[1], f.u[0], f.u[1],
+    P[me].runes.length, P[op].runes.length, P[me].hand.length, P[op].hand.length, h0[0], h1[0], h0[1], h1[1], h0[2], h1[2], f.g[0], f.g[1], G.tn, P[me].runes.filter(r => !r.exh).length, take(0), take(1),
+    P[me].xp || 0, P[op].xp || 0, ch(me), ch(op), f.top[0], f.top[1], P[me].deck.length, P[op].deck.length];
+}
+/* the model's chance that seat me (whose turn just started) wins */
+function modelWin(G, me) {
+  let x = feats(G, me); const M = MODEL;
+  x = x.map((v, i) => (v - M.mean[i]) / M.sd[i]);
+  for (let l = 0; l < M.W.length; l++) {
+    const W = M.W[l], b = M.b[l], y = new Array(b.length);
+    for (let j = 0; j < b.length; j++) { let s = b[j]; const w = W[j]; for (let i = 0; i < w.length; i++) s += w[i] * x[i]; y[j] = l < M.W.length - 1 ? Math.tanh(s) : s; }
+    x = y;
+  }
+  return 1 / (1 + Math.exp(-(x[0] * (M.a || 1) + (M.c || 0))));
+}
+const quiet = G => G.phase === 'main' && !G.pend && !G.prio && !G.sd && !G.sdQ && !G.chain.length && !(G.q && G.q.length);
+/* let the bots play G on. eps: how often a side strays from the bot's choice, so a line isn't judged on one exact reply */
+function playOn(G, o, r) {
+  const stop = o.turns && MODEL && G.P.length === 2 ? G.tn + o.turns : Infinity, cap = o.cap || 1500;
+  let k = 0;
+  while (G.win === null && k++ < cap) {
+    if (G.tn >= stop && quiet(G)) return { win: null, G };
+    if (G.tn > 90) break;
+    if (G.log.length > 60) G.log.length = 0;
+    if (o.eps && r() < o.eps) {
+      const a = RB.actor(G); if (a < 0) break;
+      const xs = options(G, a); if (xs.length > 1) { const x = xs[Math.floor(r() * xs.length)]; if (!RB.act(G, a, x).err) continue; }
+    }
+    if (!RB.botStep(G)) break;
+  }
+  return { win: G.win, G };
+}
+function worth(res, seat) {
+  const G = res.G;
+  if (G.win !== null) return RB.isEnemy(G, G.win, seat) ? 0 : 1;
+  if (MODEL && G.P.length === 2 && quiet(G)) { const w = modelWin(G, G.turn); return G.turn === seat ? w : 1 - w; }
+  // no result and no model: whoever is ahead, softly
+  const mine = RB.teamScore(G, seat), best = Math.max(...G.P.map((p, q) => RB.isEnemy(G, q, seat) ? RB.teamScore(G, q) : -1));
+  return 0.5 + Math.max(-0.45, Math.min(0.45, (mine - best) * 0.08));
+}
+/* one option in one world */
+function tryOption(Vs, seat, know, a, seed, o) {
+  const G = world(Vs, seat, know, seed);
+  if (a) { const r = RB.act(G, seat, a); if (r && r.err) return { err: r.err }; }
+  const b0 = o.measure ? [RB.teamScore(G, seat), oppScore(G, seat)] : null, s0 = o.measure ? o.from : null;
+  const res = playOn(G, o, rng(hash(seed, 99)));
+  return { v: worth(res, seat), G: res.G, x: b0 ? measure(res.G, seat, s0 || b0) : null };
+}
+const oppScore = (G, seat) => Math.max(...G.P.map((p, q) => RB.isEnemy(G, q, seat) ? RB.teamScore(G, q) : 0));
+/* what can be counted where a line ended: points gained, battlefields held, might and cards left. Used for the reasons. */
+function measure(G, seat, s0) {
+  const m = { myPts: RB.teamScore(G, seat) - s0[0], opPts: oppScore(G, seat) - s0[1], iWin: G.win !== null && !RB.isEnemy(G, G.win, seat) ? 1 : 0, theyWin: G.win !== null && RB.isEnemy(G, G.win, seat) ? 1 : 0, myM: 0, opM: 0, myH: G.P[seat].hand.length, opH: 0 };
+  for (const o of all(G, o => inPlay(o) && !o.fd && card(o.c).type === 'U')) { if (RB.isEnemy(G, o.ctl, seat)) m.opM += RB.might(G, o); else m.myM += RB.might(G, o); }
+  G.P.forEach((p, q) => { if (RB.isEnemy(G, q, seat)) m.opH += p.hand.length; });
+  G.bfs.forEach((b, i) => { m['hold' + i] = b.ctrl !== null && !RB.isEnemy(G, b.ctrl, seat) ? 1 : 0; });
+  return m;
+}
+/* the same counts for two options over the same worlds, with how clear each difference is (z) */
+function contrast(A, B) {
+  const out = {}; const ks = Object.keys(A.find(Boolean) || {});
+  for (const k of ks) { const a = [], d = [], b = []; A.forEach((x, i) => { const y = B[i]; if (x && y && x[k] !== undefined && y[k] !== undefined) { a.push(x[k]); b.push(y[k]); d.push(x[k] - y[k]); } }); if (a.length < 10) continue; const s = stats(d); out[k] = { a: stats(a).m, b: stats(b).m, z: s.se > 1e-9 ? s.m / s.se : 0 }; }
+  return out;
+}
+
+/* ------------------------------------------------------------------ comparing */
+const DEF = { turns: 3, eps: 0.08, look: 10, keep: 4, mid: 24, final: 120 };
+const Z95 = 1.96, Z90 = 1.645;
+function stats(xs) { const n = xs.length; let m = 0; for (const x of xs) m += x; m /= n || 1; let s = 0; for (const x of xs) s += (x - m) * (x - m); return { n, m, se: n > 1 ? Math.sqrt(s / (n - 1) / n) : 0.5 }; }
+/* grades by win chance lost (in points, 0-100). Cut-offs follow the ones chess sites use for win chance; a grade also
+   needs the low end of the likely range to back it up, or it drops to the next one down. */
+const GRADES = [['blunder', 20, 10], ['mistake', 10, 5], ['inaccuracy', 5, 0]];
+/* prior spread of real gaps between plausible options, in points: pulls noisy gaps toward zero (Smith & Winkler 2006) */
+const PRIOR = 9;
+/* verdict from the paired differences best - played, in points */
+function verdict(d, opts) {
+  const raw = d.m * 100, se = Math.max(0.05, d.se * 100), k = PRIOR * PRIOR / (PRIOR * PRIOR + se * se);
+  const gap = raw * k, sp = se * Math.sqrt(k), lo = gap - Z95 * sp, hi = gap + Z95 * sp;
+  let g = null;
+  if (gap >= 5 && lo > 0) for (const [n, c, l] of GRADES) if (gap >= c && lo >= l) { g = n; break; }
+  if (gap >= 5 && lo > 0 && !g) g = 'inaccuracy';
+  let sure = 'close';
+  if (g) sure = 'clear';
+  else if (raw - Z90 * se > 0 && gap >= 2) sure = 'lean';
+  else if (Math.abs(raw) + Z90 * se <= 5) sure = 'equal';
+  if (!g) g = gap >= 2 ? 'good' : 'best';
+  if (opts && opts.decided && (g === 'blunder' || g === 'mistake')) g = 'inaccuracy';
+  return { gap: Math.max(0, gap), lo: Math.max(0, lo), hi: Math.max(0, hi), raw, se, grade: g, sure };
+}
+/* look at one decision. job: { V: view (object or JSON), seat, know, played?, seed, cfg }. Runs in steps so the caller can
+   spread it over time: returns a generator that yields after each batch and returns the result. */
+function* study(job) {
+  const cfg = Object.assign({}, DEF, job.cfg || {}), seat = job.seat, know = job.know, Vs = typeof job.V === 'string' ? job.V : JSON.stringify(job.V);
+  const V0 = world(Vs, seat, know, 5); // for listing the options; everything they need is in plain sight for this seat
+  V0.bots = V0.bots.map(() => true);
+  const xs = options(V0, seat, job.played || null), t0 = Date.now(), base = hash(job.seed || 1, 31);
+  const run = { turns: cfg.turns, eps: cfg.eps };
+  run.from = [RB.teamScore(V0, seat), oppScore(V0, seat)];
+  let O = xs.map((a, i) => ({ a, i, v: [], played: !!job.played && i === 0 }));
+  let runs = 0;
+  const out = { n: xs.length, opts: [], runs: 0 };
+  if (!O.length) return Object.assign(out, { grade: 'none' });
+  const fill = function* (list, from, to) {
+    for (let w = from; w < to; w++) {
+      for (const x of list) { if (x.bad) continue; const r = tryOption(Vs, seat, know, x.a, hash(base, w), run); runs++; if (r.err) x.bad = r.err; else { x.v[w] = r.v; if (r.x) (x.x || (x.x = []))[w] = r.x; } }
+      yield { runs };
+    }
+  };
+  const mean = (x, a, b) => { let s = 0, n = 0; for (let i = a; i < b; i++) if (x.v[i] !== undefined) { s += x.v[i]; n++; } return n ? s / n : -1; };
+  if (O.length === 1) {
+    yield* fill(O, 0, Math.min(cfg.final, 60)); O = O.filter(x => !x.bad);
+    const s = O.length ? stats(O[0].v) : { m: 0.5, se: 0.5, n: 0 };
+    return Object.assign(out, { grade: 'only', win: s.m, se: s.se, runs, opts: O.map(x => ({ a: x.a, m: s.m, se: s.se, played: x.played })), ms: Date.now() - t0 });
+  }
+  // 1. a quick look at everything, 2. a longer one at the most promising
+  const look = Math.max(6, Math.min(cfg.look, Math.ceil(cfg.look * 12 / Math.max(6, O.length)) + 3));
+  yield* fill(O, 0, look); O = O.filter(x => !x.bad);
+  O.forEach(x => { x.s = mean(x, 0, look); });
+  let top = O.slice().sort((a, b) => b.s - a.s).slice(0, Math.max(cfg.keep, 2)); const pl = O.find(x => x.played); if (pl && !top.includes(pl)) top.push(pl);
+  yield* fill(top, look, look + cfg.mid);
+  top.forEach(x => { x.s = mean(x, 0, look + cfg.mid); });
+  top.sort((a, b) => b.s - a.s);
+  // 3. fresh worlds for the numbers that are shown: the played option against the best other ones
+  const others = top.filter(x => !x.played).slice(0, pl ? 2 : 3), fin = pl ? [pl, ...others] : others;
+  const f0 = look + cfg.mid; let done = f0;
+  const same = (x, y) => { for (let i = 0; i < x.v.length; i++) if (x.v[i] !== undefined && y.v[i] !== undefined && Math.abs(x.v[i] - y.v[i]) > 1e-9) return false; return true; };
+  run.measure = true;
+  const chunk = Math.max(20, Math.floor(cfg.final / 4));
+  while (done < f0 + cfg.final) {
+    const to = Math.min(done + chunk, f0 + cfg.final); yield* fill(fin, done, to); done = to;
+    // stop early once it's settled either way
+    if (pl && done - f0 >= 40) { const b = others[0]; const d = stats(b.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])); const mg = 100 * Z95 * d.se; if (100 * d.m + mg < 2 && others.every(o => { const e = stats(o.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])); return 100 * e.m + 196 * e.se < 2; })) break; }
+  }
+  const fs = x => stats(x.v.slice(f0, done));
+  fin.forEach(x => { x.f = fs(x); });
+  // the suggestion is the option that led before the fresh look, unless the other finalist clearly passes it now
+  let best = others[0];
+  for (const x of others.slice(1)) { const d = stats(x.v.slice(f0, done).map((v, i) => v - best.v[f0 + i])); if (d.m > 1.5 * d.se && d.m > 0.01) best = x; }
+  const res = Object.assign(out, { runs, f: done - f0 });
+  if (pl) {
+    const d = stats(best.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])), eq = same(best, pl);
+    const decided = Math.max(...fin.map(x => x.f.m)) < 0.05 || Math.min(...fin.map(x => x.f.m)) > 0.95;
+    const vd = eq ? { gap: 0, lo: 0, hi: 0, raw: 0, se: 0, grade: 'best', sure: 'same' } : verdict(d, { decided });
+    // the played option is as good as anything we found: no suggestion to make
+    const mine = vd.grade === 'best';
+    Object.assign(res, vd, { decided, win: pl.f.m + vd.gap / 100, winSe: pl.f.se, playedWin: pl.f.m, mine, best: best.i, why: mine ? null : contrast(best.x || [], pl.x || []) });
+  } else {
+    // a hint: no played option. How sure is the first over the second?
+    const b = best, second = others.filter(x => x !== best)[0];
+    const d = second ? stats(b.v.slice(f0, done).map((v, i) => v - second.v[f0 + i])) : { m: 0, se: 0.5 };
+    const eq = second && same(b, second);
+    Object.assign(res, { win: b.f.m, winSe: b.f.se, best: b.i, lead: 100 * d.m, leadSe: 100 * d.se, sure: eq ? 'same' : d.m > Z95 * d.se && d.m >= 0.03 ? 'clear' : d.m > Z90 * d.se && d.m >= 0.015 ? 'lean' : 'close', why: second ? contrast(best.x || [], second.x || []) : null });
+  }
+  const rank = O.slice().sort((x, y) => (y.f ? y.f.m : y.s) - (x.f ? x.f.m : x.s));
+  res.opts = rank.map(x => ({ a: x.a, i: x.i, played: x.played, best: x === best, m: x.f ? x.f.m : x.s, se: x.f ? x.f.se : null, final: !!x.f }));
+  res.runs = runs; res.ms = Date.now() - t0;
+  return res;
+}
+function studyNow(job) { const g = study(job); let r; do { r = g.next(); } while (!r.done); return r.value; }
+
+/* the likely follow-up of an option: what the bots do next in a typical world, up to the end of the seat's own play */
+function follow(job, a, n) {
+  const seat = job.seat, G = world(typeof job.V === 'string' ? job.V : JSON.stringify(job.V), seat, job.know, hash(job.seed || 1, 4242)), steps = [], tn = G.tn;
+  const r = RB.act(G, seat, a); if (r && r.err) return steps;
+  for (let k = 0; k < 40 && steps.length < (n || 4) && G.win === null && G.tn === tn; k++) {
+    const p = RB.actor(G); if (p < 0) break; const x = RB.botAction(G, p); if (!x) break;
+    steps.push({ pi: p, a: x, text: job.label ? job.label(G, p, x) : null });
+    if (!RB.botStep(G)) break;
+  }
+  return steps;
+}
+
+const API = { init, seatView, listOf, world, options, key, feats, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, hasModel: () => !!MODEL };
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RV = API;
+})(typeof self !== 'undefined' ? self : globalThis);

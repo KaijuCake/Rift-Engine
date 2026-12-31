@@ -1,0 +1,125 @@
+/* Game review and hints: the words. Turns an action into a short label, and a comparison into plain sentences.
+   Every sentence rests on something counted in the simulated games or readable on the board. */
+(function (root) {
+'use strict';
+let RB = root.RB, RV = root.RV;
+function init(rb, rv) { RB = rb; RV = rv; }
+const list = xs => xs.length < 2 ? (xs[0] || '') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
+const nm = o => !o ? 'a card' : o.fd ? 'a hidden card' : RV.short(RV.card(o.c).name);
+const bf = (G, i) => { const b = G.bfs[i]; return b ? RV.card(b.c).name : 'a battlefield'; };
+const plain = s => String(s || '').replace(/([+-]\d+) \{M\}/g, '$1 might').replace(/(\d+) \{M\}/g, '$1-might').replace(/\{M\}/g, 'might').replace(/\{A\}/g, '1 power').replace(/\{T\}/g, 'exhaust').replace(/\{(\d+)\}/g, '$1 energy').replace(/\{(\w+)\}/g, '$1').replace(/\[([^\]]+)\]/g, '$1').replace(/\s+/g, ' ').trim();
+const cut = (s, n) => { s = plain(s); return s.length <= n ? s : s.slice(0, n).replace(/\s+\S*$/, '') + '…'; };
+function group(os) { const m = new Map(); for (const o of os) { const k = nm(o); m.set(k, (m.get(k) || 0) + 1); } return list([...m].map(([k, n]) => n > 1 ? `${n} ${k}s` : k)); }
+/* what an ability does, without its cost: "{1}, exhaust me: Draw 1." -> "draw 1" */
+function abilText(o, i) {
+  const c = o && RV.card(o.c), ab = c && c.fx && (c.fx.abilities || [])[i]; if (!ab || !ab.text) return '';
+  let t = plain(ab.text); const k = t.indexOf(':'); if (k >= 0 && k < t.length - 3) t = t.slice(k + 1).trim();
+  t = cut(t.replace(/\.$/, ''), 60); return /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
+}
+/* a short name for what an action does. G is the position before it, pi the seat doing it. */
+function label(G, pi, a) {
+  const P = G.pend, O = u => G.O[u];
+  if (a.t === 'answer' && P) {
+    const us = (a.uids || []).map(O).filter(Boolean);
+    switch (P.kind) {
+      case 'first': return a.first === false ? 'Go second' : 'Go first';
+      case 'bfpick': return 'Use ' + RV.card(+a.choice).name;
+      case 'mull': return us.length ? `Swap ${group(us)}` : 'Keep the opening hand';
+      case 'discard': return us.length ? `Discard ${group(us)}` : 'Discard';
+      case 'choice': return cut((P.options || [])[a.choice] || 'Choose', 70);
+      case 'target': return a.auto ? 'Pick a target' : us.length ? `Choose ${group(us)}${us.length === 1 && us[0].zone === 'bf' ? ' at ' + bf(G, us[0].bf) : ''}` : 'Choose nothing';
+      case 'equip': return us.length ? `Attach to ${group(us)}` : 'Attach';
+      case 'dest': return a.dest === 'base' ? 'Send to base' : a.dest === undefined ? 'Choose a place' : `Send to ${bf(G, a.dest)}`;
+      case 'showoff': return us.length ? `Show off ${group(us)}` : "Don't show off";
+      case 'handpick': return us.length ? `Take ${group(us)}` : 'Take nothing';
+      case 'predict': { const r = (a.recycle || []).map(O).filter(Boolean); return a.auto ? 'Sort the top cards' : r.length ? `Send ${group(r)} to the bottom` : 'Keep the top as it is'; }
+      case 'dmg': return a.order && a.order.length ? `Deal damage to ${nm(O(a.order[0]))} first` : 'Assign combat damage';
+      case 'moveEq': return 'Move equipment';
+    }
+    return 'Choose';
+  }
+  switch (a.t) {
+    case 'play': {
+      const o = O(a.uid), c = o ? RV.card(o.c) : null, n = c ? RV.short(c.name) : 'a card', ex = [];
+      if (a.hide) return `Hide ${n} at ${bf(G, a.dest)}`;
+      if (a.accel) ex.push('ready right away');
+      if (a.addl || a.vu || a.vk) ex.push('with the extra cost');
+      if (a.repeat) ex.push('repeated');
+      if (a.flow) ex.push('from the trash');
+      const to = c && c.type === 'U' ? (a.dest === 'base' || a.dest === undefined ? '' : ` at ${bf(G, a.dest)}`) : '';
+      return `${a.reveal ? 'Reveal' : 'Play'} ${n}${to}${ex.length ? ' (' + ex.join(', ') + ')' : ''}`;
+    }
+    case 'move': return `Move ${group((a.uids || []).map(O).filter(Boolean))} to ${a.dest === 'base' ? 'base' : bf(G, a.dest)}`;
+    case 'ability': {
+      const o = O(a.uid); if (String(a.i).startsWith('equip')) return `Equip ${nm(o)}`;
+      const t = abilText(o, a.i); return t ? `Use ${nm(o)}: ${t}` : `Use ${nm(o)}'s ability`;
+    }
+    case 'bfAbility': return `Use ${bf(G, a.bf)}`;
+    case 'pass': return G.sd && !G.prio ? 'Pass focus' : 'Pass';
+    case 'end': return 'End turn';
+    case 'rune': return 'Tap a rune';
+    case 'manual': return 'Fix the board by hand';
+  }
+  return 'Play';
+}
+/* the card that stands for an action in the timeline, or -1 */
+function face(G, a) {
+  const o = a.uid ? G.O[a.uid] : (a.uids && a.uids.length ? G.O[a.uids[0]] : null);
+  if (o) return o.c; if (a.t === 'bfAbility' && G.bfs[a.bf]) return G.bfs[a.bf].c;
+  return -1;
+}
+const PH = { mull: 'Opening hand', bfpick: 'Setup', roll: 'Setup' };
+function phase(G) { if (G.pend && PH[G.pend.kind]) return PH[G.pend.kind]; if (PH[G.phase]) return PH[G.phase]; if (G.sd) return 'Showdown'; if (G.prio) return 'Response'; return 'Main phase'; }
+
+/* why the suggested line did better: up to 3 sentences from what was counted at the end of each simulated line.
+   d: { key: { a: mean with the suggestion, b: mean with the played option, z } }, G: the position */
+const pct = x => Math.round(100 * x) + '%';
+const one = x => (Math.round(x * 10) / 10).toFixed(1).replace(/\.0$/, '');
+function why(G, seat, m, sug, played) {
+  if (!m) return [];
+  const me = 'you', out = [], rank = [], z = k => m[k] ? Math.abs(m[k].z) : 0, d = k => m[k] ? m[k].a - m[k].b : 0;
+  const put = (k, w, t) => { if (z(k) >= 1.96) rank.push([Math.abs(d(k)) * w, t]); };
+  put('iWin', 9, () => `You won within the next few turns in ${pct(m.iWin.a)} of the simulated games, against ${pct(m.iWin.b)} after your play.`);
+  put('theyWin', 9, () => `Your opponent won within the next few turns in ${pct(m.theyWin.a)} of them, against ${pct(m.theyWin.b)} after your play.`);
+  put('myPts', 2.2, () => d('myPts') > 0 ? `It scored you more: ${one(m.myPts.a)} points over the next few turns, against ${one(m.myPts.b)}.` : `It scored you a little less now (${one(m.myPts.a)} points against ${one(m.myPts.b)}), but left you better placed.`);
+  put('opPts', 2.2, () => d('opPts') < 0 ? `It held your opponent to ${one(m.opPts.a)} points over the next few turns, against ${one(m.opPts.b)}.` : `Your opponent scored a little more (${one(m.opPts.a)} against ${one(m.opPts.b)}), but it was worth it.`);
+  G.bfs.forEach((b, i) => { const k = 'hold' + i; put(k, 1.6, () => d(k) > 0 ? `You held ${bf(G, i)} afterwards in ${pct(m[k].a)} of the simulated games, against ${pct(m[k].b)}.` : `You held ${bf(G, i)} less often (${pct(m[k].a)} against ${pct(m[k].b)}), and it still came out ahead.`); });
+  put('myM', 0.12, () => d('myM') > 0 ? `You kept more might on the board: ${one(m.myM.a)} against ${one(m.myM.b)}.` : null);
+  put('opM', 0.12, () => d('opM') < 0 ? `It left your opponent with less might on the board: ${one(m.opM.a)} against ${one(m.opM.b)}.` : null);
+  put('myH', 0.35, () => d('myH') > 0 ? `You kept more cards in hand: ${one(m.myH.a)} against ${one(m.myH.b)}.` : null);
+  put('opH', 0.35, () => d('opH') < 0 ? `Your opponent had fewer cards left: ${one(m.opH.a)} against ${one(m.opH.b)}.` : null);
+  rank.sort((a, b) => b[0] - a[0]);
+  // sentences that argue for the suggestion come first
+  for (const [, t] of rank) { const s = t(); if (s && out.length < 2) out.push(s); }
+  return out;
+}
+/* what the rules of scoring say about this position, when it matters to the choice */
+function notes(G, seat) {
+  const out = [], need = G.target - RB.teamScore(G, seat), op = RB.opponents(G, seat).map(q => G.target - RB.teamScore(G, q));
+  if (G.P.length === 2 && G.turn === seat && need === 1 && !G.sd) out.push('You are one point from winning. Conquering only wins if you have scored every battlefield this turn; holding one at the start of your turn wins too.');
+  if (G.P.length === 2 && Math.min(...op) <= G.bfs.filter(b => b.ctrl !== null && RB.isEnemy(G, b.ctrl, seat)).length && Math.min(...op) > 0) out.push('Your opponent wins at the start of their next turn if they keep the battlefields they hold.');
+  return out;
+}
+/* everything a screen needs about one decision, in plain data: runs the study, then puts words to it.
+   job: { V, seat, know, played?, seed, cfg }. onTick(runs) is called as it goes; return true from it to stop. */
+function report(job, onTick) {
+  const g = RV.study(job); let r;
+  for (;;) { r = g.next(); if (r.done) break; if (onTick && onTick(r.value.runs)) return null; }
+  const s = r.value, G = RV.world(typeof job.V === 'string' ? job.V : JSON.stringify(job.V), job.seat, job.know, 5), seat = job.seat;
+  const out = { grade: s.grade, sure: s.sure, gap: s.gap || 0, lo: s.lo || 0, hi: s.hi || 0, win: s.win, se: s.winSe !== undefined ? s.winSe : s.se || 0, playedWin: s.playedWin, decided: !!s.decided, mine: !!s.mine, lead: s.lead, leadSe: s.leadSe, n: s.n, runs: s.runs, f: s.f || 0, ms: s.ms, opts: [], why: [], notes: [], sug: null, you: null };
+  const say = o => ({ t: label(G, seat, o.a), c: face(G, o.a), win: o.m, se: o.se, final: o.final, played: !!o.played, best: !!o.best });
+  out.opts = (s.opts || []).map(say);
+  const best = (s.opts || []).find(o => o.best), you = (s.opts || []).find(o => o.played);
+  if (you) out.you = Object.assign(say(you), { next: chain(job, you.a) });
+  if (best && !out.mine) out.sug = Object.assign(say(best), { next: chain(job, best.a), a: best.a });
+  if (s.why) out.why = why(G, seat, s.why);
+  out.notes = notes(G, seat);
+  return out;
+}
+/* one way a line can go on: the next few steps in a sample game */
+function chain(job, a) {
+  return RV.follow(Object.assign({ label: (G, p, x) => label(G, p, x) }, job), a, 5).filter(x => x.text !== 'Assign combat damage').slice(0, 4).map(x => ({ pi: x.pi, t: x.text }));
+}
+const API = { init, report, label, face, phase, why, notes, plain, bf, nm, list };
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RVW = API;
+})(typeof self !== 'undefined' ? self : globalThis);
