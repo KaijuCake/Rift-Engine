@@ -40,6 +40,7 @@ html.rvw-open,html.rvw-open body{overflow:hidden}
 .rvw-prog progress::-webkit-progress-bar{background:var(--panel2)}.rvw-prog progress::-webkit-progress-value{background:var(--rvw-act)}.rvw-prog progress::-moz-progress-bar{background:var(--rvw-act)}
 .rvw-sum .body{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding-bottom:6px}
 .rvw-jumps{display:grid;gap:6px;flex:1 1 100%}
+.rvw-jump .rvw-b{flex:none}
 .rvw-jump{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:5px 10px 5px 6px;text-align:left;border:1px solid var(--mute);border-radius:10px;background:var(--panel);color:var(--ink);font-size:15px;font-weight:600;line-height:1.2;touch-action:manipulation}
 .rvw-counts{display:flex;flex-wrap:wrap;gap:4px 6px}
 
