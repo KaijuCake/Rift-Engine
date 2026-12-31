@@ -88,7 +88,7 @@ a{color:var(--acc)}
 @keyframes voidpulse{50%{opacity:.35}}
 /* round 29: match and lobby setup */
 .su-sec{border-top:1px solid var(--line);padding-top:12px;margin-top:14px}
-.card-panel>.su-sec:first-child,.card-panel>.rejoin+.su-sec{border-top:0;padding-top:0;margin-top:0}
+.card-panel>.su-sec:first-child{border-top:0;padding-top:0;margin-top:0}
 .su-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px;flex-wrap:wrap}
 .su-h h3{font:700 20px "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.02em}
 .su-note{font-size:13px;margin:6px 0 10px}
@@ -476,7 +476,6 @@ body:has(.bar.inprio) .hand .cd.can,body:has(.bar.inprio) .cd.can{outline:2px so
 .bar .btn{flex:none}
 .netpill{font:600 12px Barlow,sans-serif;padding:2px 8px;border-radius:9px;background:var(--panel2);color:var(--mute)}
 button.netpill{border:0;cursor:pointer;font:inherit;font:600 12px Barlow,sans-serif}.codechip b{letter-spacing:.12em;font-weight:800;color:var(--acc)}.codechip:hover{filter:brightness(1.15)}
-.rejoin{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 14px;margin-bottom:14px;border-radius:12px;border:1px solid var(--acc);background:color-mix(in srgb,var(--acc) 12%,var(--panel))}.rejoin b{display:block}.rejoin .muted{font-size:13px}
 .netpill.ok{background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--ink)}
 .side-log{display:none;border-left:1px solid var(--line);background:var(--panel);height:100dvh;position:sticky;top:0;overflow:auto;padding:10px;font-size:13px}
 @media(min-width:1100px){.side-log{display:block}}

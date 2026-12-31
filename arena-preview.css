@@ -259,17 +259,17 @@
   max-width: 1280px;
   padding-top: clamp(20px, 4vh, 44px);
 }
-.setup-head, .saved-match {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-}
+.setup-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .setup-head { justify-content: space-between; margin-bottom: 20px; }
 .setup-head h1 { font: 500 clamp(32px, 3.6vw, 50px)/1.1 var(--arena-title); }
-.saved-match { color: var(--mute); }
-.saved-match strong { color: var(--ink); margin-right: 8px; }
-.saved-match .btn { color: var(--acc); border-color: var(--arena-edge); }
+/* unfinished matches, under the mode buttons */
+.saved-match { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px 14px; margin-top: 9px; padding: 11px 13px; border: 1px solid var(--line); border-inline-start: 3px solid var(--acc); border-radius: 8px; background: var(--panel); }
+.saved-match p { flex: 1 1 150px; min-width: 0; margin: 0; }
+.saved-match strong, .saved-match small { display: block; overflow-wrap: anywhere; }
+.saved-match small { color: var(--mute); font-size: 13px; }
+.saved-match .row { flex-wrap: nowrap; gap: 8px; }
+.saved-match .btn { min-height: 44px; }
+@media (min-width: 721px) { .arena-lobby.has-open .deck-scene { aspect-ratio: auto; height: 244px; } } /* a shorter picture, so the match below it shows without scrolling */
 .arena-lobby .setup { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 24px; }
 .lobby-deck:empty { display: none; }
 .deck-scene {
@@ -405,7 +405,6 @@
 @media (max-width: 720px) {
   .arena-lobby .setup { grid-template-columns: minmax(0, 1fr); gap: 13px; }
   .setup-head { margin-bottom: 14px; }
-  .saved-match { font-size: 14px; }
   .arena-lobby .lobby-deck:empty + .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .deck-scene { max-height: 235px; width: 100%; }
   .deck-land span { bottom: 8px; left: 10px; }

@@ -62,9 +62,9 @@ function fakeNet(w, label) {
   ok(L.__anims === 0 && !L.document.querySelector('.burst,.ring,.ghost'), 'with animations off the same actions are instant (' + L.__anims + ' animations)');
   S.anim = true;
   // ---- leave confirmation
-  S.cover = false; R.renderGame(); click(L, '.bar [data-act="leave"]'); await wait(30);
+  S.cover = false; R.renderGame(); click(L, '.bar [data-act=\"matchmenu\"]'); await wait(20); click(L, '#sheetPn [data-act=\"leave\"]'); await wait(30);
   const sh = L.document.querySelector('#sheetPn');
-  ok(/Leave this match\?/.test(sh.textContent) && /Resume last game/.test(sh.textContent), 'Leave asks first and says the game can be resumed');
+  ok(/Leave this match\?/.test(sh.textContent) && /Choose Resume on the Play screen/.test(sh.textContent), 'Leave asks first and says the game can be resumed');
   click(L, '#sheetPn [data-act="close"]'); await wait(20);
   ok(S.view === 'game' && S.G, 'Stay keeps the match going');
   // ---- end screen
@@ -115,13 +115,13 @@ function fakeNet(w, label) {
   const chip = A.document.querySelector('.codechip');
   ok(chip && chip.textContent.includes(code) && chip.dataset.act === 'copycode', 'the room code shows in the game bar and copies on tap (' + (chip && chip.textContent.trim()) + ')');
   const hand0 = H.__rift.S.G.P[1].hand.slice().sort().join(',');
-  click(A, '.bar [data-act="leave"]'); await wait(20);
+  click(A, '.bar [data-act=\"matchmenu\"]'); await wait(20); click(A, '#sheetPn [data-act=\"leave\"]'); await wait(20);
   ok(/Rejoin room/.test(A.document.querySelector('#sheetPn').textContent) && A.document.querySelector('#sheetPn').textContent.includes(code), 'a guest leaving is told they can rejoin with the code');
   click(A, '#sheetPn [data-act="leave"][data-confirm="1"]'); await wait(80);
   const g0 = H.__rift.S.net.guests[0];
   ok(A.__rift.S.view === 'play' && !A.__rift.S.net && g0.away, 'guest left, host shows their seat as away');
   A.__rift.S.mode = 'online'; A.__rift.render(); await wait(20);
-  ok(!!A.document.querySelector('.rejoin [data-act="rejoin"]'), 'the Play screen offers Rejoin room');
+  ok(!!A.document.querySelector('#open-matches [data-act="rejoin"]'), 'the Play screen offers Rejoin room');
   click(A, '[data-act="rejoin"]'); await wait(300);
   ok(A.__rift.S.view === 'game' && A.__rift.S.net.seat === 1 && !H.__rift.S.net.guests[0].away && A.__rift.S.G.P[1].hand.slice().sort().join(',') === hand0, 'rejoining gives back the same seat and hand');
   // host page reload: a new window with the saved room resumes hosting, the guest follows

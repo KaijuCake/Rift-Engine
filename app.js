@@ -232,16 +232,41 @@ const ICONS = {
   hot: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="14" height="26" rx="3"/><path d="M4 12h4M24 20h4M6 10l-2 2 2 2M26 18l2 2-2 2"/></svg>',
   watch: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 16s5-9 13-9 13 9 13 9-5 9-13 9S3 16 3 16z"/><circle cx="16" cy="16" r="4"/></svg>',
 };
+/* Matches that can be picked up again: the one saved on this device, and a room this browser hosted or sat in.
+   They sit under the mode buttons, each with its own way back in and its own way out. */
+function openMatches() {
+  if (S.net) return [];
+  const out = [], game = store.get('game', null), G = game && game.G;
+  if (G && G.win === null && G.P?.length) {
+    const names = G.P.map((p, i) => { const L = G.O?.[p.legend]; return L ? card(L.c)?.name.split(',')[0] : G.names[i]; });
+    out.push({ k: 'game', title: names.join(' vs '), sub: `${({ hot: 'Same Device', watch: 'Watch Bots' })[game.mode] || 'Vs Bot'} · ${G.tn ? `Turn ${G.tn}` : 'Opening setup'}`, go: 'resume', goTxt: 'Resume', end: 'End match' });
+  }
+  const hr = S.netKind ? hostRec() : null, rr = S.netKind && !hr ? roomRec() : null;
+  if (hr) out.push({ k: 'host', title: `Your game in room ${hr.code}`, sub: 'Paused for everyone until you reopen it', go: 'resumehost', goTxt: 'Resume hosting', end: 'End match' });
+  if (rr) out.push({ k: 'room', title: `Room ${rr.code}`, sub: rr.role === 'spec' ? 'You were watching' : 'Your seat and hand are kept', go: 'rejoin', goTxt: 'Rejoin room', end: 'Leave room' });
+  return out;
+}
 function savedMatchHtml() {
-  const game = store.get('game', null)?.G;
-  if (S.net || game?.win !== null || !game.P?.length) return '';
-  const names = game.P.map((p, i) => {
-    const legend = game.O?.[p.legend];
-    return legend ? card(legend.c)?.name.split(',')[0] : game.names[i];
-  });
-  const stage = game.tn ? `Turn ${game.tn}` : 'Opening setup';
-  return `<div class="saved-match"><span><strong>${esc(names.join(' vs '))}</strong> ${stage}</span>
-    <button class="btn sm" data-act="resume">Resume</button></div>`;
+  return openMatches().map(m => `<div class="saved-match" role="group" aria-label="Unfinished match"><p><strong>${esc(m.title)}</strong><small>${esc(m.sub)}</small></p>
+    <div class="row"><button class="btn sm pri" data-act="${m.go}">${m.goTxt}</button><button class="btn sm" data-act="endmatch" data-k="${m.k}">${m.end}</button></div></div>`).join('');
+}
+/* Ending can't be undone, so it always asks first and says what it means for the other players */
+function endMatchConfirm(k) {
+  const m = openMatches().find(x => x.k === k); if (!m) { render(); return; }
+  const room = roomRec(), spec = room && room.role === 'spec';
+  const line = k === 'game' ? `${esc(m.title)}, ${esc(m.sub.split(' · ')[1].toLowerCase())}. You can’t pick it up again after this.`
+    : k === 'host' ? 'You’re the host, so this ends the game for everyone in the room. Nobody can pick it up again.'
+    : spec ? `You stop watching. The game goes on, and the code ${esc(room.code)} still lets you back in.`
+    : `The others see you as away, and their game isn’t ended. You can only get back in with the code ${esc(room.code)}.`;
+  openSheet(`<h2 class="cn" id="endTitle">${k === 'room' ? 'Leave this room?' : 'End this match?'}</h2><p>${line}</p>
+    <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" data-act="close">${k === 'room' ? 'Stay' : 'Keep match'}</button><button class="btn danger" data-act="endmatch" data-k="${k}" data-confirm="1">${m.end}</button></div>`);
+  S.sheetKind = 'endmatch'; $('#sheetPn').setAttribute('aria-labelledby', 'endTitle'); $('#sheetPn [data-act=close]').focus({ preventScroll: true });
+}
+function endMatch(k) {
+  if (k === 'game') { clearTimeout(S.timer); store.set('game', null); if (!S.net) { S.G = null; S.match = null; } }
+  else { store.set('room', null); store.set('hostroom', null); }
+  S.sheetKind = null; closeSheet(); render(); toast(k === 'room' ? 'You left the room.' : 'Match ended.');
+  $(`[data-mode="${S.mode}"]`)?.focus({ preventScroll: true });
 }
 
 function lobbyDeckHtml() {
@@ -264,12 +289,13 @@ function lobbyDeckHtml() {
 function viewPlay() {
   defaultSeats();
   const modes = [['bot', 'Vs Bot', 'Pick the decks'], ['online', 'Online Room', 'Host or join with a code'], ['hot', 'Same Device', 'Pass and play'], ['watch', 'Watch Bots', 'Spectate a bot match']];
-  return `<section class="wrap arena-lobby" id="setup" aria-labelledby="setup-title">
-    <div class="setup-head"><h1 id="setup-title">Match setup</h1>${savedMatchHtml()}</div>
+  return `<section class="wrap arena-lobby${openMatches().length ? ' has-open' : ''}" id="setup" aria-labelledby="setup-title">
+    <div class="setup-head"><h1 id="setup-title">Match setup</h1></div>
     <div class="setup">
       <div>
         <div class="lobby-deck">${lobbyDeckHtml()}</div>
         <div class="modes" role="group" aria-label="Match mode">${modes.map(([k, t, d]) => `<button class="mode" data-mode="${k}" aria-pressed="${S.mode === k}">${ICONS[k]}<span><b>${t}</b><small>${d}</small></span></button>`).join('')}</div>
+        <div id="open-matches">${savedMatchHtml()}</div>
       </div>
       <div class="card-panel">${S.mode === 'online' ? onlinePanel() : localPanel()}</div>
     </div>
@@ -341,10 +367,7 @@ function onlinePanel() {
   if (S.netKind === null) return `${nameIn}<p class="muted">Checking online play…</p>`;
   if (!S.netKind) return `<p>Online rooms aren’t available in this view. ${IN_CLAUDE ? 'Open the page signed in to Claude to use rooms.' : ''}</p>`;
   if (!n) {
-    const rr = roomRec(), hr = hostRec();
-    const back = hr ? `<div class="rejoin"><div><b>Your game in room ${esc(hr.code)} is paused</b><span class="muted">You were hosting. Reopen the room and the other players get their seats back.</span></div><div class="row"><button class="btn pri sm" data-act="resumehost">Resume hosting</button><button class="btn sm" data-act="forgetroom">Forget</button></div></div>`
-      : rr ? `<div class="rejoin"><div><b>Room ${esc(rr.code)}</b><span class="muted">You left or lost connection. Rejoin to take your ${rr.role === 'spec' ? 'spectator view' : 'seat and hand'} back.</span></div><div class="row"><button class="btn pri sm" data-act="rejoin">Rejoin room</button><button class="btn sm" data-act="forgetroom">Forget</button></div></div>` : '';
-    return `${back}${suSec('You', nameIn + seatRow(0, S.seat[0], 'Your deck', false))}
+    return `${suSec('You', nameIn + seatRow(0, S.seat[0], 'Your deck', false))}
       <div class="su-split">
         <section class="su-sec su-box"><div class="su-h"><h3>Host</h3></div><p class="muted su-note">Make a room, pick the format and rules there, and share the code.</p><button class="btn pri" data-act="host" style="width:100%">Create a room</button></section>
         <section class="su-sec su-box"><div class="su-h"><h3>Join</h3></div><div class="seat"><label for="jcode">Room code</label><div class="row" style="flex-wrap:nowrap"><input type="text" id="jcode" maxlength="5" value="${esc(S.joinCode)}" placeholder="ABCDE" style="text-transform:uppercase;letter-spacing:.15em;font-weight:700"><button class="btn" data-act="join">Join</button></div></div>
@@ -904,6 +927,7 @@ async function hostConnect(code) {
 function resumeHost() {
   const h = hostRec(); if (!h) { toast('That game is no longer saved on this device.'); return; }
   if (FMT[h.format]) S.format = h.format;
+  S.mode = 'online';
   S.net = { role: 'host', seat: 0, code: h.code, hostName: h.hostName, deck: h.deck, deck0: h.deck0 || null, lineup: h.lineup || null, hintAgree: h.hintAgree || (window.RiftHints ? RiftHints.consent.fresh() : null), botFill: !!h.botFill, noSpec: !!h.noSpec, specs: [], status: 'Connecting', seq: 0, hs: Math.random().toString(36).slice(2, 8), sent: {}, acked: {},
     guests: (h.guests || []).map(g => Object.assign({}, g, { peer: null, away: true, lastAid: 0 })), recall: Date.now() + 180e3 };
   S.G = h.G; S.match = h.match || null; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = S.G.manualFlag || 0; S.chat = []; S.cover = false;
@@ -4443,11 +4467,12 @@ function leaveConfirm() {
 }
 function openSheet(html) { hideZoom(); $('#sheetPn').classList.remove('has-set'); $('#sheetPn').removeAttribute('aria-labelledby'); S.sheet = true; S.sheetKind = null; $('#sheetPn').innerHTML = html; uprightIn($('#sheetPn')); $('#sheet').classList.add('on'); }
 function closeSheet() {
-  const menu = S.sheetKind === 'match-menu';
+  const menu = S.sheetKind === 'match-menu', ending = S.sheetKind === 'endmatch' && $('#sheetPn [data-confirm]')?.dataset.k;
   const set = S.sheetKind === 'settings', back = set && setFrom; if (set) { setFrom = null; $('#sheetPn').classList.remove('has-set'); $('#sheetPn').removeAttribute('aria-labelledby'); }
   S.sheet = null; S.sheetKind = null; $('#sheet').classList.remove('on');
   if (set) (back && back.isConnected ? back : $('.bar [data-act=matchmenu]'))?.focus({ preventScroll: true });
   if (menu) $('.bar [data-act=matchmenu]')?.focus({ preventScroll: true });
+  if (ending) $(`#open-matches [data-k="${ending}"]`)?.focus({ preventScroll: true });
 }
 function cardInfo(c) {
   const tl = [({ U: 'Unit', S: 'Spell', G: 'Gear', L: 'Legend', B: 'Battlefield', R: 'Rune' })[c.type], c.sup, c.dom.join(' / '), c.tags.filter(t => !c.name.startsWith(t)).join(', ')].filter(Boolean).join(' · ');
@@ -5094,9 +5119,9 @@ document.addEventListener('click', async e => {
       if (S.net) { leaveRoom(!!(G && G.win === null)); S.G = null; }
       nav('play'); return;
     }
-    case 'rejoin': { const r = roomRec(); if (!r) { toast('That room is no longer saved.'); render(); return; } S.joinCode = r.code; joinRoom(r); return; }
+    case 'rejoin': { const r = roomRec(); if (!r) { toast('That room is no longer saved.'); render(); return; } S.joinCode = r.code; S.mode = 'online'; joinRoom(r); return; }
     case 'resumehost': resumeHost(); return;
-    case 'forgetroom': store.set('room', null); store.set('hostroom', null); render(); return;
+    case 'endmatch': if (t.dataset.confirm === '1') endMatch(t.dataset.k); else endMatchConfirm(t.dataset.k); return;
     case 'uncover': S.cover = false; renderGame(); return;
     case 'mull': doAct({ t: 'answer', uids: S.picks.slice() }); return;
     case 'gofirst': doAct({ t: 'answer', first: t.dataset.seat !== undefined ? +t.dataset.seat : t.dataset.first === '1' }); return;
