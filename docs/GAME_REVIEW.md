@@ -7,10 +7,12 @@ How the review decides that a play was good or bad, how far to trust it, and wha
 A play is judged only on what the player could know when they made it, never on how the dice or the draw turned out later.
 
 1. **Take the player's own view.** Hidden cards are removed from the position first, with the same redaction that protects online games. Cards the player couldn't see never reach the review.
-2. **Fill in the unknown.** Each simulated game deals the unseen cards at random. The player's own deck list is known. The opponent's is guessed from their legend's starter lists, minus the cards already seen.
+2. **Fill in the unknown.** Each simulated game deals the unseen cards at random. The player's own deck list is known. The opponent's is guessed: decks run most cards in threes, so a card that has shown up most likely has copies still to come, and the rest comes from their legend's starter lists.
 3. **Try every legal play in the same games.** Each option starts from the same deals and the same shuffles, so a lucky draw helps every option equally and the gap between them is about the play.
-4. **Play it out.** Two simulated players carry on, each seeing only their own side. They mix two styles of play and sometimes make a random move, so one bot's habits don't decide the answer.
+4. **Play it out.** Two simulated players carry on, each seeing only their own side. They mix three styles of play and sometimes make a random move, so one bot's habits don't decide the answer.
 5. **Look closer where it matters.** Quick looks find the best few options. The numbers that are shown come from new games (120 per option) played to the end. If a play looks costly, it is checked again in 240 to 450 more games before it gets a bad grade.
+
+6. **Charge a missed play once.** If the better play could still be made right after the one you chose, that line is tried too, and the better of the two counts. The cost then lands on the step that gave the play up, not on every card played before it.
 
 Early looks stop after a few turns and use a small trained model to say who is ahead. Shown numbers don't, because stopping early was off by 5 to 9 points on the gap between two plays when we measured it. Hints stop after 6 turns to be quick, and their ranges are widened to allow for that error.
 
