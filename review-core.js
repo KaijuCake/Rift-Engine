@@ -421,7 +421,7 @@ function* study(job) {
   const chunk = cfg.ms ? 10 * many : Math.max(20, Math.floor(cfg.final / 4));
   while (done < f0 + cfg.final) {
     const to = Math.min(done + chunk, f0 + cfg.final); yield* fill(fin, done, to); done = to;
-    if (done - f0 >= 30 && late()) break;
+    if (done - f0 >= 30 && late() && (done - f0 >= 60 || Date.now() - t0 > (cfg.max || cfg.ms))) break; // a slow device gets a little longer, so a clear lead can show
     // an option that has fallen clearly behind the other one needs no more games
     if (others.length > 1 && done - f0 >= 60) { const e = others.map(x => stats(x.v.slice(f0, done))), hi = e[0].m >= e[1].m ? 0 : 1, lo = others[1 - hi], d = stats(others[hi].v.slice(f0, done).map((v, i) => v - lo.v[f0 + i])); if (others.length === 2 && d.m > 1.6 * d.se && d.m > 0.02) { lo.out = done; lo.f = stats(lo.v.slice(f0, done)); others = [others[hi]]; fin.splice(fin.indexOf(lo), 1); const t = fin.findIndex(x => x.of === lo); if (t >= 0) fin.splice(t, 1); } }
     // stop early once it's settled either way
