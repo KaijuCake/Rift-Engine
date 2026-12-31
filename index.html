@@ -36,6 +36,11 @@ a{color:var(--acc)}
 .btn:disabled{opacity:.45;cursor:default;box-shadow:none}
 .muted{color:var(--mute)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* painted effects (vfx.js) */
+.fxsky{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;z-index:87;pointer-events:none;will-change:opacity,scale}
+.drgp{position:absolute;left:0;top:0;display:block}.drgfx.painted .drg{filter:none}.drgfx.painted .drgsh{filter:none}
+.drgroar{position:fixed;will-change:transform,opacity;transform-origin:50% 72%;filter:drop-shadow(0 10px 22px rgba(0,0,0,.55))}
+.fxl.painted .hole,.fxl.painted .mound,.fxl.painted .voidring,.fxl.painted .pt{display:none}
 /* Baron Nashor entrance and Baron Pit void glow */
 .fxl{position:fixed;inset:0;z-index:88;pointer-events:none;overflow:hidden}
 .fxcv{position:fixed;inset:0;z-index:89;pointer-events:none}
@@ -1050,6 +1055,8 @@ body.hintcover .cover:not(.endc){padding-bottom:calc(var(--hinth,180px) + 24px);
 <script src="learn.js"></script>
 <script src="dice.js"></script>
 <script src="homes.js"></script>
+<script src="vfx.js"></script>
+<script src="vfx-play.js"></script>
 <script src="review-core.js"></script>
 <script src="review-model.js"></script>
 <script src="review-words.js"></script>
