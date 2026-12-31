@@ -17,7 +17,7 @@
 window.stage = (o) => {
   const R = __rift, L = RB.cards().filter(c => c.type === 'L'); o = o || {}; const S = R.S; if (o.layout) S.layout = o.layout; if (o.homes) { S.home = o.homes; }
   const seeds = o.legends || [0, 3]; R.startGame([RB.buildStarter(L[seeds[0]].i, 1), RB.buildStarter(L[seeds[1]].i, 2)], ['You', 'Bot'], [false, false], 'duel', { first: 0 });
-  const G = S.G; for (let k = 0; k < 6 && G.phase !== 'main'; k++) { try { R.doAct({ t: 'answer', uids: [] }); } catch (e) {} } S.mode = 'bot'; S.me = 0;
+  const G = S.G; for (let k = 0; k < 6 && G.phase !== 'main'; k++) { try { R.doAct({ t: 'answer', uids: [] }); } catch (e) {} } S.mode = 'bot'; S.me = 0; S.view = 'game';
   const by = n => RB.cards().find(c => c.name === n && c.type !== 'L') || RB.cards().find(c => c.name === n);
   const put = (n, zone, pi, bf) => { const q = G.P[pi], u = q.deck.pop(), x = G.O[u], c = typeof n === 'string' ? by(n) : n; x.c = c.i; x.own = x.ctl = pi; x.exh = false; x.zone = zone; if (zone === 'bf') { x.bf = bf; G.bfs[bf].ctrl = pi; } if (zone === 'hand') q.hand.push(u); return u; };
   window.G = G; window.put = put; const units = RB.cards().filter(c => c.type === 'U' && c.sup !== 'Token' && c.img && !(c.tags || []).includes('Dragon') && c.m >= 2 && c.m <= 6);
