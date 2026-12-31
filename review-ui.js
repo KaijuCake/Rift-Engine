@@ -200,16 +200,16 @@ function frame(id) {
   const legends = known((rec.legends || [])[rec.seat]) ? `${short(rec.legends[rec.seat])} against ${W.list(op.map(q => short(rec.legends[q])))}, ${plural(rec.turns || (steps().length ? steps()[steps().length - 1].tn : 0), 'turn')}.` : '';
   return `<div class="rvw-scroll">
   <header class="rvw-head"><h2 id="${id}t">Game review</h2><p><b>${esc(outcome(rec))}</b> ${esc(legends)}</p><div class="rvw-hb">${btn('guide', 'Grade guide')}${btn('close', 'Close')}</div></header>
-  <section class="rvw-sum" aria-labelledby="${id}sh"><div class="top"><h3 id="${id}sh"><button type="button" class="rvw-tog" data-rvw="sum" aria-expanded="true" aria-controls="${id}sb"><span data-r="sumT">Plays to look at</span></button></h3>
+  <section class="rvw-sum" aria-labelledby="${id}sh"><div class="rt"><h3 id="${id}sh"><button type="button" class="rvw-tog" data-rvw="sum" aria-expanded="true" aria-controls="${id}sb"><span data-r="sumT">Plays to look at</span></button></h3>
     <div class="rvw-prog" data-r="prog" hidden><label for="${id}pg" data-r="progT">Getting ready</label><progress id="${id}pg" data-r="progB" max="1" value="0"></progress></div><p class="ok" data-r="sumOk"></p></div>
     <div class="body" id="${id}sb" data-r="sumB"><ul class="rvw-jumps" aria-label="Costliest plays" data-r="jumps" hidden>${'<li hidden><button type="button" class="rvw-jump" data-rvw="go"></button></li>'.repeat(3)}</ul><p class="rvw-msg" data-r="sumMsg" hidden></p><ul class="rvw-counts" aria-label="Plays per grade" data-r="counts">${GRADES.map(g => `<li data-g="${g}">${badge(g, 0)}</li>`).join('')}</ul></div></section>
   <section class="rvw-board" aria-labelledby="${id}bh" tabindex="-1" data-r="boardS"><h3 class="rvw-sr" id="${id}bh" data-r="boardH">Board</h3><div data-r="board"></div></section>
   <div class="rvw-panel" data-r="panel">
-    <section class="rvw-win" aria-labelledby="${id}wh"><div class="top"><h3 id="${id}wh">Win chance</h3>${btn('table', 'Show as table', ` aria-expanded="false" aria-controls="${id}tb" data-r="tabBtn"`)}</div>
+    <section class="rvw-win" aria-labelledby="${id}wh"><div class="rt"><h3 id="${id}wh">Win chance</h3>${btn('table', 'Show as table', ` aria-expanded="false" aria-controls="${id}tb" data-r="tabBtn"`)}</div>
       <p class="num"><b data-r="winN"></b> <span data-r="winR"></span></p>
       <div class="rvw-graph" data-r="graph" data-rvw="graph" role="slider" tabindex="0" aria-label="Place in the game" aria-valuemin="1"></div>
       <div class="rvw-tbl" id="${id}tb" data-r="tbl" tabindex="0" role="region" aria-label="Win chance as a table" hidden></div></section>
-    <section class="rvw-dec" aria-labelledby="${id}dh"><div class="top"><p class="when" data-r="when"></p><span data-r="grade"></span></div><h3 id="${id}dh"><span class="lbl" data-r="lbl"></span> <span data-r="play"></span></h3>
+    <section class="rvw-dec" aria-labelledby="${id}dh"><div class="rt"><p class="when" data-r="when"></p><span data-r="grade"></span></div><h3 id="${id}dh"><span class="lbl" data-r="lbl"></span> <span data-r="play"></span></h3>
       <p class="sug" data-r="sug" hidden></p><div class="ft"><p class="cost" data-r="cost" hidden></p>${btn('full', 'Full decision', ' data-r="full" hidden')}</div><p class="say" data-r="say" hidden></p><ul class="lines" data-r="lines" aria-label="What happened" hidden></ul></section>
     <section class="rvw-time" aria-labelledby="${id}th"><h3 id="${id}th">Timeline</h3><ol class="rvw-tl" data-r="tl">${timeline(id)}</ol>
       <details class="rvw-keys"><summary>Keys</summary><dl><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next step</dd></div><div><dt><kbd>Shift</kbd> with an arrow key</dt><dd>Previous or next turn</dd></div><div><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Start or end of the game</dd></div><div><dt><kbd>M</kbd></dt><dd>Next play to look at</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close</dd></div></dl></details></section>
@@ -355,7 +355,7 @@ function drawNav() {
 /* ------------------------------------------------------------------ moving */
 function go(i) {
   if (!st || i === null || i < 0 || i > last() || i === st.cur) return;
-  const from = st.cur; st.cur = i; drawBoard(); drawDecision(); drawGraph(); drawWin(); drawNav(); markRow(from);
+  const from = st.cur; st.cur = i; if (!st.moved && !st.$.sumB.contains(D().activeElement)) { st.moved = true; setSum(false); } /* the board needs the room once you step through; the heading stays */ drawBoard(); drawDecision(); drawGraph(); drawWin(); drawNav(); markRow(from);
   clearTimeout(st.say); const me = st; st.say = setTimeout(() => { if (st === me) st.$.live.textContent = `Step ${i + 1} of ${last() + 1}. ${stepText(i)}`; }, 200); // one message when keys repeat
 }
 function turnTo(d) {
@@ -441,6 +441,7 @@ function fullBody(i) {
   const tag = o => [o.played ? 'Your play' : '', o.best && r.sug ? 'Suggested' : '', o.final ? '' : 'Quick look'].filter(Boolean).map(t => `<span class="rvw-pill">${t}</span>`).join('');
   return `<div class="hd">${badge(r.grade)}${c ? `<p>Cost: <b>${c.n} of win chance</b>${c.r ? ` (${c.r})` : ''}</p>` : `<p>${esc(v)}</p>`}</div>
     <div class="two">${r.you ? lineHtml(r.you, 'Your play', 'you') : ''}${r.sug ? lineHtml(r.sug, 'Suggested play', 'sg') : ''}</div>
+    ${c && r.you && Math.abs(100 * (r.sug.win - r.you.win) - r.gap) >= 1.5 ? `<p class="nt">The cost is a little ${100 * (r.sug.win - r.you.win) > r.gap ? 'smaller' : 'larger'} than the gap between these two numbers, because some of any gap is luck in the simulated games.</p>` : ''}
     ${next ? '<p class="nt">These next steps are one example. Cards you couldn’t see are guesses, so they can differ from the real game.</p>' : ''}
     ${r.sug ? `<section><h3>Why the suggested play did better</h3>${why.length ? `<ul class="why">${why.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p>It won more of the simulated games, but no single reason stood out.</p>'}</section>` : ''}
     ${(r.notes || []).length ? `<section><h3>Keep in mind</h3><ul class="why">${r.notes.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` : ''}
@@ -479,7 +480,7 @@ function onClick(e) {
       go(+d.i); if (!b.classList.contains('rvw-jump') || !narrow()) return;
       setSum(false); st.$.scroll.scrollTop = st.el.scrollTop = 0; st.el.querySelector('[data-rvw="sum"]').focus({ preventScroll: true }); return; // on a phone the list folds away so the board is in view
     }
-    case 'sum': setSum(b.getAttribute('aria-expanded') !== 'true'); return;
+    case 'sum': st.moved = true; setSum(b.getAttribute('aria-expanded') !== 'true'); return;
     case 'fold': { const k = +d.k, on = b.getAttribute('aria-expanded') !== 'true'; fold(k, on); if (on) st.kept.add(k); else st.kept.delete(k); return; }
     case 'table': { const on = st.$.tbl.hidden; if (on) drawTable(); st.$.tbl.hidden = !on; st.$.graph.hidden = on; b.setAttribute('aria-expanded', on); b.textContent = on ? 'Show as graph' : 'Show as table'; if (!on) drawGraph(); return; }
     case 'card': { const G = view(st.cur), o = G && G.O[d.u]; if (o) openCard(o.c, state(G, o).join(', ')); return; }

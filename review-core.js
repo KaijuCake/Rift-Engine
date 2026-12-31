@@ -281,7 +281,7 @@ function contrast(A, B) {
 /* Early looks stop after a few turns and trust the trained model, which is quick; the numbers that are shown come from games
    played to the end, because stopping early was off by 5 to 9 points on the gap between two plays when we measured it
    (docs/GAME_REVIEW.md). ferr is that measured error, in points, for final looks that do stop early (hints, slow devices). */
-const DEF = { eps: 0.08, look: 10, lookTurns: 3, keep: 4, mid: 24, midTurns: 6, final: 240, finalTurns: 0 };
+const DEF = { eps: 0.08, look: 10, lookTurns: 3, keep: 4, mid: 20, midTurns: 6, final: 200, finalTurns: 0 };
 const CUTERR = t => (!t ? 0 : t <= 2 ? 12.5 : t === 3 ? 8.7 : t <= 5 ? 6.3 : 4.9);
 const Z95 = 1.96, Z90 = 1.645;
 function stats(xs) { const n = xs.length; let m = 0; for (const x of xs) m += x; m /= n || 1; let s = 0; for (const x of xs) s += (x - m) * (x - m); return { n, m, se: n > 1 ? Math.sqrt(s / (n - 1) / n) : 0.5 }; }

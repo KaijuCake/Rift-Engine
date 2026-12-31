@@ -769,7 +769,7 @@ function initReview() {
   loadRecent();
 }
 async function loadRecent() {
-  try { const R = RVR(); if (!R) return; S.recent = await R.list(); if (S.view === 'play') { const el = $('#recent-games'); if (el) el.innerHTML = recentHtml(); } } catch (e) { console.warn('review:', e); }
+  try { const R = RVR(); if (!R) return; S.recent = await R.list(); if (S.view === 'play') { const el = $('#recent-games'); if (el) { const f = document.activeElement, id = f && el.contains(f) && f.dataset ? f.dataset.id : null; el.innerHTML = recentHtml(); if (id) { const b = [...el.querySelectorAll('button')].find(x => x.dataset.id === id); if (b) b.focus({ preventScroll: true }); } } } } catch (e) { console.warn('review:', e); }
 }
 function recentHtml() { return safely(() => RVU() && RVU().recentHtml && S.recent.length ? RVU().recentHtml(S.recent) || '' : '', ''); }
 /* the finished game's records, one for each person on this device */
