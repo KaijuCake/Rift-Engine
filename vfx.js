@@ -156,7 +156,7 @@ const RiftVFX = (() => {
   const COL = new Map(), sh = (c, k) => mix([4, 4, 9], hx(c.replace('#', '')), k), lt = (c, k) => mix(hx(c.replace('#', '')), [255, 255, 255], k);
   function hide(P, name) { // from a Dragon card's own colors (DRG in app.js) to the three ramps of its picture
     const id = 'd:' + (name || P.glow); let c = COL.get(id); if (c) return c; const [w0, w1, w2, w3] = P.wing, [b0, b1, b2] = P.body, g = P.glow.split(',').map(Number);
-    c = { id, body: lutOf([sh(b2, .7), sh(b2, 1), sh(b1, 1), lt(b0, .10), lt(b0, .48), mix(lt(b0, .8), g, .2)]), skin: lutOf([sh(w0, .7), sh(w0, 1), sh(w1, 1), sh(w2, 1), lt(w3, .05), lt(w3, .5)]), horn: lutOf([sh(P.horn, .22), sh(P.horn, .6), sh(P.mane || P.hornTip, .62), lt(P.mane || P.hornTip, .12), lt(P.mane || P.hornTip, .6), [255, 255, 255]]), glow: g }; COL.set(id, c); return c;
+    c = { id, body: lutOf([sh(b2, .7), sh(b2, 1), sh(b1, 1), sh(b0, 1), lt(b0, .30), mix(lt(b0, .66), g, .3)]), skin: lutOf([sh(w0, .7), sh(w0, 1), sh(w1, 1), sh(w2, 1), lt(w3, .05), lt(w3, .5)]), horn: lutOf([sh(P.horn, .22), sh(P.horn, .6), sh(P.mane || P.hornTip, .62), lt(P.mane || P.hornTip, .12), lt(P.mane || P.hornTip, .6), [255, 255, 255]]), glow: g }; COL.set(id, c); return c;
   }
   const build = name => BUILD[name] || 'drake';
   const dragonOk = name => has(build(name) + '_fly');
