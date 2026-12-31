@@ -486,6 +486,7 @@ function* study(job) {
       c.cut = [c.k].concat(c.off.map(x => x.k)).join(' '); c.all = c.on.concat(...c.off.map(x => x.on)); c.w += c.off.reduce((t, x) => t + x.d * x.w, 0);
     }
     for (let i = L.length; i--;) if (L[i].w <= 0.05) L.splice(i, 1);
+    if (d('myR') >= 0.3 && sure('myR')) L.push({ k: 'r', d: d('myR'), w: 0.8 * d('myR'), on: ['myR'], all: ['myR'], off: [], cut: 'r' }); // a rune the other play gives up
     L.sort((x, y) => y.w - x.w); L.length = Math.min(L.length, o.keep);
     const r2 = { turns: rounds(4), eps: cfg.eps, measure: true, from: run.from, seen: run.seen }, n = Math.min(o.n, done - f0), base0 = [new Map(), new Map()], two = [A, B];
     const val = L.map(() => [new Map(), new Map()]), hit = (x, on, w) => x.x && x.x[w] && on.some(k => x.x[w][k]);

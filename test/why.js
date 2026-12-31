@@ -34,6 +34,8 @@ ok(!bads.length, 'plain sentences, no hidden card named' + (bads.length ? ': ' +
   // points at one battlefield are no reason by themselves when the other play scores at another
   const sw = W.because(G, 0, S([{ k: 'm0', off: ['m1'] }], m('cq0', 1, 0), m('ho0', 0.8, 0), m('cq1', 0, 1), m('ho1', 0, 0.2)), null, null, true);
   ok(sw.first === `You score about 1.8 points by the start of your next turn, mostly at ${bf0}, against 1.2 with the next best play, mostly at ${W.bf(G, 1)}.` && !sw.short.length, 'a swap names both sides: ' + sw.first);
+  const ru = W.because(G, 0, S([{ k: 'r' }], m('myR', 5, 4)), null, null, false);
+  ok(ru.first === 'You have 5 runes when your next turn starts, against 4 after your play.' && ru.short[0] === 'It leaves you with 4 runes when your next turn starts.', 'a rune given up: ' + ru.short[0]);
   const z = W.because(G, 0, S([]), null, null, false); ok(z.first === 'No clear reason stands out: it came out ahead a little in several ways.' && !z.clear && !W.parts(z, false).length, 'says so when no reason stands out');
 }
 console.log(fails ? `${fails} FAILED` : 'All why checks passed'); process.exit(fails ? 1 : 0);

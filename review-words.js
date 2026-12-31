@@ -111,6 +111,7 @@ function because(G, seat, s, sug, you, hint) {
   // a hint plays far fewer games than a review, so its shares are rounded to tens
   const pct = x => (hint && x > 0.03 && x < 0.97 ? Math.min(90, Math.max(10, Math.round(10 * x) * 10)) : Math.round(hint ? (x < 0.5 ? 0 : 100) : 100 * x)) + '%';
   const p100 = x => (pct(x) === '100%' ? (hint ? 'nearly every time' : 'every time') : `${hint && pct(x) !== '0%' ? 'about ' : ''}${pct(x)} of the time`), pts = x => { const t = one(x); return `${t} point${t === '1' ? '' : 's'}`; };
+  const runes = x => { const t = one(x); return `${t.includes('.') ? 'about ' : ''}${t} rune${t === '1' ? '' : 's'}`; };
   const none = x => pct(x) === '0%', few = x => (x < 0.5 ? 'only ' : '');
   const twin = u => Object.keys(G.O).some(v => v !== u && G.O[v].zone === O(u).zone && G.O[v].own === O(u).own && nm(O(v)) === nm(O(u))) ? 'this ' : ''; // two copies in the same place
   const theirs = (u, cap) => `${cap ? (duel ? 'Your' : 'An') : duel ? 'your' : 'an'} opponent’s ${nm(O(u))}`;
@@ -136,6 +137,7 @@ function because(G, seat, s, sug, you, hint) {
       case 'o': return `${Foe} scores at ${bf(G, i)} before your next turn ${p100(foeAt(i, a))}, against ${pct(foeAt(i, b))} ${vs}.`;
       case 'u': return `You still have ${twin(i)}${nm(O(i))} when your next turn starts ${p100(1 - a('ml' + i))}, against ${pct(1 - b('ml' + i))} ${vs}.`;
       case 'e': return `${theirs(i, 1)} is off the board by your next turn ${p100(a('el' + i))}, against ${pct(b('el' + i))} ${vs}.`;
+      case 'r': return `You have ${runes(a('myR'))} when your next turn starts, against ${one(b('myR'))} ${vs}.`;
       case 'p': return `You also get to play ${nm(O(i))} this turn ${p100(a('pl' + i))}, against ${pct(b('pl' + i))} ${vs}.`;
     }
   };
@@ -148,6 +150,7 @@ function because(G, seat, s, sug, you, hint) {
       case 'o': return none(foeAt(i, a)) ? `${Foe} doesn’t score at ${bf(G, i)} before your next turn.` : `${Foe} scores at ${bf(G, i)} before your next turn ${few(foeAt(i, a))}${p100(foeAt(i, a))}.`;
       case 'u': return `${twin(i) ? 'This ' : ''}${nm(O(i))} is still in play when your next turn starts ${p100(1 - a('ml' + i))}.`;
       case 'e': return `It gets ${theirs(i)} off the board by your next turn ${p100(a('el' + i))}.`;
+      case 'r': return `You have ${runes(a('myR'))} when your next turn starts.`;
       case 'p': return `You can also play ${nm(O(i))} this turn: that happens ${p100(a('pl' + i))}.`;
     }
   };
@@ -166,6 +169,7 @@ function because(G, seat, s, sug, you, hint) {
       case 'o': return `It lets ${foe} score at ${bf(G, i)} before your next turn ${p100(foeAt(i, b))}.`;
       case 'u': { const w = attacker(b), o = O(i); return `You lose ${twin(i)}${nm(o)} before your next turn ${p100(b('ml' + i))}.${w && b('oa0') + b('oa1') + b('oa2') > 0.4 && RB.might(G, O(w), 'att') >= might(i) ? ` ${nm(O(w))} attacks with ${RB.might(G, O(w), 'att')} might, and ${nm(o)} has ${might(i)}.` : ''}`; }
       case 'e': return `${theirs(i, 1)} stays on the board ${p100(1 - b('el' + i))}.`;
+      case 'r': { const j = you && you.t === 'move' && G.bfs[you.dest] && /When you conquer here[^.]*recycle (?:one|1) of your runes/i.test(plain(RV.card(G.bfs[you.dest].c).text)) ? bf(G, you.dest) : ''; return j ? `Taking ${j} makes you recycle a rune, so you have ${runes(b('myR'))} when your next turn starts.` : `It leaves you with ${runes(b('myR'))} when your next turn starts.`; }
       case 'p': { const e = RV.card(O(i).c).e || 0, r = spent && spent.runes; return r !== null && r !== undefined && r < e && spent.had >= e ? `It leaves you ${r || 'no'} ready rune${r === 1 ? '' : 's'}, and ${nm(O(i))} costs ${e}, so it stays in your hand this turn.` : `${nm(O(i))} stays in your hand this turn ${p100(1 - b('pl' + i))}.`; }
     }
   };
@@ -177,14 +181,14 @@ function because(G, seat, s, sug, you, hint) {
     out.first = why(G, seat, { [win]: m[win] }, hint)[0]; out.clear = true;
     if (d(i) >= 0.6 * Math.abs(m[win].a - m[win].b)) out.first = out.first.replace(/\.$/, `, mostly by scoring at ${bf(G, i)}.`);
   } else if (L.length) { out.first = lead(L[0]); rest = L.slice(1); }
-  else out.first = /^No single/.test(old[0]) ? 'No clear reason stands out: it came out ahead a little in several ways.' : old[0];
+  else out.first = /^No single/.test(old[0]) ? `No clear reason stands out: it came out ahead ${Math.abs(s.gap || s.lead || 0) >= 10 ? '' : 'a little '}in several ways.` : old[0];
   // units and cards that share a reason share a sentence
   const rates = (cs, f) => { const r = cs.map(f), lo = Math.min(...r), hi = Math.max(...r); return pct(lo) === pct(hi) ? p100(lo) : `${pct(lo).slice(0, -1)} to ${pct(hi)} of the time`; };
   const join = (cs, one1, many) => { const done = new Set(), xs = []; for (const c of cs) { if (done.has(c)) continue; const k = kind(c), same = 'uep'.includes(k) && !swaps(c) ? cs.filter(x => kind(x) === k && !swaps(x) && !done.has(x)).slice(0, 3) : [c]; same.forEach(x => done.add(x)); xs.push({ k, first: c, t: same.length > 1 ? many(k, group(same.map(x => O(id(x)))), same) : one1(c) }); } return xs; };
   for (const x of join(rest.filter(c => kind(c) !== 'u' || 1 - a('ml' + id(c)) >= 0.5), good, (k, n, cs) => k === 'u' ? `${n} are still in play when your next turn starts ${rates(cs, c => 1 - a('ml' + id(c)))}.` : k === 'e' ? `It gets ${n} off your opponent’s board by your next turn ${rates(cs, c => a('el' + id(c)))}.` : `You can also play ${n} this turn: that happens ${rates(cs, c => a('pl' + id(c)))}.`)) { const to = 'oe'.includes(x.k) ? out.stops : out.sets; if (to.length < 2) to.push(x.t); }
   const lock = you && sug ? shut(G, seat, sug, you, spent) : ''; if (lock) out.short.push(lock);
   const lost = join(rest.concat(L.length && !win ? [L[0]] : []).filter(c => !(swaps(c) && 'mno'.includes(kind(c)))), bad, (k, n, cs) => k === 'u' ? `You lose ${n} before your next turn ${rates(cs, c => b('ml' + id(c)))}.` : k === 'e' ? `${n} stay on your opponent’s board ${rates(cs, c => 1 - b('el' + id(c)))}.` : `${n} stay in your hand this turn ${rates(cs, c => 1 - b('pl' + id(c)))}.`);
-  for (const x of lost) { if (out.short.length >= 2) break; if (x.first === L[0] && out.short.length && x.k !== 'u' || x.k === 'p' && lock.includes(nm(O(id(x.first))))) continue; out.short.push(x.t); }
+  for (const x of lost) { if (out.short.length >= 2) break; if (x.first === L[0] && out.short.length && !'ur'.includes(x.k) || x.k === 'p' && lock.includes(nm(O(id(x.first))))) continue; out.short.push(x.t); }
   return out;
 }
 /* the parts under the one-line answer, each with its heading. other: the play it's set against, in a hint */
