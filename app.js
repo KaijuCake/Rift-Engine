@@ -3545,6 +3545,7 @@ const m3dMotion = () => m3dOn() && !RM();
 function m3dSpec(o) {
   const c = o && C_(o); if (!c || c.type !== 'U' || o.fd) return null;
   if (c.sup === 'Token' && c.name === 'Tentacle') return { url: 'models/units/tentacle.glb', spec: { scale: .85 } };
+  if (c.sup === 'Token' && c.name === 'Sand Soldier') return { url: 'models/units/sand-soldier.glb', spec: { atk: ['Attack1'], die: ['Death'] } }; // Dec 31: the model Ken sent, trimmed to idle, attack and death
   if (c.sup === 'Token' && c.name === 'Shadow Clone') return { url: 'models/zed.glb', spec: { ...CHAMPION_ANIMATIONS.zed, shadow: true } };
   const model = JUNGLE_MODELS.get(c.name);
   if (model) {
