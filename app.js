@@ -2041,7 +2041,7 @@ function runAnim(before, skip, replayDeaths = new Set()) {
 }
 /* an expanding ring where something lands, appears or dies */
 function ring(r, color, size) {
-  if (RM() || !r) return;
+  if (RM() || !r) return; if (RiftScenes.ok()) { RiftScenes.ripple(r, color, size); return; }
   const e = document.createElement('div'); e.className = 'ring'; e.style.setProperty('--rc', color);
   const d = Math.max(r.width, r.height) * (size || 1);
   Object.assign(e.style, { left: (r.left + r.width / 2 - d / 2) + 'px', top: (r.top + r.height / 2 - d / 2) + 'px', width: d + 'px', height: d + 'px' });
@@ -2742,10 +2742,10 @@ function rimSvg(w, h) {
 const RIM_SVG = {};
 function pitRims() {
   document.querySelectorAll('#app .bf.voidpit').forEach(el => {
-    const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
-    let r = el.querySelector(':scope > .pitrim'); const key = w + 'x' + h;
+    const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; const painted = RiftScenes.ok() && RiftVFX.has('rocks') && RiftVFX.has('shardburst');
+    let r = el.querySelector(':scope > .pitrim'); const key = w + 'x' + h + (painted ? 'p' : '');
     if (!r) { r = document.createElement('div'); r.className = 'pitrim'; el.insertBefore(r, el.querySelector(':scope > .half')); }
-    if (r.dataset.k !== key) { r.dataset.k = key; r.innerHTML = RIM_SVG[key] || (RIM_SVG[key] = rimSvg(w, h)); }
+    if (r.dataset.k !== key) { r.dataset.k = key; r.innerHTML = RIM_SVG[key] || (RIM_SVG[key] = painted ? `<img src="${RiftScenes.rim(w, h)}" alt="" draggable="false">` : rimSvg(w, h)); }
     const hold = (S.rimHold || 0) - Date.now();
     if (hold > 0 && r.animate && !r.dataset.held) { r.dataset.held = 1; r.animate([{ opacity: 0, transform: 'translateY(6%)' }, { opacity: 0, transform: 'translateY(6%)', offset: hold / (hold + 700) }, { opacity: 1, transform: 'none' }], { duration: hold + 700, easing: 'ease-out' }); }
   });
@@ -3014,7 +3014,8 @@ function burnFx(e, before, wait) {
 function runBurn(g, r) {
   try { sfxBurn(); } catch (er) { /* optional */ }
   const w = r.width, h = r.height, diag = Math.hypot(w, h), mid = center(r);
-  const sig = document.createElement('div'); sig.className = 'sigil'; const ss = w * 1.1;
+  const painted = RiftScenes.ok(); if (painted) RiftScenes.brand(r);
+  const sig = document.createElement('div'); sig.className = 'sigil'; const ss = w * 1.1; if (painted) sig.style.display = 'none';
   Object.assign(sig.style, { left: mid.x - ss / 2 + 'px', top: mid.y - ss / 2 + 'px', width: ss + 'px', height: ss + 'px' });
   sig.innerHTML = `<svg viewBox="-50 -50 100 100"><circle r="44" fill="none" stroke="#7ff4ff" stroke-width="2.4"/><circle r="37" fill="none" stroke="#36d8ff" stroke-width="1.4" stroke-dasharray="5 4"/>
     ${Array.from({ length: 8 }, (x, k) => `<path transform="rotate(${k * 45})" d="M0,-44 L3,-38 L0,-35 L-3,-38 Z" fill="#c8faff"/>`).join('')}

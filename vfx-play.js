@@ -158,9 +158,10 @@ const RiftScenes = (() => {
     for (const [dx, d] of k > .9 ? [[-.46, 60], [.46, 90], [-.2, 160], [.22, 200]] : [[-.36, 60], [.36, 100]]) art(p === 'frost' || p === 'gem' ? 'shardburst' : p === 'sea' ? 'splash' : p === 'fae' ? 'vines' : 'blaze', C(T.x + w * dx, T.y + w * .16), w * (p === 'frost' || p === 'gem' || p === 'sea' || p === 'fae' ? .72 : .36), 1050, p, { full: true, delay: d, ay: p === 'frost' || p === 'gem' ? .8 : p === 'sea' ? .84 : p === 'fae' ? .78 : 1, fps: p === 'frost' || p === 'gem' || p === 'sea' || p === 'fae' ? 0 : 17, sy: 1.15, grow1: .2, fout: .3 });
     if (p === 'storm' || p === 'arcane' || p === 'spirit' || k > .9) [0, 170, 380].slice(0, k > .9 ? 3 : 2).forEach((d, i) => later(() => { const b = C(T.x + (i - 1) * w * .5 + rnd(-20, 20), T.y + rnd(-20, 40)); pAdd({ shape: 'zap', pts: [C(b.x + rnd(-60, 60), -30), b], x: b.x, y: b.y, size: 6, life: 330, color: '#fff', pal: p, hold: 1.2, keep: true }); }, 40 + d));
     FX.rocks(T, Math.round((PHONE() ? 20 : 38) * k), { hue: rockHue, sp0: 90, sp1: 560, vz0: 420, vz1: 1150, r0: 3, r1: 11, stagger: .05 }); FX.embers(T, Math.round((PHONE() ? 34 : 70) * k), { pal: P.fire, sp0: 80, sp1: 520, g: -110, l0: .6, l1: 1.7, r0: 1.5, r1: 4 }); FX.dust(T, Math.round(8 * k), { rx: w * .2, ry: w * .1, sp0: 60, sp1: 240 });
-    return V.roar(T, P, name, { w: Math.min(innerWidth * (k > .9 ? 1.02 : .84), innerHeight * (k > .9 ? 1.12 : .72)), up: k > .9 ? 520 : 380, hold: k > .9 ? 700 : 340, onRoar(j, flip, W) { // its breath
-      const L = W * (k > .9 ? .62 : .46), an = flip > 0 ? Math.PI * .90 : Math.PI * .10; for (let i = 0; i < (k > .9 ? 5 : 3); i++) { const a = an + rnd(-.13, .13), b = C(j.x + Math.cos(a) * L, j.y + Math.sin(a) * L); art('comet', j, L * .34, 400, p, { full: true, path: [j, C((j.x + b.x) / 2, (j.y + b.y) / 2), b], along: true, dir0: a, ay: .55, w0: L * .10, fps: 20, ph: i * 2, fin: .05, fout: .5, delay: i * 85, halo: 1.5 }); }
-      art('hoop', j, W * 1.1, 520, p, { full: true, w0: W * .1, fin: 0, fout: .7 }); later(() => art('hoop', j, W * 1.5, 620, p, { full: true, w0: W * .1, fin: 0, fout: .7, a: .7 }), 130); FX.embers(j, Math.round((PHONE() ? 16 : 34) * k), { pal: P.fire, ang: an, spread: .5, sp0: 200, sp1: 900, g: -60, l0: .4, l1: 1, r0: 1.5, r1: 4 }); shake(document.querySelector('#app .table'), 520, k > .9 ? 10 : 5, 0); } });
+    return V.roar(T, P, name, { w: Math.min(innerWidth * (k > .9 ? 1.02 : .84), innerHeight * (k > .9 ? 1.12 : .72)), up: k > .9 ? 520 : 380, hold: k > .9 ? 700 : 340, onRoar(j, flip, W) { // its breath: a stream that widens and breaks up as it goes
+      const L = W * (k > .9 ? .66 : .5), an = flip > 0 ? Math.PI * .90 : Math.PI * .10, N = PHONE() ? 7 : k > .9 ? 15 : 9; art('halo', j, W * .5, 620, p, { full: true, add: true, fin: .05, fout: .6 });
+      for (let i = 0; i < N; i++) { const a = an + rnd(-.10, .10) * (1 + i / N), q = L * rnd(.82, 1.12), b = C(j.x + Math.cos(a) * q, j.y + Math.sin(a) * q); art('comet', j, L * rnd(.30, .46), 430, p, { full: true, path: [j, C((j.x + b.x) / 2, (j.y + b.y) / 2 - L * .03), b], along: true, dir0: a, ay: .55, w0: L * .08, fps: 22, ph: i * 3, fin: .03, fout: .45, delay: i * 38, halo: i % 3 ? 0 : 1.5, sx: i % 2 ? 1 : -1 }); }
+      art('hoop', j, W * 1.1, 480, p, { full: true, w0: W * .1, fin: 0, fout: .9, a: .7 }); later(() => art('hoop', j, W * 1.4, 520, p, { full: true, w0: W * .1, fin: 0, fout: .95, a: .45 }), 130); FX.embers(j, Math.round((PHONE() ? 16 : 34) * k), { pal: P.fire, ang: an, spread: .5, sp0: 200, sp1: 900, g: -60, l0: .4, l1: 1, r0: 1.5, r1: 4 }); shake(document.querySelector('#app .table'), 520, k > .9 ? 10 : 5, 0); } });
   }
 
   /* ---------------------------------------------------------------- Baron Nashor: the void opens around the middle of the table */
@@ -170,6 +171,23 @@ const RiftScenes = (() => {
   }
   function voidBurst(D, dst) { const w = Math.max(dst.width, dst.height * 1.6) * 1.5; if (V.has('limbs')) { art('limbs', C(D.x, D.y + w * .16), w * 1.05, 1900, 'void', { full: true, ay: .80, fin: .02, fout: .1 }); } art('halo', D, w * 2.6, 900, 'void', { full: true, add: true, fin: 0, fout: .9 }); art('rays', D, w * 2, 900, 'void', { full: true, add: true, w0: w * .4, fin: 0, vr: .012 }); art('shock', D, w * 1.9, 950, 'void', { full: true, fin: 0 }); later(() => art('shock', D, w * 2.8, 1200, 'void', { full: true, fin: 0, a: .8 }), 170); art('boom', C(D.x, D.y - w * .06), w * 1.15, 950, 'void', { full: true, fin: 0 }); [0, 150, 330].forEach(d => later(() => { const b = C(D.x + rnd(-w * .4, w * .4), D.y + rnd(-20, 40)); pAdd({ shape: 'zap', pts: [C(b.x + rnd(-80, 80), -30), b], x: b.x, y: b.y, size: 6, life: 330, color: '#fff', pal: 'void', hold: 1.2, keep: true }); }, 40 + d)); }
   function burrow(c, i) { art('swirl', c, 104 + i * 5, 620, 'void', { sy: .42, w0: 20, fin: .05, spin: .12 }); art('rocks', C(c.x + rnd(-24, 24), c.y + 8), rnd(24, 44), 560, 'rockvoid', { at: 4 + (Math.random() * 4 | 0), ay: .95, grow1: .3, fin: .05, fout: .3 }); if (i % 2) art('puff', c, 92, 620, '#4a3a66', { fin: 0 }); }
+
+  /* the stone round Baron Pit: a still painting, one canvas, made once for each size. Back row, sides, crystals, front row */
+  const RIMS = {};
+  function rim(w, h) {
+    const key = w + 'x' + h; if (RIMS[key]) return RIMS[key].toDataURL ? RIMS[key].toDataURL('image/webp', .9) : ''; const q = Math.min(2, window.devicePixelRatio || 1), pad = Math.round(h * .14), c = V.canvas('', Math.round(w * q), Math.round((h + pad) * q)), x = c.getContext('2d'); let sd = 4242; const R = (a, b) => { sd = (sd * 16807) % 2147483647; return a + sd / 2147483647 * (b - a); }; x.scale(q, q); x.translate(0, pad);
+    const rock = (px, py, s, ln) => V.put(x, 'rocks', 4 + (R(0, 3.99) | 0), 'rockvoid', px, py, s, { ay: .93, rot: ln || 0, sx: R(0, 1) < .5 ? 1 : -1, sy: R(1.05, 1.3) }), crys = (px, py, s, i) => { x.globalAlpha = .55; x.globalCompositeOperation = 'lighter'; V.put(x, 'halo', 0, 'void', px, py - s * .2, s * 1.5); x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; V.put(x, 'shardburst', i, 'void', px, py, s, { ay: .82 }); }, has = V.has('shardburst');
+    const n1 = Math.max(9, Math.round(w / 38)); for (let i = 0; i <= n1; i++) rock(i / n1 * w + R(-8, 8), h * .10 + R(0, h * .02), h * R(.15, .24), R(-.15, .15));
+    if (has) { crys(w * .055, h * .15, h * .30, 5); crys(w * .945, h * .15, h * .30, 5); }
+    for (const sx of [0, 1]) for (let k = 0; k < 4; k++) rock(sx ? w - R(0, w * .02) : R(0, w * .02), h * (.30 + k * .19), h * R(.15, .21), sx ? -.35 : .35);
+    if (has) { crys(w * .05, h * .99, h * .34, 5); crys(w * .95, h * .99, h * .34, 5); crys(w * .27, h * 1.0, h * .20, 5); crys(w * .77, h * 1.0, h * .20, 5); }
+    const n2 = Math.max(8, Math.round(w / 44)); for (let i = 0; i <= n2; i++) rock(i / n2 * w + R(-10, 10), h * 1.03 + R(0, h * .02), h * R(.15, .27), R(-.12, .12));
+    RIMS[key] = c; return rim(w, h);
+  }
+  /* a burnt card: a cold brand, then frost fire along its lower edge */
+  function brand(r) { const c = mid(r), w = Math.max(r.width, 46); ring(c, w * 2.3, 940, 'frost', { emb: 'c_void', from: 1.7 }); later(() => { for (const d of [-.3, .05, .34]) art('blaze', C(c.x + w * d, r.bottom + 4), w * rnd(.66, .9), 900, 'frost', { fps: 15, ph: rnd(0, 11) | 0, ay: 1, sy: 1.25, grow1: .25, fin: .05, fout: .4 }); }, 260); }
+  /* a plain ripple in one color (a buff, a small change on a card) */
+  function ripple(r, col, size) { const c = mid(r), d = Math.max(r.width, r.height) * (size || 1); art('halo', c, d * 1.9, 420, col, { add: true, a: .7, fin: 0, fout: .8 }); art('hoop', c, d * 1.35, 560, col, { w0: d * .35, fin: 0, fout: .7 }); }
 
   /* ---------------------------------------------------------------- champion model attacks */
   const FIGHT = {
@@ -181,5 +199,5 @@ const RiftScenes = (() => {
     cut(a, t, r) { art('slash', t, Math.max(r.width, 50) * 3.4, 320, 'gold', { rot: rnd(-.9, .9), ay: .36, fin: 0, fout: 0, span: 1.05 }); pSparks(t, 'gold', 9, { speed: 6, g: .12 }); },
   };
   const ok = () => !!S && V.on() && !RM();
-  return { use, ok, art, ring, hit, blow, arrive, death, wound, clash, flag, power, gate, landed, voidPit, voidBurst, burrow, SPELL, FIGHT, bits, strike };
+  return { use, ok, rim, brand, ripple, art, ring, hit, blow, arrive, death, wound, clash, flag, power, gate, landed, voidPit, voidBurst, burrow, SPELL, FIGHT, bits, strike };
 })();
