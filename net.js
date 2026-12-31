@@ -121,14 +121,87 @@ async function peerTransport(code, isHost) {
    Messages go to every reachable broker and are de-duplicated; payloads are AES-GCM encrypted with a key
    derived from the room code, so only people with the code can read them. */
 const BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
+let mqttLoading;
 function loadMqtt() {
   if (window.mqtt) return Promise.resolve();
-  return new Promise((res, rej) => {
+  if (mqttLoading) return mqttLoading;
+  return mqttLoading = new Promise((res, rej) => {
     const s = document.createElement('script');
     s.src = 'https://cdn.jsdelivr.net/npm/mqtt@5.16.1/dist/mqtt.min.js';
-    s.onload = res; s.onerror = () => rej(new Error('Could not load the networking library.'));
+    s.integrity = 'sha384-ilRYg/zm2XqUafLvBoGVk40UfNRnvUkYMy+e/JPo4YgsFR6X9Q3jYEkqFQXquX4r';
+    s.crossOrigin = 'anonymous';
+    s.onload = res;
+    s.onerror = () => { mqttLoading = null; rej(new Error('Could not load the networking library.')); };
     document.head.appendChild(s);
   });
+}
+// Public presence is separate from private rooms. Only random, short-lived
+// browser and tab identifiers cross the wire. No retained messages.
+async function watchOnline(report, signal) {
+  await loadMqtt();
+  if (signal.aborted) return;
+  const topic = 'rift-engine/presence/v1/' + location.host;
+  const tab = crypto.randomUUID(), storageKey = 'rift.presence';
+  const ttl = 75000;
+  let browser = crypto.randomUUID();
+  function refreshBrowser() {
+    const now = Date.now();
+    try {
+      const recent = JSON.parse(localStorage.getItem(storageKey));
+      if (recent?.expires > now && /^[a-f0-9-]{36}$/.test(recent.id)) browser = recent.id;
+      localStorage.setItem(storageKey, JSON.stringify({ id: browser, expires: now + ttl }));
+    } catch { /* With storage disabled this tab counts independently. */ }
+  }
+  refreshBrowser();
+  const links = [];
+  function update() {
+    const active = new Set(), cutoff = Date.now() - ttl;
+    for (const { peers } of links) {
+      for (const [id, peer] of peers) {
+        if (peer.last < cutoff) peers.delete(id);
+        else active.add(peer.browser);
+      }
+    }
+    // Require our own echo so a broken subscription never reads as one player.
+    report(links.some(link => link.peers.has(tab)) ? active.size : null);
+  }
+  for (const url of BROKERS.slice(0, 2)) {
+    const peers = new Map();
+    const client = window.mqtt.connect(url, {
+      clientId: 're_' + rid() + rid(), clean: true, keepalive: 30,
+      reconnectPeriod: 15000, connectTimeout: 9000, resubscribe: false,
+      will: { topic, payload: '-' + tab, qos: 0, retain: false }
+    });
+    const send = kind => { if (client.connected) client.publish(topic, kind + tab + browser); };
+    links.push({ client, peers, send });
+    client.on('error', () => {});
+    client.on('close', () => { peers.clear(); update(); });
+    client.on('connect', () => client.subscribe(topic, err => { if (!err) send('?'); }));
+    client.on('message', (channel, bytes) => {
+      if (channel !== topic || (bytes.length !== 73 && bytes.length !== 37)) return;
+      const msg = bytes.toString();
+      if (/^-[a-f0-9-]{36}$/.test(msg)) peers.delete(msg.slice(1));
+      else if (/^[?+][a-f0-9-]{72}$/.test(msg)) {
+        const id = msg.slice(1, 37);
+        const previous = peers.get(id);
+        peers.set(id, { browser: msg.slice(37), last: Date.now() });
+        if (msg[0] === '?' && id !== tab && (!previous || Date.now() - previous.last > 3000)) send('+');
+      } else return;
+      update();
+    });
+  }
+  function heartbeat() {
+    refreshBrowser();
+    for (const { send } of links) send('+');
+    update();
+  }
+  const timer = setInterval(heartbeat, 25000);
+  document.addEventListener('visibilitychange', heartbeat);
+  signal.addEventListener('abort', () => {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', heartbeat);
+    for (const { client } of links) client.end(true); // Broker sends the tab's last will.
+  }, { once: true });
 }
 async function roomKey(code) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode('rift-engine:' + code.toUpperCase()), 'PBKDF2', false, ['deriveKey']);
@@ -229,5 +302,5 @@ async function available() {
   if (window.claude && window.claude.use) { const r = await window.claude.use('room'); return r ? 'claude' : null; }
   return 'relay';
 }
-root.RiftNet = { open, available, newCode, pack, unpack };
+root.RiftNet = { open, available, newCode, pack, unpack, watchOnline };
 })(window);
