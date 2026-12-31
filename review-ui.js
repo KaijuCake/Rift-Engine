@@ -303,8 +303,9 @@ function verdictText(i) {
     if (r.grade === 'only') return 'This was the only real option, so there was nothing to choose.';
     if (r.grade === 'none') return 'There was nothing to compare here.';
     if (r.decided && r.mine) return 'The game was nearly decided, so nothing here changes much.';
-    if (r.grade === 'close') return 'Too close to call: several plays did about as well.';
+    if (r.grade === 'close' && !r.after) return 'Too close to call: several plays did about as well.';
     if (r.sure === 'same') return 'Nothing did better. The best other play led to the same results.';
+    if (r.mine && r.after) return `Fine, as long as “${r.after}” comes next.`;
     if (r.mine) return 'Nothing we tried did clearly better.';
     return '';
   }

@@ -285,11 +285,13 @@ const STYLES = [null, style2, style3];
 function playOn(G, o, r) {
   const stop = o.turns && hasModel(G) ? G.tn + o.turns : Infinity, cap = o.cap || 1500;
   const sure = hasModel(G); let k = 0, seen = G.tn;
-  let snap = o.snap || null;
+  let snap = o.snap || null, then = o.then || null; const tn0 = G.tn;
   while (G.win === null && k++ < cap) {
     if (snap && G.tn >= snap.tn && quiet(G)) { snap.f(G); snap = null; }
     if (G.tn >= stop && quiet(G)) return { win: null, G };
     if (sure && G.tn > seen && quiet(G)) { seen = G.tn; const w = winAt(G, o.seat === undefined ? G.turn : o.seat); if (w < 0.012 || w > 0.988) return { win: null, G }; } // as good as over
+    if (then && G.tn !== tn0) then = null;
+    if (then && G.turn === o.seat && quiet(G)) { const x = then; then = null; if (!RB.act(G, o.seat, x).err) continue; } // the seat's own next step, when it's given
     if (G.tn > 90) break;
     if (G.log.length > 60) G.log.length = 0;
     if (o.eps && r() < o.eps) {
@@ -381,7 +383,7 @@ function* study(job) {
   const fill = function* (list, from, to) {
     const on = list.filter(x => !x.bad);
     if (job.far) { const rows = yield { need: { as: on.map(x => x.a), from, to, base, run: Object.assign({}, run) } }; rows.forEach((row, k) => row.forEach((r, j) => { if (!on[j].bad) take(on[j], from + k, r); })); return; }
-    for (let w = from; w < to; w++) { for (const x of on) if (!x.bad) take(x, w, tryOption(Vs, seat, know, x.a, hash(base, w), run)); yield { runs }; }
+    for (let w = from; w < to; w++) { for (const x of on) if (!x.bad) take(x, w, tryOption(Vs, seat, know, x.a, hash(base, w), x.then ? Object.assign({ then: x.then }, run) : run)); yield { runs }; }
   };
   const mean = (x, a, b) => { let s = 0, n = 0; for (let i = a; i < b; i++) if (x.v[i] !== undefined) { s += x.v[i]; n++; } return n ? s / n : -1; };
   if (O.length === 1) {
@@ -401,6 +403,12 @@ function* study(job) {
   top.sort((a, b) => b.s - a.s);
   // 3. fresh worlds for the numbers that are shown: the played option against the best other ones
   let others = top.filter(x => !x.played).slice(0, pl ? 2 : 3); const fin = pl ? [pl, ...others] : others;
+  /* A play is only as costly as what it rules out. If the better play can still be made right after this one, the player gets
+     that line too, and the higher of the two counts: a missed move is then charged to the step that gave it up, not to
+     every card played before it. */
+  const main = !V0.pend && !V0.prio && !V0.sd && V0.turn === seat && V0.phase === 'main';
+  const then = pl && main && !['end', 'pass', 'answer'].includes(pl.a.t) ? others.filter(o => !['end', 'pass'].includes(o.a.t) && o.s > pl.s + 0.015).map(o => ({ a: pl.a, then: o.a, of: o, i: -1, v: [], played: false })) : [];
+  fin.push(...then);
   let done = f0;
   const same = (x, y) => { for (let i = 0; i < x.v.length; i++) if (x.v[i] !== undefined && y.v[i] !== undefined && Math.abs(x.v[i] - y.v[i]) > 1e-9) return false; return true; };
   run.measure = true; run.turns = rounds(cfg.finalTurns); const ferr = CUTERR(run.turns ? cfg.finalTurns : 0);
@@ -410,7 +418,7 @@ function* study(job) {
     const to = Math.min(done + chunk, f0 + cfg.final); yield* fill(fin, done, to); done = to;
     if (done - f0 >= 30 && late()) break;
     // an option that has fallen clearly behind the other one needs no more games
-    if (others.length > 1 && done - f0 >= 60) { const e = others.map(x => stats(x.v.slice(f0, done))), hi = e[0].m >= e[1].m ? 0 : 1, lo = others[1 - hi], d = stats(others[hi].v.slice(f0, done).map((v, i) => v - lo.v[f0 + i])); if (others.length === 2 && d.m > 1.6 * d.se && d.m > 0.02) { lo.out = done; lo.f = stats(lo.v.slice(f0, done)); others = [others[hi]]; fin.splice(fin.indexOf(lo), 1); } }
+    if (others.length > 1 && done - f0 >= 60) { const e = others.map(x => stats(x.v.slice(f0, done))), hi = e[0].m >= e[1].m ? 0 : 1, lo = others[1 - hi], d = stats(others[hi].v.slice(f0, done).map((v, i) => v - lo.v[f0 + i])); if (others.length === 2 && d.m > 1.6 * d.se && d.m > 0.02) { lo.out = done; lo.f = stats(lo.v.slice(f0, done)); others = [others[hi]]; fin.splice(fin.indexOf(lo), 1); const t = fin.findIndex(x => x.of === lo); if (t >= 0) fin.splice(t, 1); } }
     // stop early once it's settled either way
     if (pl && done - f0 >= 40) { const b = others[0]; const d = stats(b.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])); const mg = 100 * Z95 * d.se; if (100 * d.m + mg < 2 && others.every(o => { const e = stats(o.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])); return 100 * e.m + 196 * e.se < 2; })) break; }
   }
@@ -421,12 +429,14 @@ function* study(job) {
   for (const x of others.slice(1)) { const d = stats(x.v.slice(f0, done).map((v, i) => v - best.v[f0 + i])); if (d.m > 1.5 * d.se && d.m > 0.01) best = x; }
   const res = Object.assign(out, { runs, f: done - f0 });
   if (pl) {
-    const d = stats(best.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])), eq = same(best, pl);
+    let you = pl; for (const x of fin) if (x.of && !x.bad && x.f.n === pl.f.n && x.f.m > you.f.m) you = x; // the played option with its best next step
+    const d = stats(best.v.slice(f0, done).map((v, i) => v - you.v[f0 + i])), eq = same(best, you);
     const decided = Math.max(...fin.map(x => x.f.m)) < 0.05 || Math.min(...fin.map(x => x.f.m)) > 0.95;
     const vd = eq ? { gap: 0, lo: 0, hi: 0, raw: 0, se: 0, grade: 'best', sure: 'same' } : verdict({ m: d.m, se: Math.sqrt(d.se * d.se + ferr * ferr / 1e4) }, { decided });
     // the played option is as good as anything we found: no suggestion to make
     const mine = vd.grade === 'best' || vd.grade === 'close';
-    Object.assign(res, vd, { decided, win: pl.f.m + vd.gap / 100, winSe: pl.f.se, playedWin: pl.f.m, mine, best: best.i, why: mine ? null : contrast(best.x || [], pl.x || []) });
+    Object.assign(res, vd, { decided, win: you.f.m + vd.gap / 100, winSe: you.f.se, playedWin: you.f.m, mine, best: best.i, after: you !== pl ? you.of.i : null, saved: 100 * (you.f.m - pl.f.m), why: mine ? null : contrast(best.x || [], you.x || []) });
+    if (you !== pl) pl.f = you.f;
   } else {
     // a hint: no played option. How sure is the first over the second?
     const b = best, second = others.filter(x => x !== best)[0];

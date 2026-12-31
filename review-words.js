@@ -121,6 +121,8 @@ function words(job, s) {
   if (best && !out.mine) out.sug = Object.assign(say(best), { next: chain(job, best.a), a: best.a });
   if (s.why) out.why = why(G, seat, s.why, !job.played);
   out.notes = notes(G, seat);
+  // the play was fine because a better one could still follow it: name that one
+  const next = s.after !== null && s.after !== undefined && s.saved >= 3 && (s.opts || []).find(o => o.i === s.after); if (next) out.after = label(G, seat, next.a);
   return out;
 }
 /* one way a line can go on: the next few steps in a sample game */
