@@ -746,7 +746,7 @@ function safely(f, d) { try { const x = f(); return x === undefined ? d : x; } c
 function reviewSeats() {
   const G = S.G; if (!G) return [];
   if (S.net) return S.net.role === 'spec' ? [] : [S.net.seat];
-  return S.mode === 'watch' ? [] : S.mode === 'hot' ? G.P.map((p, i) => i) : [0];
+  return S.mode === 'watch' ? [] : S.mode === 'hot' ? G.P.map((p, i) => i).filter(i => !G.from || i === G.from.seat) : [0];
 }
 function reviewCtx() { return safely(() => ({ seats: reviewSeats(), online: !!S.net, guest: !!isGuest(), mode: S.mode, list: deckListOf }), { seats: [], guest: true, list: () => null }); }
 /* the cards a seat on this device started the game with. A guest's page has no full state, so it goes by the deck it brought,
@@ -766,8 +766,18 @@ function initReview() {
   const R = window.RiftReview; if (!R || !window.RV || !window.RVW) return;
   reviewOn = safely(() => { R.init({ RB, live: () => S.G, ctx: reviewCtx, cards: () => JSON.parse(cardsText), v: '', onEnd: loadRecent, onSaved: loadRecent }); return true; }, false);
   if (!reviewOn) return;
-  safely(() => { const U = window.RiftReviewUI; if (U && U.init) U.init({ RB, art: () => S.art, onClose: loadRecent }); });
+  safely(() => { const U = window.RiftReviewUI; if (U && U.init) U.init({ RB, art: () => S.art, onClose: loadRecent, onPlay: playOnFrom, unfinished: () => { const s = store.get('game', null); return !!(s && s.G && s.G.win === null); } }); });
   loadRecent();
+}
+/* "Play on from here" in a review: the position goes on the table with this person in their own seat and bots in the others.
+   G is one possible game that fits what they saw then (RV.world), so nothing in it was hidden knowledge. */
+function playOnFrom(G, rec) {
+  if (S.net) { toast('Leave the online room first.'); return; }
+  const seat = rec.seat; delete G.sim; G.gid = Math.floor(Math.random() * 2 ** 31); G.from = { seat };
+  G.bots = G.P.map((p, i) => i !== seat); G.names = G.P.map((p, i) => i === seat ? 'You' : rec.n > 2 ? `Bot ${i < seat ? i + 1 : i}` : 'Bot');
+  G.auto = G.P.map(() => S.autoPass); G.tsec = 0; G.clock = undefined; G.autoHold = true; G.plays = []; G.revs = []; G.vfx = [];
+  S.mode = seat ? 'hot' : 'bot'; S.match = null; S.G = G; S.undo = []; S.ustreak = { pi: -1, n: 0 }; S.picks = []; S.sel = []; S.selMode = false; S.lastManual = G.manualFlag || 0; S.me = seat; S.cover = false; S.coverFor = seat; S.chat = [];
+  gameOn(); nav('game'); loop(); toast('Your move. The hidden cards were dealt again.', 3500);
 }
 async function loadRecent() {
   try { const R = RVR(); if (!R) return; S.recent = await R.list(); if (S.view === 'play') { const el = $('#recent-games'); if (el) { const f = document.activeElement, id = f && el.contains(f) && f.dataset ? f.dataset.id : null; el.innerHTML = recentHtml(); if (id) { const b = [...el.querySelectorAll('button')].find(x => x.dataset.id === id); if (b) b.focus({ preventScroll: true }); } } } } catch (e) { console.warn('review:', e); }

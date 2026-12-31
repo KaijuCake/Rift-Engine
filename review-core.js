@@ -68,6 +68,10 @@ function world(V, seat, know, seed) {
       let pool = [];
       for (const c of gd ? gd.main : []) { const k = card(c).name, n = names.get(k) || 0; if (n > 0) names.set(k, n - 1); else pool.push(c); }
       mix(r, pool);
+      if (!known && seen.size) { // decks run most cards in threes, so a card that has shown up most likely has copies still to come
+        const more = []; for (const [c, n] of seen) { const z = r(); for (let k = n; k < (z < 0.75 ? 3 : z < 0.92 ? 2 : 1); k++) more.push(c); }
+        if (more.length) { pool = mix(r, more).slice(0, hid.length).concat(pool.filter(c => !seen.has(c))).slice(0, Math.max(hid.length, 1)); mix(r, pool); }
+      }
       for (let k = 0; pool.length < hid.length && k < 6; k++) pool = pool.concat(mix(r, (known ? known.main : guessDeck(L >= 0 ? L : cards().find(c => c.type === 'L').i, 61 + k).main).slice()));
       if (known && pool.length > hid.length) pool.length = Math.max(hid.length, pool.length);
       // face-down cards must have [Hidden]; then hands, then decks
@@ -91,7 +95,7 @@ function world(V, seat, know, seed) {
 
 /* ------------------------------------------------------------------ the options at a decision */
 const sig = (G, u) => { const o = G.O[u]; if (!o) return u; return [o.c, o.zone, o.bf, o.ctl, o.exh ? 1 : 0, o.dmg, o.buff, o.tmp, o.stun ? 1 : 0, o.fd ? u : 0, JSON.stringify(o.grant || {}), o.emp ? 1 : 0, o.att || '', inPlay(o) && all(G, x => x.att === u).length ? u : 0].join('/'); };
-const all = (G, f) => { const r = []; for (const u in G.O) if (f(G.O[u])) r.push(G.O[u]); return r; };
+const all = (G, f) => RB.live(G).filter(f); // everything that isn't in a deck
 function key(G, a) {
   const s = u => sig(G, u), us = a.uids ? a.uids.map(s).sort().join('+') : '';
   if (a.t === 'answer') return ['ans', us, a.auto ? 'auto' : '', a.choice, a.dest, a.first, a.order ? JSON.stringify(a.order) : '', a.recycle ? JSON.stringify(a.recycle) : ''].join('|');
@@ -177,15 +181,31 @@ function feats(G, me) {
 }
 /* the model's chance that seat me (whose turn just started) wins */
 function modelWin(G, me) {
-  let x = feats(G, me); const M = MODEL;
+  return net(MODEL, feats(G, me));
+}
+/* the same for games with three or four players: one seat's numbers, then its opponents (closest to winning first), then a
+   teammate. Read from any seat's side at the start of anyone's turn, so it also has whose turn is how far away. */
+function seatNums(G, q, from) {
+  const p = G.P[q]; let bm = 0, am = 0, u = 0, top = 0, rdy = 0, bf = 0, g = 0;
+  for (const o of all(G, o => inPlay(o) && o.ctl === q)) { if (o.fd || !isUnitCard(G, o)) { g++; continue; } const m = RB.might(G, o); u++; if (o.zone === 'bf') bm += m; else am += m; if (m > top) top = m; if (!o.exh) rdy += m; }
+  for (const b of G.bfs) if (b.ctrl === q) bf++;
+  return [needOf(G, q), bf, bm, am, u, top, rdy, p.runes.length, p.hand.length, g, (q - from + G.P.length) % G.P.length];
+}
+const SEATN = 11;
+function featsN(G, me) {
+  const from = G.turn, none = new Array(SEATN).fill(0), sn = q => seatNums(G, q, from), foe = [], pal = [];
+  G.P.forEach((p, q) => { if (q !== me) (RB.isEnemy(G, q, me) ? foe : pal).push(sn(q)); });
+  foe.sort((a, b) => a[0] - b[0] || (b[2] + b[3]) - (a[2] + a[3]));
+  return [].concat(sn(me), foe[0] || none, foe[1] || none, foe[2] || none, pal[0] || none, [G.P.length === 4 ? 1 : 0, pal.length, G.tn]);
+}
+function net(M, x) {
   x = x.map((v, i) => (v - M.mean[i]) / M.sd[i]);
-  for (let l = 0; l < M.W.length; l++) {
-    const W = M.W[l], b = M.b[l], y = new Array(b.length);
-    for (let j = 0; j < b.length; j++) { let s = b[j]; const w = W[j]; for (let i = 0; i < w.length; i++) s += w[i] * x[i]; y[j] = l < M.W.length - 1 ? Math.tanh(s) : s; }
-    x = y;
-  }
+  for (let l = 0; l < M.W.length; l++) { const W = M.W[l], b = M.b[l], y = new Array(b.length); for (let j = 0; j < b.length; j++) { let s = b[j]; const w = W[j]; for (let i = 0; i < w.length; i++) s += w[i] * x[i]; y[j] = l < M.W.length - 1 ? Math.tanh(s) : s; } x = y; }
   return 1 / (1 + Math.exp(-(x[0] * (M.a || 1) + (M.c || 0))));
 }
+/* the chance that seat's side wins, at the start of anyone's turn; which model depends on the number of players */
+const hasModel = G => !!MODEL && (G.P.length === 2 || !!MODEL.many);
+const winAt = (G, seat) => { if (G.P.length > 2) return net(MODEL.many, featsN(G, seat)); const w = modelWin(G, G.turn); return G.turn === seat ? w : 1 - w; };
 const quiet = G => G.phase === 'main' && !G.pend && !G.prio && !G.sd && !G.sdQ && !G.chain.length && !(G.q && G.q.length);
 /* The table's bots play every unit to their base before they move, and never defend what they hold. Lines judged only by
    players like that come out wrong, so the simulated games also use a second style: it attacks first, plays units where the
@@ -223,22 +243,62 @@ function style2(G, pi) {
   }
   return x;
 }
+/* A third, stronger style, tuned by playing thousands of games against the other two (docs/GAME_REVIEW.md). It wins a battlefield
+   with no might to spare if that's enough, sends units that can move between battlefields, piles onto a battlefield it
+   holds when an attack is coming, and gambles on an attack when the other side is about to win. */
+const isUnitCard = (G, o) => card(o.c).type === 'U' || !!o.oriU;
+const needOf = (G, q) => G.target - RB.teamScore(G, q);
+function attack3(G, pi) {
+  const pool = all(G, o => inPlay(o) && o.ctl === pi && !o.fd && !o.exh && isUnitCard(G, o) && (o.zone === 'base' || RB.kwOf(G, o, 'ganking')) && RB.moveOptions(G, pi, o.uid).length).sort((a, b) => RB.might(G, b, 'att') - RB.might(G, a, 'att'));
+  if (!pool.length) return null;
+  const late = G.P.some((p, q) => RB.isEnemy(G, q, pi) && needOf(G, q) <= 2);
+  const at = G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl !== pi).map(i => { const D = RB.unitsAt(G, i).filter(o => RB.isEnemy(G, o.ctl, pi)); return { i, D, d: D.reduce((s, o) => s + RB.might(G, o, 'def'), 0), held: G.bfs[i].ctrl !== null }; }).sort((a, b) => a.d - b.d);
+  for (const x of at) {
+    const can = pool.filter(o => o.bf !== x.i && RB.moveOptions(G, pi, o.uid).includes(x.i)); if (!can.length) continue;
+    if (!x.D.length) { const t = threat(G, x.i, pi), up = can.slice().reverse(), u = up.find(o => RB.might(G, o, 'def') >= t) || up[0]; return { t: 'move', uids: [u.uid], dest: x.i }; }
+    let sum = 0; const grp = []; for (const o of can) { grp.push(o.uid); sum += RB.might(G, o, 'att'); if (sum > x.d) break; }
+    if (sum > x.d) return { t: 'move', uids: grp, dest: x.i };
+    if (late && x.held && sum >= x.d * 0.6) return { t: 'move', uids: can.map(o => o.uid), dest: x.i };
+  }
+  return null;
+}
+function style3(G, pi) {
+  if (G.pend || G.prio || G.sd || G.turn !== pi || G.phase !== 'main') return null;
+  const atk = attack3(G, pi); if (atk) return atk;
+  const held = G.bfs.map((b, i) => i).filter(i => G.bfs[i].ctrl === pi), x = RB.botAction(G, pi); if (!held.length || !x) return x;
+  const gap = i => threat(G, i, pi) - guardOf(G, i, pi);
+  if (x.t === 'play' && x.dest === 'base' && !x.accel && card(G.O[x.uid].c).type === 'U') { // to where an attack is most likely to get through
+    const w = RB.playOptions(G, pi, x.uid).filter(o => held.includes(o.dest) && !o.hide && !o.accel && !!o.addl === !!x.addl && !o.repeat && gap(o.dest) >= 0).sort((a, b) => gap(b.dest) - gap(a.dest))[0];
+    if (w) return Object.assign({ t: 'play', uid: x.uid }, w);
+  }
+  if (x.t === 'end') for (const i of held.sort((a, b) => gap(b) - gap(a))) { // before the turn ends: spare units go and stand guard
+    let g = gap(i); if (g < 0) continue;
+    const us = all(G, o => o.zone === 'base' && o.ctl === pi && !o.fd && !o.exh && isUnitCard(G, o) && RB.moveOptions(G, pi, o.uid).includes(i)).sort((a, b) => RB.might(G, b) - RB.might(G, a)), pick = [];
+    for (const u of us) { pick.push(u.uid); g -= RB.might(G, u, 'def'); if (g < 0) break; }
+    if (pick.length) return { t: 'move', uids: pick, dest: i };
+  }
+  return x;
+}
+const MIX = [0.15, 0.15, 0.7]; // how often a side plays like the table's bot, the second style and the third
+const STYLES = [null, style2, style3];
 /* let the bots play G on. eps: how often a side strays from the bot's choice, so a line isn't judged on one exact reply */
 function playOn(G, o, r) {
-  const stop = o.turns && MODEL && G.P.length === 2 ? G.tn + o.turns : Infinity, cap = o.cap || 1500;
-  const sure = MODEL && G.P.length === 2; let k = 0, seen = G.tn;
-  let snap = o.snap || null;
+  const stop = o.turns && hasModel(G) ? G.tn + o.turns : Infinity, cap = o.cap || 1500;
+  const sure = hasModel(G); let k = 0, seen = G.tn;
+  let snap = o.snap || null, then = o.then || null; const tn0 = G.tn;
   while (G.win === null && k++ < cap) {
     if (snap && G.tn >= snap.tn && quiet(G)) { snap.f(G); snap = null; }
     if (G.tn >= stop && quiet(G)) return { win: null, G };
-    if (sure && G.tn > seen && quiet(G)) { seen = G.tn; const w = modelWin(G, G.turn); if (w < 0.012 || w > 0.988) return { win: null, G }; } // as good as over
+    if (sure && G.tn > seen && quiet(G)) { seen = G.tn; const w = winAt(G, o.seat === undefined ? G.turn : o.seat); if (w < 0.012 || w > 0.988) return { win: null, G }; } // as good as over
+    if (then && G.tn !== tn0) then = null;
+    if (then && G.turn === o.seat && quiet(G)) { const x = then; then = null; if (!RB.act(G, o.seat, x).err) continue; } // the seat's own next step, when it's given
     if (G.tn > 90) break;
     if (G.log.length > 60) G.log.length = 0;
     if (o.eps && r() < o.eps) {
       const a = RB.actor(G); if (a < 0) break;
       const xs = options(G, a); if (xs.length > 1) { const x = xs[Math.floor(r() * xs.length)]; if (!RB.act(G, a, x).err) continue; }
     }
-    if (o.style) { const a = RB.actor(G); if (a >= 0 && o.style[a]) { const x = style2(G, a); if (x && !RB.act(G, a, x).err) continue; } }
+    if (o.style) { const a = RB.actor(G); if (a >= 0 && o.style[a]) { const x = STYLES[+o.style[a]](G, a); if (x && !RB.act(G, a, x).err) continue; } }
     if (!RB.botStep(G)) break;
   }
   return { win: G.win, G };
@@ -246,7 +306,7 @@ function playOn(G, o, r) {
 function worth(res, seat) {
   const G = res.G;
   if (G.win !== null) return RB.isEnemy(G, G.win, seat) ? 0 : 1;
-  if (MODEL && G.P.length === 2 && quiet(G)) { const w = modelWin(G, G.turn); return G.turn === seat ? w : 1 - w; }
+  if (hasModel(G) && quiet(G)) return winAt(G, seat);
   // no result and no model: whoever is ahead, softly
   const mine = RB.teamScore(G, seat), best = Math.max(...G.P.map((p, q) => RB.isEnemy(G, q, seat) ? RB.teamScore(G, q) : -1));
   return 0.5 + Math.max(-0.45, Math.min(0.45, (mine - best) * 0.08));
@@ -257,7 +317,7 @@ function tryOption(Vs, seat, know, a, seed, o) {
   if (a) { const r = RB.act(G, seat, a); if (r && r.err) return { err: r.err }; }
   const b0 = o.measure ? [RB.teamScore(G, seat), oppScore(G, seat)] : null, s0 = o.measure ? o.from : null;
   let x = null; const snap = b0 ? { tn: G.tn + 3, f: H => { x = measure(H, seat, s0 || b0); } } : null; // counted a few turns on, while the choice still shows
-  const z = rng(hash(seed, 55)), res = playOn(G, Object.assign({ style: G.P.map(() => z() < 0.65) }, snap ? { snap } : {}, o), rng(hash(seed, 99))); // each side plays in one of the two styles, the same one for every option in this world
+  const z = rng(hash(seed, 55)), res = playOn(G, Object.assign({ seat, style: G.P.map(() => { const k = z(), m = o.mix || MIX; return k < m[0] ? 0 : k < m[0] + m[1] ? 1 : 2; }) }, snap ? { snap } : {}, o), rng(hash(seed, 99))); // each side plays in one of the three styles, the same one for every option in this world
   if (b0 && !x) x = measure(res.G, seat, s0 || b0);
   return { v: worth(res, seat), G: res.G, x };
 }
@@ -279,12 +339,17 @@ function contrast(A, B) {
 
 /* ------------------------------------------------------------------ comparing */
 /* Early looks stop after a few turns and trust the trained model, which is quick; the numbers that are shown come from games
-   played to the end, because stopping early was off by 5 to 9 points on the gap between two plays when we measured it
+   played to the end, because stopping early was off by 2 to 9 points on the gap between two plays when we measured it
    (docs/GAME_REVIEW.md). ferr is that measured error, in points, for final looks that do stop early (hints, slow devices). */
 const DEF = { eps: 0.08, look: 10, lookTurns: 3, keep: 4, mid: 20, midTurns: 6, final: 120, finalTurns: 0 };
-const CUTERR = t => (!t ? 0 : t <= 2 ? 12.5 : t === 3 ? 8.7 : t <= 5 ? 6.3 : 4.9);
+const CUTERR = t => (!t ? 0 : t <= 2 ? 12.5 : t === 3 ? 8.7 : t <= 5 ? 5.8 : t <= 7 ? 4.3 : t <= 9 ? 2.8 : 2.4);
 const Z95 = 1.96, Z90 = 1.645;
 function stats(xs) { const n = xs.length; let m = 0; for (const x of xs) m += x; m /= n || 1; let s = 0; for (const x of xs) s += (x - m) * (x - m); return { n, m, se: n > 1 ? Math.sqrt(s / (n - 1) / n) : 0.5 }; }
+/* the win chance that is shown. Simulated games are too sure of themselves near 0 and 100%: in 1,111 everyday and 1,333 strong
+   games, sides given under 10% won more often than that. Pulling the number a little toward even made it more accurate in both
+   (docs/GAME_REVIEW.md). Only the shown chance changes; grades and costs still compare the simulated games themselves. */
+const FAIR = 0.75;
+function fair(p, se, n) { const q = Math.min(1, Math.max(0, (p * n + 0.5) / (n + 1))), w = 1 / (1 + Math.pow((1 - q) / q, FAIR)); return { win: w, se: (se || 0) * Math.min(1.5, FAIR * w * (1 - w) / (q * (1 - q))) }; }
 /* grades by win chance lost (in points, 0-100). Cut-offs follow the ones chess sites use for win chance; a grade also
    needs the low end of the likely range to back it up, or it drops to the next one down. */
 const GRADES = [['blunder', 20, 10], ['mistake', 10, 5], ['inaccuracy', 5, 0]];
@@ -312,17 +377,18 @@ function* study(job) {
   const V0 = world(Vs, seat, know, 5); // for listing the options; everything they need is in plain sight for this seat
   V0.bots = V0.bots.map(() => true);
   const xs = options(V0, seat, job.played || null), t0 = Date.now(), base = hash(job.seed || 1, 31);
-  const duel = V0.P.length === 2 && !!MODEL, run = { turns: duel ? cfg.lookTurns : 0, eps: cfg.eps };
+  const cut = hasModel(V0), rounds = t => t && cut ? Math.round(t * V0.P.length / 2) : 0, run = { turns: rounds(cfg.lookTurns), eps: cfg.eps };
   run.from = [RB.teamScore(V0, seat), oppScore(V0, seat)];
   let O = xs.map((a, i) => ({ a, i, v: [], played: !!job.played && i === 0 }));
-  let runs = 0;
+  let runs = 0; const many = job.far || 1; // how many workers share the games
   const out = { n: xs.length, opts: [], runs: 0 };
   if (!O.length) return Object.assign(out, { grade: 'none' });
+  const take = (x, w, r) => { runs++; if (r.err) x.bad = r.err; else { x.v[w] = r.v; if (r.x) (x.x || (x.x = []))[w] = r.x; } };
+  // with job.far the games are played elsewhere: the caller gets what's needed and answers with one row of results per world
   const fill = function* (list, from, to) {
-    for (let w = from; w < to; w++) {
-      for (const x of list) { if (x.bad) continue; const r = tryOption(Vs, seat, know, x.a, hash(base, w), run); runs++; if (r.err) x.bad = r.err; else { x.v[w] = r.v; if (r.x) (x.x || (x.x = []))[w] = r.x; } }
-      yield { runs };
-    }
+    const on = list.filter(x => !x.bad);
+    if (job.far) { const rows = yield { need: { as: on.map(x => x.a), from, to, base, run: Object.assign({}, run) } }; rows.forEach((row, k) => row.forEach((r, j) => { if (!on[j].bad) take(on[j], from + k, r); })); return; }
+    for (let w = from; w < to; w++) { for (const x of on) if (!x.bad) take(x, w, tryOption(Vs, seat, know, x.a, hash(base, w), x.then ? Object.assign({ then: x.then }, run) : run)); yield { runs }; }
   };
   const mean = (x, a, b) => { let s = 0, n = 0; for (let i = a; i < b; i++) if (x.v[i] !== undefined) { s += x.v[i]; n++; } return n ? s / n : -1; };
   if (O.length === 1) {
@@ -335,23 +401,29 @@ function* study(job) {
   yield* fill(O, 0, look); O = O.filter(x => !x.bad);
   O.forEach(x => { x.s = mean(x, 0, look); });
   let top = O.slice().sort((a, b) => b.s - a.s).slice(0, Math.max(cfg.keep, 2)); const pl = O.find(x => x.played); if (pl && !top.includes(pl)) top.push(pl);
-  run.turns = duel ? cfg.midTurns : 0;
+  run.turns = rounds(cfg.midTurns);
   let f0 = look; const lateMid = () => cfg.ms && Date.now() - t0 > cfg.ms * 0.5;
-  while (f0 < look + cfg.mid && !(lateMid() && f0 >= look + 6)) { const to = Math.min(f0 + 6, look + cfg.mid); yield* fill(top, f0, to); f0 = to; }
+  while (f0 < look + cfg.mid && !(lateMid() && f0 >= look + 6)) { const to = Math.min(f0 + 6 * many, look + cfg.mid); yield* fill(top, f0, to); f0 = to; }
   top.forEach(x => { x.s = mean(x, look, f0); });
   top.sort((a, b) => b.s - a.s);
   // 3. fresh worlds for the numbers that are shown: the played option against the best other ones
   let others = top.filter(x => !x.played).slice(0, pl ? 2 : 3); const fin = pl ? [pl, ...others] : others;
+  /* A play is only as costly as what it rules out. If the better play can still be made right after this one, the player gets
+     that line too, and the higher of the two counts: a missed move is then charged to the step that gave it up, not to
+     every card played before it. */
+  const main = !V0.pend && !V0.prio && !V0.sd && V0.turn === seat && V0.phase === 'main';
+  const then = pl && main && !['end', 'pass', 'answer'].includes(pl.a.t) ? others.filter(o => !['end', 'pass'].includes(o.a.t) && o.s > pl.s + 0.015).map(o => ({ a: pl.a, then: o.a, of: o, i: -1, v: [], played: false })) : [];
+  fin.push(...then);
   let done = f0;
   const same = (x, y) => { for (let i = 0; i < x.v.length; i++) if (x.v[i] !== undefined && y.v[i] !== undefined && Math.abs(x.v[i] - y.v[i]) > 1e-9) return false; return true; };
-  run.measure = true; run.turns = duel ? cfg.finalTurns : 0; const ferr = CUTERR(run.turns);
+  run.measure = true; run.turns = rounds(cfg.finalTurns); const ferr = CUTERR(run.turns ? cfg.finalTurns : 0);
   const late = () => cfg.ms && Date.now() - t0 > cfg.ms;
-  const chunk = cfg.ms ? 10 : Math.max(20, Math.floor(cfg.final / 4));
+  const chunk = cfg.ms ? 10 * many : Math.max(20, Math.floor(cfg.final / 4));
   while (done < f0 + cfg.final) {
     const to = Math.min(done + chunk, f0 + cfg.final); yield* fill(fin, done, to); done = to;
-    if (done - f0 >= 30 && late()) break;
+    if (done - f0 >= 30 && late() && (done - f0 >= 60 || Date.now() - t0 > (cfg.max || cfg.ms))) break; // a slow device gets a little longer, so a clear lead can show
     // an option that has fallen clearly behind the other one needs no more games
-    if (others.length > 1 && done - f0 >= 60) { const e = others.map(x => stats(x.v.slice(f0, done))), hi = e[0].m >= e[1].m ? 0 : 1, lo = others[1 - hi], d = stats(others[hi].v.slice(f0, done).map((v, i) => v - lo.v[f0 + i])); if (others.length === 2 && d.m > 1.6 * d.se && d.m > 0.02) { lo.out = done; lo.f = stats(lo.v.slice(f0, done)); others = [others[hi]]; fin.splice(fin.indexOf(lo), 1); } }
+    if (others.length > 1 && done - f0 >= 60) { const e = others.map(x => stats(x.v.slice(f0, done))), hi = e[0].m >= e[1].m ? 0 : 1, lo = others[1 - hi], d = stats(others[hi].v.slice(f0, done).map((v, i) => v - lo.v[f0 + i])); if (others.length === 2 && d.m > 1.6 * d.se && d.m > 0.02) { lo.out = done; lo.f = stats(lo.v.slice(f0, done)); others = [others[hi]]; fin.splice(fin.indexOf(lo), 1); const t = fin.findIndex(x => x.of === lo); if (t >= 0) fin.splice(t, 1); } }
     // stop early once it's settled either way
     if (pl && done - f0 >= 40) { const b = others[0]; const d = stats(b.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])); const mg = 100 * Z95 * d.se; if (100 * d.m + mg < 2 && others.every(o => { const e = stats(o.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])); return 100 * e.m + 196 * e.se < 2; })) break; }
   }
@@ -362,23 +434,32 @@ function* study(job) {
   for (const x of others.slice(1)) { const d = stats(x.v.slice(f0, done).map((v, i) => v - best.v[f0 + i])); if (d.m > 1.5 * d.se && d.m > 0.01) best = x; }
   const res = Object.assign(out, { runs, f: done - f0 });
   if (pl) {
-    const d = stats(best.v.slice(f0, done).map((v, i) => v - pl.v[f0 + i])), eq = same(best, pl);
+    let you = pl; for (const x of fin) if (x.of && !x.bad && x.f.n === pl.f.n && x.f.m > you.f.m) you = x; // the played option with its best next step
+    const d = stats(best.v.slice(f0, done).map((v, i) => v - you.v[f0 + i])), eq = same(best, you);
     const decided = Math.max(...fin.map(x => x.f.m)) < 0.05 || Math.min(...fin.map(x => x.f.m)) > 0.95;
     const vd = eq ? { gap: 0, lo: 0, hi: 0, raw: 0, se: 0, grade: 'best', sure: 'same' } : verdict({ m: d.m, se: Math.sqrt(d.se * d.se + ferr * ferr / 1e4) }, { decided });
     // the played option is as good as anything we found: no suggestion to make
     const mine = vd.grade === 'best' || vd.grade === 'close';
-    Object.assign(res, vd, { decided, win: pl.f.m + vd.gap / 100, winSe: pl.f.se, playedWin: pl.f.m, mine, best: best.i, why: mine ? null : contrast(best.x || [], pl.x || []) });
+    Object.assign(res, vd, { decided, win: you.f.m + vd.gap / 100, winSe: you.f.se, playedWin: you.f.m, mine, best: best.i, after: you !== pl ? you.of.i : null, saved: 100 * (you.f.m - pl.f.m), why: mine ? null : contrast(best.x || [], you.x || []) });
+    if (you !== pl) pl.f = you.f;
   } else {
     // a hint: no played option. How sure is the first over the second?
     const b = best, second = others.filter(x => x !== best)[0];
     const d = second ? stats(b.v.slice(f0, done).map((v, i) => v - second.v[f0 + i])) : { m: 0, se: 0.5 };
+    // a hint may lean on less than a grade needs: leads of 4 points or more that weren't certain yet were real 20 of 22 times (docs/GAME_REVIEW.md)
     const eq = second && same(b, second); d.se = Math.sqrt(d.se * d.se + ferr * ferr / 1e4);
-    Object.assign(res, { win: b.f.m, winSe: b.f.se, best: b.i, lead: 100 * d.m, leadSe: 100 * d.se, sure: eq ? 'same' : d.m > Z95 * d.se && d.m >= 0.03 ? 'clear' : d.m > Z90 * d.se && d.m >= 0.015 ? 'lean' : 'close', why: second ? contrast(best.x || [], second.x || []) : null });
+    Object.assign(res, { win: b.f.m, winSe: b.f.se, best: b.i, lead: 100 * d.m, leadSe: 100 * d.se, sure: eq ? 'same' : d.m > Z95 * d.se && d.m >= 0.03 ? 'clear' : d.m > Z90 * d.se && d.m >= 0.015 || d.m > d.se && d.m >= 0.04 ? 'lean' : 'close', why: second ? contrast(best.x || [], second.x || []) : null });
   }
   const rank = O.slice().sort((x, y) => (y.f ? y.f.m : y.s) - (x.f ? x.f.m : x.s));
   res.opts = rank.map(x => ({ a: x.a, i: x.i, played: x.played, best: x === best, m: x.f ? x.f.m : x.s, se: x.f ? x.f.se : null, final: !!x.f }));
   res.runs = runs; res.ms = Date.now() - t0;
   return res;
+}
+/* the games one worker plays for a study that is shared out: rows of { v, x } or { err }, one row per world */
+function batch(job, n) {
+  const Vs = typeof job.V === 'string' ? job.V : JSON.stringify(job.V), out = [];
+  for (let w = n.from; w < n.to; w++) out.push(n.as.map(a => { const r = tryOption(Vs, job.seat, job.know, a, hash(n.base, w), n.run); return r.err ? { err: r.err } : { v: r.v, x: r.x }; }));
+  return out;
 }
 function studyNow(job) { const g = study(job); let r; do { r = g.next(); } while (!r.done); return r.value; }
 
@@ -394,6 +475,6 @@ function follow(job, a, n) {
   return steps;
 }
 
-const API = { init, style2, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, hasModel: () => !!MODEL };
+const API = { init, MIX, style2, style3, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, featsN, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, batch, fair, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, winAt, hasModel: () => !!MODEL };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RV = API;
 })(typeof self !== 'undefined' ? self : globalThis);

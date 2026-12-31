@@ -143,6 +143,18 @@ UI.init({ RB, RR, RV, W: RVW, onClose: x => closed.push(x.id) });
     UI.openRec(rc); await wait(30); key('End'); const mats = $$('.rvw-ops .rvw-p').length, b = txt(r('board')); let od = 0; for (let k = 0; k < 90; k++) { if (bad.test(txt($('.rvw')).replace(/[–—]/g, ''))) od++; key('ArrowLeft'); }
     ok(mats === n - 1 && !od && !/Ann/.test(txt($('.rvw-ops'))) && /You/.test(b), `${n} players: every other player has a side (${txt($('.rvw-head p b'))})`); UI.close();
   }
+  /* what the costly plays have in common, playing on from a position, and the phone's back button */
+  { const tick = () => wait(40); let got = null; UI.close(); await tick(); UI.init({ RB, RR, RV, W: RVW, onClose: x => closed.push(x.id), onPlay: (G, rc) => { got = { G, rc }; }, unfinished: () => true });
+    const x = fixture(), len0 = w.history.length; UI.openRec(x); await tick();
+    ok(vis(r('hab')) && r('habL').children.length > 0 && [...r('habL').children].every(li => /^You|^The right card|^Your opening|^Choices/.test(txt(li)) && /\(\d+ plays?/.test(txt(li))), 'the summary says where the cost came from: ' + [...r('habL').children].map(txt).join(' / '));
+    ok(!vis(r('playon')), 'no "Play on from here" at the setup step'); click('.rvw-jump'); ok(vis(r('playon')), 'a play of yours has "Play on from here"');
+    click(r('playon')); ok(/dealt again at random/.test(txt($('.rvw-dlg'))) && /replaces your unfinished game/.test(txt($('.rvw-dlg'))), 'it says what happens first, and that an unfinished game is replaced');
+    w.history.back(); await tick(); await tick(); ok(!$('.rvw-dlg') && !!$('.rvw'), 'Back closes the window on top first'); w.history.back(); await tick(); await tick(); ok(!$('.rvw'), 'and then the review');
+    UI.openRec(fixture()); await tick(); click($('.rvw-hb [data-rvw="close"]')); await tick(); await tick(); ok(!$('.rvw') && w.history.length <= len0 + 1, 'Close takes the history entry out again'); w.dispatchEvent(new w.PopStateEvent('popstate')); await tick(); ok(!$('.rvw'), 'a later Back does nothing here');
+    UI.openRec(fixture()); await tick(); click('.rvw-jump'); const before = x.steps[at() - 1]; click(r('playon')); click('[data-rvw="playgo"]'); await tick();
+    const hid = RB.hiddenIdx(), V = RV.unpack(before.V); ok(got && !$('.rvw') && got.G.tn === before.tn && RB.actor(got.G) === got.rc.seat && Object.values(got.G.O).every(o => o.c !== hid), 'Start hands over a full game at that turn, with every hidden card dealt');
+    ok(got && Object.keys(V.O).every(u => V.O[u].c === hid || got.G.O[u].c === V.O[u].c) && !RB.act(got.G, got.rc.seat, before.a).err, 'the cards you saw are where they were, and your play is legal there');
+    UI.init({ RB, RR, RV, W: RVW, onClose: x => closed.push(x.id) }); UI.openRec(fixture()); await tick(); }
   /* a phone: the verdict sits over the board, and goes back beside it on a wide screen */
   { const mm = w.matchMedia, set = on => { w.matchMedia = q => ({ matches: on && /max-width:759px/.test(q), addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }); };
     set(true); UI.openRec(fixture()); await wait(30); ok(r('dec').nextElementSibling === r('boardS'), 'phone: your play and the better one come before the board'); key('m'); ok(txt(r('grade')), 'phone: the grade still fills in'); UI.close();

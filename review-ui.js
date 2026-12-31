@@ -202,7 +202,7 @@ function frame(id) {
   <header class="rvw-head"><h2 id="${id}t">Game review</h2><p><b>${esc(outcome(rec))}</b> ${esc(legends)}</p><div class="rvw-hb">${btn('guide', 'Grade guide')}${btn('close', 'Close')}</div></header>
   <section class="rvw-sum" aria-labelledby="${id}sh"><div class="rtop"><h3 id="${id}sh"><button type="button" class="rvw-tog" data-rvw="sum" aria-expanded="true" aria-controls="${id}sb"><span data-r="sumT">Plays to look at</span></button></h3>
     <div class="rvw-prog" data-r="prog" hidden><label for="${id}pg" data-r="progT">Getting ready</label><progress id="${id}pg" data-r="progB" max="1" value="0"></progress></div><p class="ok" data-r="sumOk"></p></div>
-    <div class="body" id="${id}sb" data-r="sumB"><ul class="rvw-jumps" aria-label="Costliest plays" data-r="jumps" hidden>${'<li hidden><button type="button" class="rvw-jump" data-rvw="go"></button></li>'.repeat(3)}</ul><p class="rvw-msg" data-r="sumMsg" hidden></p><ul class="rvw-counts" aria-label="Plays per grade" data-r="counts">${GRADES.map(g => `<li data-g="${g}">${badge(g, 0)}</li>`).join('')}</ul></div></section>
+    <div class="body" id="${id}sb" data-r="sumB"><ul class="rvw-jumps" aria-label="Costliest plays" data-r="jumps" hidden>${'<li hidden><button type="button" class="rvw-jump" data-rvw="go"></button></li>'.repeat(3)}</ul><p class="rvw-msg" data-r="sumMsg" hidden></p><div class="rvw-hab" data-r="hab" hidden><h4>Where the cost came from</h4><ul data-r="habL"></ul></div><ul class="rvw-counts" aria-label="Plays per grade" data-r="counts">${GRADES.map(g => `<li data-g="${g}">${badge(g, 0)}</li>`).join('')}</ul></div></section>
   <section class="rvw-board" aria-labelledby="${id}bh" tabindex="-1" data-r="boardS"><h3 class="rvw-sr" id="${id}bh" data-r="boardH">Board</h3><div data-r="board"></div></section>
   <div class="rvw-panel" data-r="panel">
     <section class="rvw-win" aria-labelledby="${id}wh"><div class="rtop"><h3 id="${id}wh">Win chance</h3>${btn('table', 'Show as table', ` aria-expanded="false" aria-controls="${id}tb" data-r="tabBtn"`)}</div>
@@ -210,7 +210,7 @@ function frame(id) {
       <div class="rvw-graph" data-r="graph" data-rvw="graph" role="slider" tabindex="0" aria-label="Place in the game" aria-valuemin="1"></div>
       <div class="rvw-tbl" id="${id}tb" data-r="tbl" tabindex="0" role="region" aria-label="Win chance as a table" hidden></div></section>
     <section class="rvw-dec" data-r="dec" aria-labelledby="${id}dh"><div class="rtop"><p class="when" data-r="when"></p><span data-r="grade"></span></div><h3 id="${id}dh"><span class="lbl" data-r="lbl"></span> <span data-r="play"></span></h3>
-      <p class="sug" data-r="sug" hidden></p><div class="ft"><p class="cost" data-r="cost" hidden></p>${btn('full', 'Full decision', ' data-r="full" hidden')}</div><p class="say" data-r="say" hidden></p><ul class="lines" data-r="lines" aria-label="What happened" hidden></ul></section>
+      <p class="sug" data-r="sug" hidden></p><div class="ft"><p class="cost" data-r="cost" hidden></p>${btn('full', 'Full decision', ' data-r="full" hidden')}${btn('playon', 'Play on from here', ' data-r="playon" hidden')}</div><p class="say" data-r="say" hidden></p><ul class="lines" data-r="lines" aria-label="What happened" hidden></ul></section>
     <section class="rvw-time" data-r="time" aria-labelledby="${id}th"><h3 id="${id}th">Timeline</h3><ol class="rvw-tl" data-r="tl">${timeline(id)}</ol>
       <details class="rvw-keys"><summary>Keys</summary><dl><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next step</dd></div><div><dt><kbd>Shift</kbd> with an arrow key</dt><dd>Previous or next turn</dd></div><div><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Start or end of the game</dd></div><div><dt><kbd>M</kbd></dt><dd>Next play to look at</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close</dd></div></dl></details></section>
   </div></div>
@@ -303,8 +303,9 @@ function verdictText(i) {
     if (r.grade === 'only') return 'This was the only real option, so there was nothing to choose.';
     if (r.grade === 'none') return 'There was nothing to compare here.';
     if (r.decided && r.mine) return 'The game was nearly decided, so nothing here changes much.';
-    if (r.grade === 'close') return 'Too close to call: several plays did about as well.';
+    if (r.grade === 'close' && !r.after) return 'Too close to call: several plays did about as well.';
     if (r.sure === 'same') return 'Nothing did better. The best other play led to the same results.';
+    if (r.mine && r.after) return `Fine, as long as “${r.after}” comes next.`;
     if (r.mine) return 'Nothing we tried did clearly better.';
     return '';
   }
@@ -321,7 +322,7 @@ function drawDecision() {
   const $ = st.$, i = st.cur, s = steps()[i];
   if (!s) {
     $.when.textContent = 'Game over'; $.lbl.textContent = ''; $.play.textContent = outcome(st.rec); $.grade.innerHTML = '';
-    say('sug', ''); say('cost', ''); say('say', 'This is the final position.'); say('lines', ''); $.full.hidden = true; return;
+    say('sug', ''); say('cost', ''); say('say', 'This is the final position.'); say('lines', ''); $.full.hidden = $.playon.hidden = true; return;
   }
   const r = s.r, sug = r && r.sug, c = sug && costText(r);
   $.when.textContent = when(i); $.grade.innerHTML = r ? badge(r.grade) : '';
@@ -333,7 +334,7 @@ function drawDecision() {
   const own = s.mine && ['You ', `${st.rec.names[s.pi]} `].map(n => l => l.startsWith(n) && /^(?:plays?|moves?|hides?|keeps?|mulligans?|discards?|chooses?|pass(?:es)?)\b/.test(l.slice(n.length)));
   const ls = (s.lines || []).filter(l => !/^\s*[—–-]/.test(l.t)).map(l => logText(l.t)).filter(t => !t.startsWith(T(s)) && !(own && own.some(f => f(t)))); // not the play itself again
   say('lines', sug ? '' : ls.slice(0, r ? 3 : 5).map(t => `<li>${esc(t)}</li>`).join(''));
-  $.full.hidden = !(r && r.opts && r.opts.length > 1);
+  $.full.hidden = !(r && r.opts && r.opts.length > 1); $.playon.hidden = !canPlayOn(i);
 }
 function drawWin() {
   const $ = st.$, i = st.cur, s = steps()[i];
@@ -367,6 +368,26 @@ function turnTo(d) {
 }
 function nextBad() { const xs = steps().map((s, i) => s.r && BAD.includes(s.r.grade) ? i : -1).filter(i => i >= 0); if (!xs.length || xs.length === 1 && xs[0] === st.cur) return null; const n = xs.find(i => i > st.cur); return n === undefined ? xs[0] : n; }
 
+/* ------------------------------------------------------------------ what the costly plays have in common */
+/* sorts a costly play by what was done and what would have been better, both read off the two actions themselves */
+function habit(s) {
+  const a = s.a, b = s.r.sug && s.r.sug.a; if (!a || !b) return null;
+  const resp = s.ph === 'Showdown' || s.ph === 'Response', atk = x => x.t === 'move' && x.dest !== 'base';
+  if (s.ph === 'Opening hand') return 'Your opening hand: another swap was better';
+  if (a.t === 'answer') return 'Choices on a card: another pick was better';
+  if (resp) return a.t === 'pass' ? 'You passed when a response was better' : b.t === 'pass' ? 'You used a response that was better saved' : 'You responded, but another response was better';
+  if (a.t === 'end') return atk(b) ? 'You ended the turn with a better move left' : b.t === 'move' ? 'You ended the turn with units better off at base' : 'You ended the turn with a better play left';
+  if (a.t === 'move') return b.t === 'move' ? 'You moved, but other units or another place was better' : b.t === 'end' ? 'You moved when holding back was better' : 'You moved before a play that was better first';
+  if (a.t === 'play' && b.t === 'play' && a.uid === b.uid) return 'The right card, but in another place or way';
+  if (b.t === 'move') return 'You used a card when moving first was better';
+  if (b.t === 'end') return 'You used a card that was better saved';
+  return 'You used one card when another was better';
+}
+function habits() {
+  const m = new Map(); steps().forEach((s, i) => { if (!s.r || !BAD.includes(s.r.grade)) return; const t = habit(s); if (!t) return; const x = m.get(t) || { t, n: 0, c: 0, i }; x.n++; if (s.r.gap > (steps()[x.i].r.gap || 0)) x.i = i; x.c += s.r.gap; m.set(t, x); });
+  return [...m.values()].sort((a, b) => b.c - a.c);
+}
+
 /* ------------------------------------------------------------------ the summary and the analysis */
 function drawSummary() {
   const $ = st.$, sum = summary(), c = sum.c, bad = c.inaccuracy + c.mistake + c.blunder, done = st.rec.done || st.over, fine = c.best + c.close;
@@ -379,6 +400,8 @@ function drawSummary() {
   });
   for (const g of GRADES) $.counts.querySelector(`[data-g="${g}"]`).innerHTML = badge(g, c[g]);
   $.counts.hidden = !sum.n;
+  const hb = done && bad > 1 ? habits().slice(0, 3) : []; $.hab.hidden = !hb.length;
+  $.habL.innerHTML = hb.map(x => `<li>${esc(x.t)} <span>(${plural(x.n, 'play')}${x.n > 1 ? ', costliest on' : ' on'} ${steps()[x.i].tn ? `turn ${steps()[x.i].tn}` : 'the opening hand'})</span></li>`).join('');
   const errs = st.gr.filter(i => steps()[i].err && !steps()[i].r).length;
   $.sumOk.textContent = !done || !sum.n ? '' : `For ${fine} of ${plural(sum.n, 'graded play')}, nothing we tried did clearly better.`;
   const msg = st.broken || errs && errs === st.gr.length ? 'The review couldn’t run on this device, so there are no new grades. You can still step through the whole game.'
@@ -458,7 +481,7 @@ function openGuide() {
     <section><h3>What a point of win chance is</h3><p>If the top play wins 60 of 100 simulated games and your play wins 53, your play cost 7 points of win chance.</p></section>
     <section><h3>What we judge</h3><p>Each play is judged on what you could see at the time. Cards you couldn’t see are filled in with guesses, many times over. A lucky or unlucky draw later on doesn’t change a grade, and hidden cards stay hidden in this review.</p></section>
     <section><h3>When we hold a grade back</h3><ul class="why"><li>A low grade needs clear evidence. Without it, the play gets a milder grade.</li><li>When a game is almost decided, Inaccuracy is the lowest grade a play can get.</li><li>When there was only one option, there is no grade.</li></ul></section>
-    <section><h3>How far to trust it</h3><p>Every number here is an estimate from simulated games played by Rift Engine’s bots. They can miss long-term plans, bluffs and reads on your opponent. Use a grade as a reason to look again.</p></section>`, { key: 'guide', cls: 'guide' });
+    <section><h3>How far to trust it</h3><p>Every number here is an estimate from simulated games played by Rift Engine’s bots. In a two-player game, the win chance is pulled a little toward even, because simulated games are too sure near 0% and 100%. The bots can miss long-term plans, bluffs and reads on your opponent. Use a grade as a reason to look again.</p></section>`, { key: 'guide', cls: 'guide' });
 }
 const TYPE = { U: 'Unit', S: 'Spell', G: 'Gear', L: 'Legend', B: 'Battlefield', R: 'Rune' };
 function openCard(ci, extra) {
@@ -475,7 +498,7 @@ function onClick(e) {
   const b = t.closest && t.closest('[data-rvw]'); if (!b || !st.el.contains(b)) return; if (b.getAttribute('aria-disabled') === 'true') return;
   const d = b.dataset;
   switch (d.rvw) {
-    case 'close': close(); return; case 'pop': pop(); return; case 'guide': openGuide(); return; case 'full': openFull(); return;
+    case 'close': close(); return; case 'pop': pop(); return; case 'guide': openGuide(); return; case 'full': openFull(); return; case 'playon': askPlayOn(); return; case 'playgo': playOn(); return;
     case 'prev': go(st.cur - 1); return; case 'next': go(st.cur + 1); return; case 'pturn': go(turnTo(-1)); return; case 'nturn': go(turnTo(1)); return; case 'nbad': go(nextBad()); return;
     case 'graph': graphClick(e); return;
     case 'go': {
@@ -514,7 +537,32 @@ function onImg(e) { // a picture that won't load: try the full-size one, then sh
   st.noImg.add(im.dataset.raw); im.remove();
 }
 
+/* ------------------------------------------------------------------ playing on from a position */
+/* only from the player's own choices: there the board waits for them, and their view holds all they need */
+function canPlayOn(i) { const s = steps()[i]; return !!(O.onPlay && s && s.mine && s.a && !s.auto && s.a.t !== 'manual' && s.V && !['Setup', 'Opening hand'].includes(s.ph)); }
+function askPlayOn() {
+  const s = steps()[st.cur], sug = s.r && s.r.sug, old = O.unfinished && O.unfinished();
+  push('Play on from here', `<p>You take over your side at ${s.tn ? `turn ${s.tn}` : 'this point'}, and ${st.rec.n > 2 ? 'bots play' : 'a bot plays'} the other side${st.rec.n > 2 ? 's' : ''}.</p><p>The cards you couldn’t see are dealt again at random, so it won’t go exactly the same way.</p>${sug ? `<p>Suggested play: <b>${esc(sug.t)}</b></p>` : ''}${old ? '<p><b>This replaces your unfinished game.</b></p>' : ''}`, { cls: 'small', foot: btn('playgo', 'Start playing', ' data-main') });
+}
+function playOn() {
+  const s = steps()[st.cur], rec = st.rec; let G = null;
+  try { G = RV.world(s.V, rec.seat, { lists: rec.list ? { [rec.seat]: rec.list } : {} }, Math.floor(Math.random() * 2 ** 31)); } catch (e) { /* a damaged step */ }
+  if (!G) return; close(true); if (entry) { entry = false; leaving = true; hist(h => h.back()); }
+  O.onPlay(G, rec);
+}
+
 /* ------------------------------------------------------------------ open and close */
+/* the phone's back button (or swipe) closes what's on top: first a window, then the review. One history entry stands for
+   the open review; closing it any other way takes that entry back out. */
+let entry = false, leaving = false;
+const hist = f => { try { f(root.history); } catch (e) { /* no history here: the Close button still works */ } };
+const enter = () => hist(h => { h.pushState({ rvw: 1 }, ''); entry = true; });
+function onBack() {
+  if (leaving) { leaving = false; if (st && !entry) enter(); return; }
+  if (!entry) return; entry = false; if (!st) return;
+  if (st.dlg.length) { pop(); enter(); } else close();
+}
+if (root.addEventListener) root.addEventListener('popstate', onBack);
 async function open(id) { ready(); const from = D().activeElement, rec = await RR.load(id); if (!rec) return false; openRec(rec, from); return true; }
 function openRec(rec, from) {
   ready(); if (st) close(true);
@@ -530,7 +578,7 @@ function openRec(rec, from) {
   steps().forEach((s, i) => { if (s.r && BAD.includes(s.r.grade)) patchRow(i); });
   settle(); drawGraph(); drawBoard(); drawDecision(); drawWin(); drawNav(); drawSummary(); markRow(-1);
   if (root.ResizeObserver) { let w = 0; st.ro = new root.ResizeObserver(() => { const n = $.graph.clientWidth; if (st && n && n !== w) { w = n; settle(); drawGraph(); } }); st.ro.observe($.graph); }
-  el.focus({ preventScroll: true });
+  el.focus({ preventScroll: true }); if (!entry && !leaving) enter();
   const me = st; setTimeout(() => { if (st === me) { start(); thumbs(0); } }, 0); // first paint, then the slow parts
 }
 /* what you played and what was better: over the board on a phone, beside it on a wide screen */
@@ -545,6 +593,7 @@ function close(quiet) {
   root.removeEventListener('keydown', onKey, true); root.removeEventListener('error', onImg, true); s.el.remove(); D().documentElement.classList.remove('rvw-open');
   for (const n of s.rest) { n.inert = false; n.removeAttribute('inert'); }
   if (quiet === true) return;
+  if (entry) { entry = false; leaving = true; hist(h => h.back()); }
   if (O.onClose) O.onClose(s.rec); // may redraw the page behind, so look for the opener after it
   let f = s.from; if (!f || !f.isConnected || f === D().body) f = [...D().querySelectorAll('[data-act="review"]')].find(b => b.dataset.id === s.rec.id) || [...D().querySelectorAll('[data-act="review"]')][0];
   if (f && f.focus) f.focus();

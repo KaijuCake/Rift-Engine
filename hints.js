@@ -43,13 +43,14 @@ function read(r) {
   if (r.grade === 'only') return { kind: 'only', t: r.sug.t, head: 'Only one play here', body: `The only play you have is ${quote(r.sug.t)}.`, sure: '', win, a };
   const tight = !['clear', 'lean'].includes(r.sure);
   if (tight) {
-    const near = (r.opts || []).filter(o => o.t !== r.sug.t && o.final !== false && typeof o.win === 'number' && o.win >= (r.win || 0) - 0.05).map(o => o.t);
+    const near = (r.opts || []).filter(o => o.t !== r.sug.t && o.final !== false && typeof o.win === 'number' && o.win >= (((r.opts || []).find(x => x.t === r.sug.t) || r.sug).win || 0) - 0.05).map(o => o.t);
     const next = (r.opts || []).find(o => o.t !== r.sug.t); if (!near.length && next) near.push(next.t);
     const names = [r.sug.t, ...new Set(near)].slice(0, 3);
     return { kind: 'close', t: r.sug.t, names, head: 'Too close to call', body: names.length > 1 ? `${list(names.map(quote))} did about as well as each other. Pick the one you like.` : `${quote(names[0])} did about as well as anything else.`, sure: '', win, a };
   }
-  const why = (r.why || [])[0], note = (r.notes || [])[0];
-  return { kind: 'play', t: r.sug.t, head: 'Try: ' + r.sug.t, body: why ? ahead(why) : note || 'It did best on average when your options were played out.', sure: r.sure === 'clear' ? 'clear' : 'leaning', sureNote: r.sure === 'clear' ? 'well ahead of the next best play' : 'a little ahead of the next best play', win, a };
+  const why = (r.why || [])[0], note = (r.notes || [])[0], next = (r.opts || []).find(o => o.t !== r.sug.t && o.final !== false), by = Math.round(r.lead || 0);
+  const ahead_ = next && by >= 2 ? `about ${by} points ahead of ${quote(next.t.split(": ")[0])}` : r.sure === 'clear' ? 'well ahead of the next best play' : 'a little ahead of the next best play';
+  return { kind: 'play', t: r.sug.t, head: 'Try: ' + r.sug.t, body: why ? ahead(why) : note || 'It did best on average when your options were played out.', sure: r.sure === 'clear' ? 'clear' : 'leaning', sureNote: ahead_, win, a };
 }
 
 /* ------------------------------------------------------------------ thinking */
