@@ -185,7 +185,7 @@ function analyse(r, cb) {
     j.promise.then(x => {
       if (off || x.stopped) return;
       if (x.r) { s.r = Object.assign(x.r, { deep: !!again }); } else s.err = x.err || 'error';
-      if (again) second--; else { first--; if (x.r && ['inaccuracy', 'mistake', 'blunder'].includes(x.r.grade) || x.r && x.r.sure === 'lean') { second++; go(i, x.r.sure === 'clear' && x.r.lo >= 10 ? sure : deep, true); } }
+      if (again) second--; else { first--; if (x.r && ['inaccuracy', 'mistake', 'blunder'].includes(x.r.grade) || x.r && (x.r.sure === 'lean' || x.r.grade === 'close' && x.r.gap >= 2.5)) { second++; go(i, x.r.sure === 'clear' && x.r.lo >= 10 ? sure : deep, true); } }
       if (first === 0 && second === 0) { r.sum = summary(r); r.done = true; save(r); }
       tell();
     });

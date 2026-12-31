@@ -82,7 +82,7 @@ UI.init({ RB, RR, RV, W: RVW, onClose: x => closed.push(x.id) });
   ok($('.rvw-scroll').hasAttribute('inert') && $('.rvw-nav').hasAttribute('inert'), 'the screen under it is out of reach');
   ok(/Wins 10% of simulated games/.test(D()) && /Wins 24% of simulated games/.test(D()), 'both lines with whole percents');
   ok(/One way it can go/.test(D()) && /Bot: Reveal Pakaa Cub/.test(D()) && /You: End turn/.test(D()) && /Cards you couldn’t see are guesses/.test(D()), 'follow-up steps say who does each, and that they are guesses');
-  ok($$('.rvw-opts li').length === 8 && $$('.rvw-opts .bar').length === 8 && $$('.rvw-opts .rvw-pill').filter(x => txt(x) === 'Quick look').length === 5, 'every option with bar and number, quick looks marked');
+  ok($$('.rvw-opts li').length === 8 && $$('.rvw-opts .obar').length === 8 && $$('.rvw-opts .rvw-pill').filter(x => txt(x) === 'Quick look').length === 5, 'every option with bar and number, quick looks marked');
   ok(/Clear: the gap held up in 320 simulated games per play\./.test(D()) && /bots playing each line out\. They can miss long-term plans, bluffs and reads on your opponent/.test(D()), 'how sure, and what the bots can miss');
   ok($$('.rvw-dlg .why li').length === 2, 'all reasons listed');
   const bs = [...d.querySelectorAll('button')]; bs[bs.length - 1].focus(); ok(key('Tab').defaultPrevented && doc.activeElement === bs[0], 'Tab wraps to the start'); ok(key('Tab', { shiftKey: true }).defaultPrevented && doc.activeElement === bs[bs.length - 1], 'Shift and Tab wraps to the end');

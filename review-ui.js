@@ -147,7 +147,7 @@ function field(G, i, marks, f) {
   const side = b.ctrl === null || b.ctrl === undefined ? '' : b.ctrl === seat ? 'me' : byMe(st.rec, b.ctrl) ? 'ally' : 'op';
   const half = qs => qs.map(q => {
     const u = os.filter(o => o.ctl === q); if (!u.length) return '';
-    return `<div class="rgp">${G.P.length > 2 ? `<span class="who">${esc(who(q))}</span>` : ''}${cardList(G, u, marks, `${whose(q)} cards at ${name}`)}</div>`;
+    return `<div class="rgp">${G.P.length > 2 ? `<span class="rwho">${esc(who(q))}</span>` : ''}${cardList(G, u, marks, `${whose(q)} cards at ${name}`)}</div>`;
   }).join('');
   const tot = G.P.map((x, q) => [q, os.filter(o => o.ctl === q && isUnit(o)).reduce((n, o) => n + mightOf(G, o), 0)]).filter(x => x[1]).map(([q, n]) => `${esc(who(q))} ${n} might`).join(', ');
   const all = G.P.map((x, q) => q), url = c && c.img && !(O.art && !O.art()) ? RB.imgUrl(c, 640).replace(/["'()\\\s]/g, x => '%' + x.charCodeAt(0).toString(16)) : '';
@@ -200,16 +200,16 @@ function frame(id) {
   const legends = known((rec.legends || [])[rec.seat]) ? `${short(rec.legends[rec.seat])} against ${W.list(op.map(q => short(rec.legends[q])))}, ${plural(rec.turns || (steps().length ? steps()[steps().length - 1].tn : 0), 'turn')}.` : '';
   return `<div class="rvw-scroll">
   <header class="rvw-head"><h2 id="${id}t">Game review</h2><p><b>${esc(outcome(rec))}</b> ${esc(legends)}</p><div class="rvw-hb">${btn('guide', 'Grade guide')}${btn('close', 'Close')}</div></header>
-  <section class="rvw-sum" aria-labelledby="${id}sh"><div class="rt"><h3 id="${id}sh"><button type="button" class="rvw-tog" data-rvw="sum" aria-expanded="true" aria-controls="${id}sb"><span data-r="sumT">Plays to look at</span></button></h3>
+  <section class="rvw-sum" aria-labelledby="${id}sh"><div class="rtop"><h3 id="${id}sh"><button type="button" class="rvw-tog" data-rvw="sum" aria-expanded="true" aria-controls="${id}sb"><span data-r="sumT">Plays to look at</span></button></h3>
     <div class="rvw-prog" data-r="prog" hidden><label for="${id}pg" data-r="progT">Getting ready</label><progress id="${id}pg" data-r="progB" max="1" value="0"></progress></div><p class="ok" data-r="sumOk"></p></div>
     <div class="body" id="${id}sb" data-r="sumB"><ul class="rvw-jumps" aria-label="Costliest plays" data-r="jumps" hidden>${'<li hidden><button type="button" class="rvw-jump" data-rvw="go"></button></li>'.repeat(3)}</ul><p class="rvw-msg" data-r="sumMsg" hidden></p><ul class="rvw-counts" aria-label="Plays per grade" data-r="counts">${GRADES.map(g => `<li data-g="${g}">${badge(g, 0)}</li>`).join('')}</ul></div></section>
   <section class="rvw-board" aria-labelledby="${id}bh" tabindex="-1" data-r="boardS"><h3 class="rvw-sr" id="${id}bh" data-r="boardH">Board</h3><div data-r="board"></div></section>
   <div class="rvw-panel" data-r="panel">
-    <section class="rvw-win" aria-labelledby="${id}wh"><div class="rt"><h3 id="${id}wh">Win chance</h3>${btn('table', 'Show as table', ` aria-expanded="false" aria-controls="${id}tb" data-r="tabBtn"`)}</div>
+    <section class="rvw-win" aria-labelledby="${id}wh"><div class="rtop"><h3 id="${id}wh">Win chance</h3>${btn('table', 'Show as table', ` aria-expanded="false" aria-controls="${id}tb" data-r="tabBtn"`)}</div>
       <p class="num"><b data-r="winN"></b> <span data-r="winR"></span></p>
       <div class="rvw-graph" data-r="graph" data-rvw="graph" role="slider" tabindex="0" aria-label="Place in the game" aria-valuemin="1"></div>
       <div class="rvw-tbl" id="${id}tb" data-r="tbl" tabindex="0" role="region" aria-label="Win chance as a table" hidden></div></section>
-    <section class="rvw-dec" aria-labelledby="${id}dh"><div class="rt"><p class="when" data-r="when"></p><span data-r="grade"></span></div><h3 id="${id}dh"><span class="lbl" data-r="lbl"></span> <span data-r="play"></span></h3>
+    <section class="rvw-dec" aria-labelledby="${id}dh"><div class="rtop"><p class="when" data-r="when"></p><span data-r="grade"></span></div><h3 id="${id}dh"><span class="lbl" data-r="lbl"></span> <span data-r="play"></span></h3>
       <p class="sug" data-r="sug" hidden></p><div class="ft"><p class="cost" data-r="cost" hidden></p>${btn('full', 'Full decision', ' data-r="full" hidden')}</div><p class="say" data-r="say" hidden></p><ul class="lines" data-r="lines" aria-label="What happened" hidden></ul></section>
     <section class="rvw-time" aria-labelledby="${id}th"><h3 id="${id}th">Timeline</h3><ol class="rvw-tl" data-r="tl">${timeline(id)}</ol>
       <details class="rvw-keys"><summary>Keys</summary><dl><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next step</dd></div><div><dt><kbd>Shift</kbd> with an arrow key</dt><dd>Previous or next turn</dd></div><div><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Start or end of the game</dd></div><div><dt><kbd>M</kbd></dt><dd>Next play to look at</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close</dd></div></dl></details></section>
@@ -447,7 +447,7 @@ function fullBody(i) {
     ${next ? '<p class="nt">These next steps are one example. Cards you couldn’t see are guesses, so they can differ from the real game.</p>' : ''}
     ${r.sug ? `<section><h3>Why the suggested play did better</h3>${why.length ? `<ul class="why">${why.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p>It won more of the simulated games, but no single reason stood out.</p>'}</section>` : ''}
     ${(r.notes || []).length ? `<section><h3>Keep in mind</h3><ul class="why">${r.notes.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` : ''}
-    <section><h3>Everything we compared</h3><ol class="rvw-opts">${r.opts.map(o => `<li class="${o.played ? 'you' : o.best && r.sug ? 'sg' : ''}"><span class="tx">${esc(o.t)} ${tag(o)}</span><b>${pct(o.win)}</b><span class="bar" aria-hidden="true"><i style="width:${Math.max(1, Math.min(100, 100 * o.win)).toFixed(1)}%"></i></span></li>`).join('')}</ol><p class="nt">The number is how often each play won in the simulated games.${quick ? ' Quick look means we only tried it in a few games, so that number is rough.' : ''}</p></section>
+    <section><h3>Everything we compared</h3><ol class="rvw-opts">${r.opts.map(o => `<li class="${o.played ? 'you' : o.best && r.sug ? 'sg' : ''}"><span class="tx">${esc(o.t)} ${tag(o)}</span><b>${pct(o.win)}</b><span class="obar" aria-hidden="true"><i style="width:${Math.max(1, Math.min(100, 100 * o.win)).toFixed(1)}%"></i></span></li>`).join('')}</ol><p class="nt">The number is how often each play won in the simulated games.${quick ? ' Quick look means we only tried it in a few games, so that number is rough.' : ''}</p></section>
     <section><h3>How sure is this?</h3><p>${esc(sureText(r))}</p><p>Suggestions come from Rift Engine’s bots playing each line out. They can miss long-term plans, bluffs and reads on your opponent.</p></section>`;
 }
 function openFull() { const i = st.cur, s = steps()[i]; if (s && s.r && s.r.opts && s.r.opts.length) push('Full decision', fullBody(i), { eye: when(i), key: 'full' + i, foot: btn('guide', 'Grade guide'), cls: 'full' }); }
