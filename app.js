@@ -3431,6 +3431,7 @@ function spSeat(by) { // where a player's magic comes from: their hand, else the
 }
 const spCenter = () => { const r = spAt('#app .arena'); return r ? mid(r) : { x: innerWidth / 2, y: innerHeight / 2 }; };
 const ptRect = (p, w) => ({ left: p.x - w / 2, right: p.x + w / 2, top: p.y - w * .7, bottom: p.y + w * .7, width: w, height: w * 1.4 });
+RiftScenes.use({ FX_SLOW, S, FX, RM, PHONE, lite, rnd, mid, ptRect, spAt, card, pAdd, pSparks, pMotes, pShake, pStun, spGlyphFly, shake }); // the painted effects draw with these
 // an impact in the spell's element
 function spHit(r, L, power) {
   if (!r) return; const c = mid(r), p = power || 1, w = r.width;

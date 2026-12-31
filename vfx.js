@@ -7,6 +7,7 @@
    app.js keeps all timing. Its particle canvas calls part() for each particle and its rock-and-dust canvas calls fx(); both
    return false until the sheets are in, and then app.js draws its older, simpler shapes. Nothing loads with Animations off. */
 const RiftVFX = (() => {
+  let FX_SLOW = 1; // ?debug&fxslow=N, set by app.js
   const DIR = 'img/fx/', NO = /jsdom/i.test(navigator.userAgent || '');
   const TAU = Math.PI * 2, R = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const small = () => Math.min(innerWidth, innerHeight) < 600;
@@ -189,5 +190,5 @@ const RiftVFX = (() => {
   }
   const JAW = [.36, .39]; // where the open jaws sit in the last drawing
 
-  return { on, has, load, want, part, fx, put, pal, frame, count, canvas, flyer, sky, roar, dragonOk, build, hide, BURST, SKY, EMB, RAMP, halo, set embers(v) { EMBN = v; }, get dead() { return dead; }, state: () => ({ dead, sheets: Object.fromEntries(Object.entries(G).map(([k, g]) => [k, g.ok])), kept: KEEP.size, used }) };
+  return { on, has, load, want, part, fx, put, pal, frame, count, canvas, flyer, sky, roar, dragonOk, build, hide, BURST, SKY, EMB, RAMP, halo, set embers(v) { EMBN = v; }, set slow(v) { FX_SLOW = v; }, get dead() { return dead; }, state: () => ({ dead, sheets: Object.fromEntries(Object.entries(G).map(([k, g]) => [k, g.ok])), kept: KEEP.size, used }) };
 })();
