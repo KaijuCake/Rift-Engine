@@ -12,4 +12,5 @@ node test/ui/hints.js      # hints in bot games, and online only while every pla
 node test/ui/settings.js   # the Settings tabs by keyboard, names for screen readers, volumes, the Lanes table
 node test/ui/theme.js      # contrast for every color on the wheel, and the wheel, sliders, code box and swatches
 node test/ui/sky.js        # the home page picture follows the clock and never loads more than it needs
+node test/ui/openmatch.js  # unfinished matches on the Play page: under the mode buttons, resume, and ending that asks first
 ```
