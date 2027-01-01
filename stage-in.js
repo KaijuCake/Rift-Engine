@@ -1,3 +1,4 @@
+window.addEventListener('beforeunload', e => e.stopImmediatePropagation(), true);
 (() => {
   const P = performance, rn = P.now.bind(P), D = Date, dn = Date.now.bind(Date), rST = window.setTimeout.bind(window), rCT = window.clearTimeout.bind(window), rSI = window.setInterval.bind(window), rCI = window.clearInterval.bind(window), rRA = window.requestAnimationFrame.bind(window), rCA = window.cancelAnimationFrame.bind(window);
   let v = null, q = [], ra = [], id = 1e6, d0 = 0; const wt = () => v === null ? rn() : v;
