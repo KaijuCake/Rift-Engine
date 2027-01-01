@@ -2887,7 +2887,7 @@ function elderIntro(e, before) {
     T = drgTarget(e.uid);
     const p = at(t), q = at(Math.min(T_ALL - 0.001, t + 0.03)), want = Math.atan2(q.y - p.y, q.x - p.x);
     let d = want - ang; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; ang += d * Math.min(1, 0.25 + (t > T_IN + T_LOOP ? 0.3 : 0));
-    const s = DRAGON_FLIGHT_SCALE * (0.42 + 0.58 * p.h), bank = Math.max(-0.35, Math.min(0.35, d * 3));
+    const s = DRAGON_FLIGHT_SCALE * (0.6 + 0.4 * p.h), bank = Math.max(-0.35, Math.min(0.35, d * 3));
     dr.style.transform = `translate(${p.x}px,${p.y}px) rotate(${ang}rad) scale(${s.toFixed(3)},${(s * (1 - Math.abs(bank) * 0.25)).toFixed(3)})`;
     sh.style.transform = `translate(${p.x + p.h * 70}px,${p.y + p.h * 105}px) rotate(${ang}rad) scale(${(s * 0.92).toFixed(3)})`;
     sh.style.opacity = Math.max(0.12, 0.5 - p.h * 0.2).toFixed(2);
@@ -2942,7 +2942,7 @@ function dragonIntro(e) {
     T = drgTarget(e.uid);
     const p = at(t), q = at(Math.min(T_ALL - 0.001, t + 0.03)), want = Math.atan2(q.y - p.y, q.x - p.x);
     let d = want - ang; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; ang += d * 0.35;
-    const s = DRAGON_FLIGHT_SCALE * (0.45 + 0.55 * p.h);
+    const s = DRAGON_FLIGHT_SCALE * (0.6 + 0.4 * p.h);
     dr.style.transform = `translate(${p.x}px,${p.y}px) rotate(${ang}rad) scale(${s.toFixed(3)})`;
     sh.style.transform = `translate(${p.x + p.h * 50}px,${p.y + p.h * 80}px) rotate(${ang}rad) scale(${(s * 0.92).toFixed(3)})`;
     sh.style.opacity = Math.max(0.12, 0.45 - p.h * 0.2).toFixed(2);
