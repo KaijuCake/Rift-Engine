@@ -14,13 +14,14 @@ def scales(nu, nv, h, seed=0): # overlapping rows of scales
         a = u * nu; r = np.floor(a); fu = a - r; b = th / (2 * np.pi) * nv + .5 * (r % 2); fv = b - np.floor(b) - .5; e = np.clip(1 - (fv * 2) ** 2 - (1 - fu) ** 2 * .55, 0, 1); return h * np.sqrt(e) * (.6 + .4 * fu)
     return f
 
-def head(m, o, f, u, K, jaw, s=1., eye=1.):
-    """o: the base of the skull; f: where it looks; u: its up. jaw 0 shut .. 1 wide open."""
+def head(m, o, f, u, K, jaw, s=1., eye=1., top=0):
+    """o: the base of the skull; f: where it looks; u: its up. jaw 0 shut .. 1 wide open. top: drawn to read from straight above."""
     f, u = nrm(f), nrm(u - f * (np.asarray(u) @ f) / (f @ f)); r = np.cross(f, u); at = lambda x, y, z: o + (f * x + r * y + u * z) * s
     Rm = np.stack([f, r, u]) * s
     # upper skull and snout
     n = 90; t = np.linspace(-.55, 2.0, n); C = at(0, 0, 0) + np.stack([t, 0 * t, interp([-.55, 0, .5, 1.1, 1.7, 2.], [.0, .16, .17, .05, .02, -.03], t)], 1) @ Rm
     w = interp([-.55, -.1, .35, .8, 1.3, 1.75, 1.95, 2.], [.34, .50, .56, .40, .30, .30, .20, .03], t); h = interp([-.55, -.1, .35, .8, 1.3, 1.72, 1.95, 2.], [.34, .43, .45, .31, .22, .23, .15, .03], t)
+    if top: w = interp([-.55, -.1, .30, .62, .95, 1.35, 1.62, 1.78, 1.95, 2.], [.36, .58, .70, .56, .38, .27, .25, .27, .11, .02], t)
     def skull(uu, th, x, y):
         y = np.where(y < 0, y * .42, y); tt = uu * 2.55 - .55; brow = np.exp(-((tt - .52) / .26) ** 2) * np.exp(-((np.abs(np.cos(th)) - .78) / .2) ** 2) * (np.sin(th) > 0); ridge = np.exp(-(np.cos(th) / .22) ** 2) * (np.sin(th) > 0) * .05 * np.sin(np.clip(tt, 0, 1.6) / 1.6 * np.pi); nos = np.exp(-((tt - 1.72) / .12) ** 2) * np.exp(-((np.abs(np.cos(th)) - .6) / .22) ** 2) * (np.sin(th) > 0) * .1
         q = 1 + brow * .42 + nos; return x * q, y * q + ridge + brow * .10
@@ -28,6 +29,7 @@ def head(m, o, f, u, K, jaw, s=1., eye=1.):
     # lower jaw swings from the back of the skull
     a = -jaw * .95; jf = f * math.cos(a) + u * math.sin(a); ju = u * math.cos(a) - f * math.sin(a); J = at(.02, 0, -.10); Jm = np.stack([jf, r, ju]) * s
     t2 = np.linspace(-.25, 1.75, 60); C2 = J + np.stack([t2, 0 * t2, -.10 - .06 * np.sin(np.clip(t2, 0, 1.7) * 1.8)], 1) @ Jm; w2 = interp([-.25, .2, .8, 1.4, 1.65, 1.75], [.30, .42, .29, .22, .15, .02], t2); h2 = interp([-.25, .2, .8, 1.4, 1.65, 1.75], [.18, .20, .13, .11, .08, .02], t2)
+    if top: w2 = interp([-.25, .1, .5, 1.0, 1.4, 1.68, 1.75], [.34, .60, .46, .30, .24, .17, .02], t2)
     m.tube(C2, w2 * s, BODY, 48, ry=h2 * s, U=np.tile(ju, (60, 1)), shape=lambda uu, th, x, y: (x, np.where(y > 0, y * .35, y)), disp=scales(26, 22, .018 * s))
     # mouth: flesh, a lit throat, a tongue
     if jaw > .06:
@@ -38,18 +40,21 @@ def head(m, o, f, u, K, jaw, s=1., eye=1.):
     # teeth
     for sd in (-1, 1):
         for i, (x, L) in enumerate([(.55, .13), (.75, .15), (.95, .13), (1.13, .17), (1.32, .15), (1.5, .24), (1.68, .22), (1.84, .13)]):
-            wy = np.interp(x, t, w) * .86; p = at(x, sd * wy, -.03); m.cone(p + u * .05 * s, p - u * L * s + f * .03 * s, .042 * s, HORN, n=6, seg=7)
+            wy = np.interp(x, t, w) * .86; p = at(x, sd * wy, -.03); m.cone(p + u * .05 * s, p - u * L * s * (1 - .5 * top) + (f * .03 + r * sd * L * .95 * top) * s, (.042 + .02 * top) * s, HORN, n=6, seg=7)
         for x, L in [(.5, .11), (.72, .12), (.93, .15), (1.12, .13), (1.3, .19), (1.48, .2), (1.6, .13)]:
             wy = np.interp(x, t2, w2) * .84; p = J + (jf * x + r * sd * wy + ju * -.06) * s; m.cone(p - ju * .05 * s, p + ju * L * s + jf * .02 * s, .036 * s, HORN, n=6, seg=7)
         # great horns, sweeping back and then up; a second pair; cheek spikes; brow
         H = K['horn']; b = at(-.05, sd * .30, .34); m.cone(b, b + (-f * 1.55 * H + r * sd * .62 * H + u * .55 * H) * s, .17 * s * (.7 + .3 * H), HORN, bend=(-u * .0 + r * sd * .22 - f * .1 - u * .24) * s * H, n=26, seg=16, pw=.8, ridg=7)
         b = at(-.22, sd * .42, .12); m.cone(b, b + (-f * .95 + r * sd * .5 - u * .02) * s * H, .11 * s, HORN, bend=(r * sd * .1 - u * .1) * s, n=16, seg=12, pw=.85, ridg=4)
         b = at(-.12, sd * .44, -.10); m.cone(b, b + (-f * .62 + r * sd * .34 - u * .26) * s, .085 * s, HORN, n=12, seg=10)
-        b = at(.36, sd * .43, .33); m.cone(b, b + (-f * .34 + r * sd * .20 + u * .22) * s, .09 * s, BODY, n=10, seg=10)
+        b = at(.36, sd * .43, .33); m.cone(b, b + (-f * .34 + r * sd * .20 + u * .22) * s * (1 + .7 * top), (.09 + .05 * top) * s, HORN if top else BODY, n=10, seg=10)
+        if top: b = at(.70, sd * .46, .44); m.ball(b, np.array([.24, .11, .12]) * s, GLOW, em=3. * eye); m.cone(at(1.04, sd * .28, .40), at(.16, sd * .60, .62), .10 * s, BODY, n=10, seg=10); m.cone(at(1.02, sd * .46, .24), at(.34, sd * .74, .34), .07 * s, BODY, n=10, seg=8); b = at(1.72, sd * .15, .235); m.ball(b, np.array([.11, .06, .05]) * s, GLOW, em=.9 * eye)
         b = J + (jf * .25 + r * sd * .36 - ju * .16) * s; m.cone(b, b + (-jf * .42 + r * sd * .2 - ju * .22) * s, .07 * s, HORN, n=10, seg=9)
         m.cone(J + (jf * 1.5 - ju * .14 + r * sd * .06) * s, J + (jf * 1.38 - ju * .42 + r * sd * .08) * s, .05 * s, HORN, n=8, seg=8)
         e = at(.60, sd * .435, .215); m.ball(e, np.array([.115, .115, .115]) * s, GLOW, em=1.6 * eye)
     for i in range(5): x = .95 - i * .3; b = at(x, 0, .16 + .12 * math.sin(min(1, max(0, 1 - x)) * 2.2) + .12); m.cone(b, b + (-f * .26 + u * (.17 + .035 * i)) * s * (.7 + .4 * K['spike']), .07 * s, HORN, n=8, seg=8, flat=1.6)
+    if top:
+        for i, x in enumerate((1.52, 1.24, .98, .66, .30)): b = at(x, 0, np.interp(x, t, h) * .9 + np.interp(x, [-.55, 0, .5, 1.1, 1.7, 2.], [.0, .16, .17, .05, .02, -.03])); q = (.62, .36, .42, .62, .78)[i]; m.cone(b + f * .08 * s, b + (-f * .40 * q + u * (.22 if i else .46) * q) * s, .13 * q * s, HORN, n=9, seg=8, flat=.6)
     if K['frill']: # a fan of spines with skin between them, behind the jaw
         for sd in (-1, 1):
             tip = [at(-.35, sd * .36, .30 - i * .2) + (-f * (1.0 - .08 * abs(i - 1.5)) + r * sd * (.55 + .1 * i) + u * (.45 - .34 * i)) * .95 * s for i in range(4)]; rt = [at(-.32, sd * .38, .26 - i * .13) for i in range(4)]
@@ -123,7 +128,7 @@ def flight(kind, ph, dive=0.): # flying straight ahead along +x; ph 0..1 through
         wing(m, sh0 + V(.35, sd * .72 * G, .42 * G), V(1, 0, 0), V(0, 0, 1), V(0, sd, 0), K, lift, fold, wv, s=1.22, body=S[150] + V(0, sd * .45 * G, .1))
         a = S[226] + V(0, sd * .62 * G, -.35); leg(m, a, a + V(-.7, sd * .35, -.55), a + V(-1.35, sd * .18, -.55), 0, .34 * G, .8, 3, V(-1, 0, -.2), V(0, 0, 1))
         a = S[158] + V(0, sd * .45 * G, -.2); leg(m, a, a + V(-.6, sd * .5, -.35), a + V(-1.7, sd * .3, -.3), 0, .42 * G, .9, 3, V(-1, 0, -.1), V(0, 0, 1))
-    head(m, S[-1] + T[-1] * .25, T[-1] + V(0, 0, -.05), V(0, 0, 1), K, .34 + .1 * math.sin(w) + .3 * dive, 1.36 * (.94 + .06 * G)); return m, K
+    head(m, S[-1] + T[-1] * .25, T[-1] + V(0, 0, -.05), V(0, 0, 1), K, .34 + .1 * math.sin(w) + .3 * dive, 1.62 * (.94 + .06 * G), top=1); return m, K
 
 def roar(kind, t, yaw=-.52): # dropping in, talons first: t 0 = wings drawn up and back, head tucked; 1 = wings flung wide, neck out, jaws open
     K = KIND[kind]; m = Mesh(); G = K['girth']; a = sst(0, .7, t); b = sst(.22, .85, t); over = math.sin(min(1, max(0, (t - .5) / .5)) * math.pi) * .10
