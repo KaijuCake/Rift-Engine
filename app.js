@@ -1969,7 +1969,7 @@ function runAnim(before, skip, replayDeaths = new Set()) {
         // long moves lift off the table and land; short shuffles (a neighbour leaving) just slide
         el.animate(far ? [{ translate: `${dx}px ${dy}px`, scale: `${s}`, zIndex: 5 }, { translate: `${dx * 0.45}px ${dy * 0.45 - 18}px`, scale: `${(s + 1) / 2 * 1.08}`, filter: 'drop-shadow(0 14px 14px rgba(0,0,0,.45))', zIndex: 5, offset: 0.5 }, { translate: '0 0', scale: '1', zIndex: 5 }]
           : [{ translate: `${dx}px ${dy}px`, scale: `${s}` }, { translate: '0 0', scale: '1' }], { duration: far ? 520 : 360, easing: EASE });
-        if (played || (far && (zn === 'bf' || zn === 'base') && (b.zn === 'bf' || b.zn === 'base'))) { const rr = r, cc = G.O[u] && card(G.O[u].c), big = played && cc && cc.e >= 6; setTimeout(() => { if (!RM()) { if (played) { const at = el.isConnected ? el.getBoundingClientRect() : rr; if (RiftScenes.ok() && cc.type !== 'S') RiftScenes.arrive(at, (cc.dom || [])[0], big ? 1.5 : 1); else pImpact(at, domCol(cc), big ? 1.5 : 1); if (big) pShake(5); } else pImpact(el.isConnected ? el.getBoundingClientRect() : rr, '#dfeeea', .55); if (el.isConnected) el.animate([{ scale: '1' }, { scale: big ? '1.1' : '1.05' }, { scale: '1' }], { duration: 240, easing: 'ease-out' }); } }, far ? 470 : 330); }
+        if (played || (far && (zn === 'bf' || zn === 'base') && (b.zn === 'bf' || b.zn === 'base'))) { const rr = r, cc = G.O[u] && card(G.O[u].c), big = played && cc && cc.e >= 6; setTimeout(() => { if (!RM() && !(S.elderHide && S.elderHide.uid === String(u))) { if (played) { const at = el.isConnected ? el.getBoundingClientRect() : rr; if (RiftScenes.ok() && cc.type !== 'S') RiftScenes.arrive(at, (cc.dom || [])[0], big ? 1.5 : 1); else pImpact(at, domCol(cc), big ? 1.5 : 1); if (big) pShake(5); } else pImpact(el.isConnected ? el.getBoundingClientRect() : rr, '#dfeeea', .55); if (el.isConnected) el.animate([{ scale: '1' }, { scale: big ? '1.1' : '1.05' }, { scale: '1' }], { duration: 240, easing: 'ease-out' }); } }, far ? 470 : 330); }
       }
       if (b.back && !isBack) { count++; const cc = G.O[u] && card(G.O[u].c); setTimeout(() => { if (el.isConnected) pSparks(mid(el.getBoundingClientRect()), domCol(cc), 12, { speed: 5, g: 0 }); }, 330); el.animate([{ transform: 'perspective(600px) rotateY(90deg)' }, { transform: 'perspective(600px) rotateY(0)' }], { duration: 420, easing: EASE, delay: 120, fill: 'backwards' }); }
       const ex = el.classList.contains('exh');
@@ -2000,6 +2000,7 @@ function runAnim(before, skip, replayDeaths = new Set()) {
       } else {
         el.animate([{ scale: '.4', opacity: 0, filter: 'brightness(2.2)' }, { scale: '1.08', opacity: 1, offset: 0.7 }, { scale: '1', filter: 'none' }], { duration: 420, easing: EASE });
         if (o.tok) { burst(r, '#7fe0d0', 'Token'); if (RiftScenes.ok()) RiftScenes.gate({ x: mid(r).x, y: r.bottom - r.height * .1 }, Math.max(90, r.width * 1.9), (C_(o).dom || [])[0] || '#7fe0d0', 780); else pPortal(r, '#7fe0d0'); }
+        else if (S.elderHide && S.elderHide.uid === String(u)) { /* a dragon makes its own landing */ }
         else if (o.zone === 'base' || o.zone === 'bf') { if (RiftScenes.ok()) RiftScenes.arrive(r, (C_(o).dom || [])[0], C_(o).e >= 6 ? 1.5 : 1); else pImpact(r, domCol(C_(o)), .8); }
       }
     }
