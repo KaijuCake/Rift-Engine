@@ -181,7 +181,7 @@ const RiftScenes = (() => {
 
   /* ---------------------------------------------------------------- Baron Nashor: the void opens around the middle of the table */
   function voidPit(D, dst) { // the rift opens, stone heaves up round it, limbs lash out
-    const w = dst.width * 1.55, sq = Math.min(.8, dst.height / dst.width * 1.05); art('cracks', D, w * 1.25, 2500, BARON, { full: true, sy: sq, fin: .02, fout: .3 }); art('halo', D, w * 1.6, 2300, BARON, { full: true, add: true, a: .9, sy: sq, fin: .2 }); art('swirl', D, w * .92, 2300, BARON, { full: true, sy: sq, w0: w * .1, fin: .04, fout: .25, spin: .05 }); if (V.has('c_void')) ring(D, w * 1.12, 1500, BARON, { emb: 'c_void', from: 1.4 });
+    const w = dst.width * 1.3, sq = Math.min(.8, dst.height / dst.width * 1.05); art('cracks', D, w * 1.25, 2500, BARON, { full: true, sy: sq, fin: .02, fout: .3 }); art('halo', D, w * 1.6, 2300, BARON, { full: true, add: true, a: .9, sy: sq, fin: .2 }); art('swirl', D, w * .92, 2300, BARON, { full: true, sy: sq, w0: w * .1, fin: .04, fout: .25, spin: .05 }); if (V.has('c_void')) ring(D, w * .95, 1300, BARON, { emb: 'c_void', from: 1.3, flat: true });
     const N = PHONE() ? 18 : 30; for (let i = 0; i < N; i++) { const a = i / N * TAU + rnd(-.1, .1), s = Math.sin(a), dz = (s + 1) / 2; art('rocks', C(D.x + Math.cos(a) * w * .42, D.y + s * w * .42 * sq + 10), w * (.10 + .07 * dz) * rnd(.8, 1.3), 2200, 'rockvoid', { full: true, at: 4 + (i * 7) % 4, ay: .95, sx: Math.random() < .5 ? 1 : -1, sy: 1.15, grow1: .10, delay: 80 + Math.abs(Math.cos(a)) * 120 + rnd(0, 160), fin: .03, fout: .22 }); }
   }
   const BARON = 'void#9a3cff8ff0e0'; // the violet veins and pale teal head of his model
