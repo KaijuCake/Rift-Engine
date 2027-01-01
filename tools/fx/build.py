@@ -74,5 +74,6 @@ def pack():
             for c in 'VGMNA': big[c][y + 1:y + 1 + h, x + 1:x + 1 + w] = P[c][i][:h, :w]
         s1 = webp(f'{OUT}/{k}.webp', np.dstack([big['V']] * 3), big['A'], 74); half = lambda q: cv2.resize(q, (W // 2, H // 2), interpolation=cv2.INTER_AREA); s2 = webp(f'{OUT}/{k}-m.webp', np.dstack([half(big['G']), half(big['M']), half(big['N'])]), None, 70); tot += s1 + s2; print(k, W, H, s1 // 1024, s2 // 1024, 'KB'); M['files'][k] = [W, H]
         for p in info: P, fw, fh, b, w, h = info[p]; M['s'][f'{k}_{p}'] = dict(f=k, w=int(w), h=int(h), W=fw, H=fh, x=int(b[2]), y=int(b[0]), at=[[pos[(p, i)][0] + 1, pos[(p, i)][1] + 1] for i in range(len(P['V']))])
+    import hashlib; M['v'] = hashlib.md5(b''.join(open(f'{OUT}/{f}.webp', 'rb').read() for f in sorted(M['files'] if all(os.path.exists(f'{OUT}/{f}.webp') for f in M['files']) else []))).hexdigest()[:8] # so a browser never pairs new numbers with an old picture
     json.dump(M, open(f'{OUT}/sheets.json', 'w'), separators=(',', ':')); print('all', tot // 1024, 'KB')
 if __name__ == '__main__' and sys.argv[1] == 'pack': pack()
