@@ -3610,7 +3610,7 @@ function spellFx(e, before, extra) {
   const L = spellLook(c, e.op, e.n), style = (extra && extra.style) || L.style;
   if (!e.hit && !(style === 'blink' && e.op === 'pick')) sfxSpell(style, L.el, e.hit); else if (extra && extra.src) sfxSpell(style, L.el);
   if (RM()) return;
-  const x = { e, by: e.by, L, from: spSeat(e.by), center: spCenter(), k: SCENES.ok() ? SCENES.rank(c) : 1, tg: (e.tg || []).map(u => spRect(u, before)).filter(Boolean), src: extra && extra.src };
+  const x = { e, by: e.by, L, from: spSeat(e.by), center: spCenter(), k: SCENES.ok() ? SCENES.rank(c) : .8, tg: (e.tg || []).map(u => spRect(u, before)).filter(Boolean), src: extra && extra.src };
   if (!e.hit && !(extra && extra.noCast)) { if (SCENES.ok()) SCENES.powered(x.k, () => SCENES.ring(x.from, 112, 620, SCENES.tone(L))); else pSigil(x.from, L.A, 26, { ms: 520 }); } // the cast: a rune circle where it came from
   if (style === 'blink' && e.op === 'pick') { x.tg.forEach(r => { const c0 = mid(r); pAdd({ shape: 'ring', x: c0.x, y: c0.y, r0: r.width * 1.1, r1: r.width * .3, size: 3, life: 380, color: L.A }); pMotes(r, L.B, 10, -1); }); return; } // choosing the striker: it gathers itself
   if (e.hit && SP_WIDE.has(style)) { x.tg.forEach(r => (SCENES.ok() ? SCENES.powered(x.k, () => SCENES.hit(r, L, .7)) : spHit(r, L, .7))); return; } // a table-wide effect plays once; later effects just mark their targets
@@ -3743,7 +3743,7 @@ function abilityFx(kind, origin, tr, by) {
   if (RM() || !tr) return;
   const t = mid(tr), a = origin || { x: t.x, y: t.y - 80 };
   if (SCENES.ok()) {
-    SCENES.powered(by ? SCENES.might(RB.might(S.G, by)) : 1, () => (SCENES.FIGHT[kind] || SCENES.FIGHT.cut)(a, t, tr, by && C_(by)));
+    SCENES.powered(by ? SCENES.might(RB.might(S.G, by)) : .85, () => (SCENES.FIGHT[kind] || SCENES.FIGHT.cut)(a, t, tr, by && C_(by)));
     const el = cdAt(tr); if (el && kind === 'charm') setTimeout(() => el.animate([{ translate: '0 0', filter: 'none' }, { translate: `${(a.x - t.x) * .08}px ${(a.y - t.y) * .08}px`, filter: 'drop-shadow(0 0 10px #ff6fb5) saturate(1.4)' }, { translate: '0 0', filter: 'none' }], { duration: 700, easing: EASE }), 520);
     if (el && kind === 'tempest') setTimeout(() => el.animate([{ translate: '0 0', rotate: '0deg' }, { translate: '0 -22px', rotate: '12deg', offset: .4 }, { translate: '0 0', rotate: '0deg' }], { duration: 640, easing: EASE }), 540);
     return;
