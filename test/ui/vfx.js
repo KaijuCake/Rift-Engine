@@ -29,7 +29,7 @@ async function game(p) { const { w } = p; for (let i = 0; i < 60 && !w.__rift; i
   Q.S.anim = false; Q.renderGame();
   await Promise.all(Object.keys(sheets.files).filter(f => !/-m$/.test(f)).map(f => V.load(f))); ok(SC.ok() && Object.values(V.state().sheets).every(Boolean), 'every sheet loads (' + Object.keys(V.state().sheets).join(', ') + ')');
   // every picture named in the scenes is in the sheets, at a frame that exists
-  const src = fs.readFileSync(path + 'vfx-play.js', 'utf8') + fs.readFileSync(path + 'app.js', 'utf8').split('\n').filter(l => /RiftScenes|RiftVFX/.test(l)).join('\n');
+  const src = fs.readFileSync(path + 'vfx-play.js', 'utf8') + fs.readFileSync(path + 'app.js', 'utf8').split('\n').filter(l => /SCENES|PAINT/.test(l)).join('\n');
   const named = new Set([...src.matchAll(/\bart\('([\w]+)'/g)].map(m => m[1])), missing = [...named].filter(n => !sheets.s[n] && n !== 'c_ring'); ok(named.size > 25 && !missing.length, `all ${named.size} pictures the scenes use are in the sheets${missing.length ? ': missing ' + missing : ''}`);
   for (const f in sheets.files) if (!fs.existsSync(path + `img/fx/${f}.webp`)) ok(false, 'sheet file ' + f);
   // run everything there is
