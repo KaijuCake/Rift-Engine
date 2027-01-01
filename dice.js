@@ -29,13 +29,11 @@ const RiftDice = (() => {
     const {x,y,z} = faces.find(f => f.value === value);
     return vertices.map(v => [dot(v,x),dot(v,y),dot(v,z)]);
   }
-  const palettes = {
-    'var(--acc)': ['#03191f','#087c72','#79ffe0'],
-    'var(--warn)': ['#290d21','#bc343c','#ffad83'],
-    'var(--Order)': ['#26131f','#bd711d','#ffe691'],
-    'var(--Chaos)': ['#1b1238','#7338b9','#dfacff'],
-    'var(--Mind)': ['#071b37','#2356ab','#9addff']
-  };
+  // three tones of the seat's color; it arrives as a CSS variable, so ask the page what that is right now
+  function paletteOf(color) {
+    const v = /^var\((--[\w-]+)\)$/.exec(color), hex = v ? getComputedStyle(document.documentElement).getPropertyValue(v[1]).trim() : color;
+    return RiftTheme.tones(hex);
+  }
   const drop = 520, bounces = [360,195,105], settle = 1260, stagger = 83;
   const duration = count => settle + (count-1)*stagger + 100;
   function flight(t) {
@@ -132,7 +130,7 @@ const RiftDice = (() => {
       canvas.width=320*q; canvas.height=480*q;
       const value = Number(canvas.dataset.d20);
       const color = canvas.closest('.die').style.getPropertyValue('--seat').trim();
-      return {ctx, value, mesh:resting(value), palette:palettes[color] || palettes['var(--acc)'], impact:null};
+      return {ctx, value, mesh:resting(value), palette:paletteOf(color), impact:null};
     });
     function frame() {
       if (!root.isConnected) return;

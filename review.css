@@ -1,7 +1,7 @@
 /* Game review screen (review-ui.js). Colours come from the page's theme; the few extra ones below are readable as text on
    --panel, --panel2, --bg and their own badge tint in both themes (test/ui/review.js checks the numbers). No animation. */
 .rvw,.rvw-recent{
---rvw-act:light-dark(#07695f,#35d0c1);
+--rvw-act:var(--acc);
 --rvw-best:light-dark(#0a6643,#62dfa8);--rvw-close:light-dark(#1f569f,#93c8ff);--rvw-good:light-dark(#3c524f,#c0d6d2);
 --rvw-inaccuracy:light-dark(#6f4d00,#ffd166);--rvw-mistake:light-dark(#93400c,#ffa866);--rvw-blunder:light-dark(#a8201a,#ff9d94);--rvw-only:var(--mute)}
 html.rvw-open,html.rvw-open body{overflow:hidden}

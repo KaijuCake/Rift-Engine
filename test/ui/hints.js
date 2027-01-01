@@ -99,7 +99,7 @@ const store = w => w.localStorage;
     HT.clear(); RR.hint = () => { throw new Error('x'); }; click(w, '.bar [data-act="hint"]'); await wait(10); ok(/No hint this time/.test(box()), 'even if the thinking cannot start');
     HT.clear(); const Wk = w.Worker; w.Worker = undefined; click(w, '.bar [data-act="hint"]'); await wait(10); ok(/not available here/.test(box()), 'without workers it says hints are not available here'); w.Worker = Wk; RR.hint = real; HT.clear(); }
   // Settings
-  const openSet = () => { click(w, '.bar [data-act="matchmenu"]'); click(w, '#sheet [data-act="settings"]'); };
+  const openSet = () => { click(w, '.bar [data-act="matchmenu"]'); click(w, '#sheet [data-act="settings"]'); click(w, '#tab-play'); };
   const setPref = v => { openSet(); click(w, `#sheet [data-act="hintpref"][data-v="${v}"]`); ok(doc.querySelector(`#sheet [data-act="hintpref"][data-v="${v}"]`).getAttribute('aria-pressed') === 'true' && JSON.parse(w.localStorage.getItem('rift.hints')) === v, 'Settings: Hints ' + v); click(w, '#sheet [data-act="close"]'); };
   setPref('off'); ok(!doc.querySelector('#app [data-act="hint"]'), 'with hints off the button is gone');
   setPref('always'); const f0 = doc.activeElement; await until(() => HT.state() && HT.state().state === 'done', 60000);
