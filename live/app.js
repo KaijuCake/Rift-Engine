@@ -4,6 +4,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DOMS = ['Fury', 'Calm', 'Mind', 'Body', 'Chaos', 'Order'];
 const RB = window.RB, NET = window.RiftNet;
+// the painted effects (vfx.js, vfx-play.js); without them every effect falls back to its simpler drawing
+const PAINT = typeof RiftVFX !== 'undefined' ? RiftVFX : { on: () => false, has: () => false, want() {}, part: () => false, fx: () => false, dragonOk: () => false };
+const SCENES = typeof RiftScenes !== 'undefined' ? RiftScenes : { ok: () => false, use() {} };
 const IN_CLAUDE = !!(window.claude && window.claude.use);
 const BOT_DELAY_DEFAULT = 2800, BOT_DELAY_MIN = 150, BOT_DELAY_MAX = 6000;
 const botDelay = ms => Number.isFinite(ms) ? Math.max(BOT_DELAY_MIN, Math.min(BOT_DELAY_MAX, ms)) : BOT_DELAY_DEFAULT;
@@ -1729,6 +1732,7 @@ function renderGame() {
   ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   const ph = performance.now(); document.documentElement.style.setProperty('--ph12', `-${(ph % 1200).toFixed(0)}ms`); document.documentElement.style.setProperty('--ph14', `-${(ph % 1400).toFixed(0)}ms`);
   homeSync();
+  if (!RM()) { const cs = Object.values(G.O).map(o => card(o.c) || {}), dr = [...new Set(cs.filter(c => (c.tags || []).includes('Dragon')).map(c => drgPal(c).name))]; PAINT.want(dr.length > 0 || cs.some(c => c.name === 'Baron Nashor'), dr); } // painted effects: fetched once, in quiet moments; only the dragons in this game
   restoreScrolls(scrolls);
   if (cycleFocused) $('[data-act="cycleopponent"]')?.focus({ preventScroll: true });
   if (tabFocused !== null) $(`[data-act="showopponent"][data-v="${tabFocused}"]`)?.focus({ preventScroll: true });
@@ -1968,7 +1972,7 @@ function runAnim(before, skip, replayDeaths = new Set()) {
         // long moves lift off the table and land; short shuffles (a neighbour leaving) just slide
         el.animate(far ? [{ translate: `${dx}px ${dy}px`, scale: `${s}`, zIndex: 5 }, { translate: `${dx * 0.45}px ${dy * 0.45 - 18}px`, scale: `${(s + 1) / 2 * 1.08}`, filter: 'drop-shadow(0 14px 14px rgba(0,0,0,.45))', zIndex: 5, offset: 0.5 }, { translate: '0 0', scale: '1', zIndex: 5 }]
           : [{ translate: `${dx}px ${dy}px`, scale: `${s}` }, { translate: '0 0', scale: '1' }], { duration: far ? 520 : 360, easing: EASE });
-        if (played || (far && (zn === 'bf' || zn === 'base') && (b.zn === 'bf' || b.zn === 'base'))) { const rr = r, cc = G.O[u] && card(G.O[u].c), big = played && cc && cc.e >= 6; setTimeout(() => { if (!RM()) { if (played) { pImpact(el.isConnected ? el.getBoundingClientRect() : rr, domCol(cc), big ? 1.5 : 1); if (big) pShake(5); } else pImpact(el.isConnected ? el.getBoundingClientRect() : rr, '#dfeeea', .55); if (el.isConnected) el.animate([{ scale: '1' }, { scale: big ? '1.1' : '1.05' }, { scale: '1' }], { duration: 240, easing: 'ease-out' }); } }, far ? 470 : 330); }
+        if (played || (far && (zn === 'bf' || zn === 'base') && (b.zn === 'bf' || b.zn === 'base'))) { const rr = r, cc = G.O[u] && card(G.O[u].c), big = played && cc && cc.e >= 6; setTimeout(() => { if (!RM() && !(S.elderHide && S.elderHide.uid === String(u))) { if (played) { const at = el.isConnected ? el.getBoundingClientRect() : rr; if (SCENES.ok() && cc.type !== 'S') SCENES.powered(SCENES.rank(cc), () => SCENES.arrive(at, (cc.dom || [])[0], 1, cc.name)); else pImpact(at, domCol(cc), big ? 1.5 : 1); if (big) pShake(5); } else pImpact(el.isConnected ? el.getBoundingClientRect() : rr, '#dfeeea', .55); if (el.isConnected) el.animate([{ scale: '1' }, { scale: big ? '1.1' : '1.05' }, { scale: '1' }], { duration: 240, easing: 'ease-out' }); } }, far ? 470 : 330); }
       }
       if (b.back && !isBack) { count++; const cc = G.O[u] && card(G.O[u].c); setTimeout(() => { if (el.isConnected) pSparks(mid(el.getBoundingClientRect()), domCol(cc), 12, { speed: 5, g: 0 }); }, 330); el.animate([{ transform: 'perspective(600px) rotateY(90deg)' }, { transform: 'perspective(600px) rotateY(0)' }], { duration: 420, easing: EASE, delay: 120, fill: 'backwards' }); }
       const ex = el.classList.contains('exh');
@@ -1983,8 +1987,8 @@ function runAnim(before, skip, replayDeaths = new Set()) {
       const fx = el.dataset.fx || '';
       if (fx.includes('s') && !b.fx.includes('s')) { el.animate([{ rotate: '0deg' }, { rotate: '-3deg' }, { rotate: '3deg' }, { rotate: '0deg' }], { duration: 360 }); burst(r, '#8fb7ff', 'Stunned'); pStun(r); }
       if (fx.includes('b') && !b.fx.includes('b')) { ring(r, '#5fd38a', 1); burst(r, '#5fd38a', 'Buff'); pMotes(r, '#5fd38a', 14, -1, { ch: '+' }); }
-      if (fx.includes('e') && !b.fx.includes('e')) { ring(r, '#e8c35a', 1.2); burst(r, '#e8c35a', 'Empowered'); pColumn(r, '#ffcf4a', { n: 22 }); }
-      if (d > b.dmg) { count++; el.animate([{ rotate: '0deg', filter: 'none' }, { rotate: '-5deg', filter: 'brightness(1.6) drop-shadow(0 0 12px #e0483e)' }, { rotate: '4deg' }, { rotate: '-2deg' }, { rotate: '0deg', filter: 'none' }], { duration: 480, easing: 'ease-out' }); burst(r, 'var(--warn)', '-' + (d - b.dmg)); pSlash(r, '#ff4a3a', d - b.dmg >= 3 ? 9 : 6); if (d - b.dmg >= 4) pShake(3); }
+      if (fx.includes('e') && !b.fx.includes('e')) { ring(r, '#e8c35a', 1.2); burst(r, '#e8c35a', 'Empowered'); if (SCENES.ok()) SCENES.powered(SCENES.rank(C_(G.O[u])), () => SCENES.power(r, 'gold', 1.1)); else pColumn(r, '#ffcf4a', { n: 22 }); }
+      if (d > b.dmg) { count++; el.animate([{ rotate: '0deg', filter: 'none' }, { rotate: '-5deg', filter: 'brightness(1.6) drop-shadow(0 0 12px #e0483e)' }, { rotate: '4deg' }, { rotate: '-2deg' }, { rotate: '0deg', filter: 'none' }], { duration: 480, easing: 'ease-out' }); burst(r, 'var(--warn)', '-' + (d - b.dmg)); if (SCENES.ok()) SCENES.powered(SCENES.might(d - b.dmg + 1), () => SCENES.wound(r, d - b.dmg)); else pSlash(r, '#ff4a3a', d - b.dmg >= 3 ? 9 : 6); if (d - b.dmg >= 4) pShake(3); }
     } else {
       const o = G.O[u]; if (!o) continue;
       count++;
@@ -1998,8 +2002,9 @@ function runAnim(before, skip, replayDeaths = new Set()) {
         if (flip || (o.zone === 'hand' && o.own === me)) el.animate([{ transform: 'perspective(600px) rotateY(180deg)', filter: 'brightness(.4)' }, { transform: 'perspective(600px) rotateY(0)', filter: 'none' }], { duration: 560, easing: EASE, delay: Math.min(count, 6) * 40, fill: 'backwards' });
       } else {
         el.animate([{ scale: '.4', opacity: 0, filter: 'brightness(2.2)' }, { scale: '1.08', opacity: 1, offset: 0.7 }, { scale: '1', filter: 'none' }], { duration: 420, easing: EASE });
-        if (o.tok) { burst(r, '#7fe0d0', 'Token'); pPortal(r, '#7fe0d0'); }
-        else if (o.zone === 'base' || o.zone === 'bf') pImpact(r, domCol(C_(o)), .8);
+        if (o.tok) { burst(r, '#7fe0d0', 'Token'); if (SCENES.ok()) SCENES.powered(SCENES.rank(C_(o)), () => SCENES.gate({ x: mid(r).x, y: r.bottom - r.height * .1 }, Math.max(90, r.width * 1.9), SCENES.skin((C_(o).dom || [])[0] || 'Colorless', C_(o).name), 780)); else pPortal(r, '#7fe0d0'); }
+        else if (S.elderHide && S.elderHide.uid === String(u)) { /* a dragon makes its own landing */ }
+        else if (o.zone === 'base' || o.zone === 'bf') { if (SCENES.ok()) SCENES.powered(SCENES.rank(C_(o)), () => SCENES.arrive(r, (C_(o).dom || [])[0], 1, C_(o).name)); else pImpact(r, domCol(C_(o)), .8); }
       }
     }
   }
@@ -2009,8 +2014,8 @@ function runAnim(before, skip, replayDeaths = new Set()) {
     if (now.has(u) || (skip && skip.has(u))) continue;
     const o = G.O[u];
     if (!o) { ghost(b, null, { die: true }); continue; }
-    if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); if (!RM() && !document.querySelector('.playrev, .reveal')) { const cc = C_(o), at = { x: innerWidth / 2, y: innerHeight * 0.42 }, sz = Math.min(150, innerWidth * .28); pSigil(at, domCol(cc), sz, { delay: 260, ms: 950 }); pSparks(at, domCol(cc), 26, { speed: 9, g: .05, delay: 1000, white: .4 }); } continue; }
-    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { pShatter(b.r, domCol(C_(o))); if (M3DX.mod && !replayDeaths.has(String(u))) M3DX.mod.die(u, b.r); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
+    if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); if (!RM() && !document.querySelector('.playrev, .reveal')) { const cc = C_(o), at = { x: innerWidth / 2, y: innerHeight * 0.42 }, sz = Math.min(150, innerWidth * .28); if (SCENES.ok()) SCENES.powered(SCENES.rank(cc), () => SCENES.ring(at, sz * 2.3, 1050, SCENES.skin((cc.dom || [])[0] || 'Colorless', cc.name), { delay: 260 })); else pSigil(at, domCol(cc), sz, { delay: 260, ms: 950 }); pSparks(at, domCol(cc), 26, { speed: 9, g: .05, delay: 1000, white: .4 }); } continue; }
+    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { if (SCENES.ok()) SCENES.powered(SCENES.rank(C_(o)), () => SCENES.death(b.r, (C_(o).dom || [])[0] || 'Colorless', C_(o).name)); else pShatter(b.r, domCol(C_(o))); if (M3DX.mod && !replayDeaths.has(String(u))) M3DX.mod.die(u, b.r); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
     else if (o.zone === 'deck') ghost(b, piles['deck' + o.own]);
     else if (o.zone === 'hand') ghost(b, piles['hand' + o.own]);
   }
@@ -2040,7 +2045,7 @@ function runAnim(before, skip, replayDeaths = new Set()) {
 }
 /* an expanding ring where something lands, appears or dies */
 function ring(r, color, size) {
-  if (RM() || !r) return;
+  if (RM() || !r) return; if (SCENES.ok()) { SCENES.ripple(r, color, size); return; }
   const e = document.createElement('div'); e.className = 'ring'; e.style.setProperty('--rc', color);
   const d = Math.max(r.width, r.height) * (size || 1);
   Object.assign(e.style, { left: (r.left + r.width / 2 - d / 2) + 'px', top: (r.top + r.height / 2 - d / 2) + 'px', width: d + 'px', height: d + 'px' });
@@ -2518,6 +2523,8 @@ function bfIntro(i, before) {
   layer.appendChild(pit);
   pit.firstElementChild.animate([{ translate: '0 0', rotate: '0deg' }, { translate: '0 -18px', rotate: '-6deg', offset: 0.18 }, { translate: '0 -10px', rotate: '5deg', offset: 0.3 }, { translate: '0 8px', rotate: '-4deg', offset: 0.45 }, { translate: `0 ${h + 40}px`, rotate: '3deg' }], { duration: T_DIG, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards' });
   const ground = { x: sx + w / 2, y: sy + h };
+  const painted = SCENES.ok();
+  if (painted) { layer.classList.add('painted'); if (PAINT.has('storm')) PAINT.sky({ fire: 'arcane' }, T_UP + 1100, .5); else PAINT.load('storm'); SCENES.art('swirl', ground, 150, T_DIG + 520, 'void', { sy: .4, w0: 20, spin: .1 }); if (PAINT.has('limbs')) SCENES.art('limbs', { x: ground.x, y: ground.y + 14 }, 165, T_DIG + 420, 'void', { ay: .84, fin: .04, fout: .1 }); }
   const hole = document.createElement('div'); hole.className = 'hole'; Object.assign(hole.style, { left: ground.x + 'px', top: ground.y + 'px' }); layer.appendChild(hole);
   hole.animate([{ scale: '0 0', opacity: 0 }, { scale: '1 1', opacity: 1, offset: 0.4 }, { scale: '1.2 1', opacity: 1, offset: 0.85 }, { scale: '.2 .2', opacity: 0 }], { duration: T_DIG + 500, fill: 'forwards' });
   spray(layer, ground, 22, { up: true, spread: 70, dist: 70, dur: 650, delay: 180, cls: 'dirt' });
@@ -2528,11 +2535,12 @@ function bfIntro(i, before) {
   const dx = D.x - ground.x, dy = D.y - ground.y, path = [];
   for (let k = 0; k <= 10; k++) { const t = k / 10, wob = Math.sin(t * Math.PI * 3) * 26 * (1 - t); path.push({ translate: `${dx * t + wob}px ${dy * t}px`, scale: `${1 + Math.sin(t * Math.PI) * 0.4}`, opacity: k === 0 ? 0 : 1, offset: t }); }
   mound.animate(path, { duration: T_RUN, delay: T_DIG - 120, easing: 'ease-in-out', fill: 'both' }).onfinish = () => mound.remove();
-  for (let k = 1; k < 9; k++) setTimeout(() => { const t = k / 9; const at = { x: ground.x + dx * t + Math.sin(t * Math.PI * 3) * 26 * (1 - t), y: ground.y + dy * t }; spray(layer, at, 5, { up: true, spread: 180, dist: 26, dur: 520, cls: 'dirt' }); FX.rocks(at, 4, { hue: 'dirt', r0: 2, r1: 5, sp0: 20, sp1: 110, vz0: 220, vz1: 520 }); FX.dust(at, 1, { r0: 10, r1: 18, grow: 40, a0: 0.55 }); }, T_DIG - 120 + (T_RUN * k) / 9);
+  for (let k = 1; k < 9; k++) setTimeout(() => { const t = k / 9; const at = { x: ground.x + dx * t + Math.sin(t * Math.PI * 3) * 26 * (1 - t), y: ground.y + dy * t }; if (painted) SCENES.burrow(at, k); spray(layer, at, 5, { up: true, spread: 180, dist: 26, dur: 520, cls: 'dirt' }); FX.rocks(at, 4, { hue: 'dirt', r0: 2, r1: 5, sp0: 20, sp1: 110, vz0: 220, vz1: 520 }); FX.dust(at, 1, { r0: 10, r1: 18, grow: 40, a0: 0.55 }); }, T_DIG - 120 + (T_RUN * k) / 9);
   const table = document.querySelector('#app .table');
   if (table) table.animate([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => ({ translate: k === 9 ? '0 0' : `${(Math.random() - 0.5) * (k < 6 ? 5 : 12)}px ${(Math.random() - 0.5) * (k < 6 ? 4 : 10)}px` })), { duration: T_RUN + 500, delay: T_DIG - 100 });
   // 3. the ground splits, then the crater's rock walls heave up around a void abyss
-  setTimeout(() => {
+  if (painted) setTimeout(() => SCENES.voidPit(D, dst), T_UP - 380);
+  else setTimeout(() => {
     const cw = dst.width * 1.5, ch = dst.height * 1.5, wrap = document.createElement('div'); wrap.className = 'crwrap';
     Object.assign(wrap.style, { left: D.x - cw / 2 + 'px', top: D.y - ch / 2 + 'px', width: cw + 'px', height: ch + 'px' });
     wrap.innerHTML = craterSvg(cw, ch, dst.width * 0.4, dst.height * 0.33); layer.appendChild(wrap);
@@ -2542,8 +2550,9 @@ function bfIntro(i, before) {
   bfEl.animate([{ opacity: 0, scale: '.35', filter: 'brightness(3) saturate(2) hue-rotate(40deg)' }, { opacity: 0, scale: '.35', offset: 0.01 }, { opacity: 1, scale: '1.08', filter: 'brightness(1.8) saturate(1.6)', offset: 0.35 }, { opacity: 1, scale: '1', filter: 'none' }], { duration: 1100, delay: T_UP, easing: EASE, fill: 'backwards' });
   if (cardEl) cardEl.animate([{ opacity: 0, translate: '0 70%', scale: '.5', filter: 'brightness(2.5) drop-shadow(0 0 18px #b04cff)' }, { opacity: 1, translate: '0 -18%', scale: '1.25', offset: 0.55 }, { opacity: 1, translate: '0 0', scale: '1', filter: 'none' }], { duration: 900, delay: T_UP + 280, easing: EASE, fill: 'backwards' });
   setTimeout(() => {
+    if (painted) SCENES.voidBurst(D, dst);
     const flash = document.createElement('div'); flash.className = 'voidflash'; layer.appendChild(flash);
-    flash.animate([{ opacity: 0 }, { opacity: 0.85, offset: 0.12 }, { opacity: 0 }], { duration: 900, fill: 'forwards' });
+    flash.animate([{ opacity: 0 }, { opacity: painted ? 0.45 : 0.85, offset: 0.12 }, { opacity: 0 }], { duration: 900, fill: 'forwards' });
     for (let k = 0; k < 3; k++) {
       const ring = document.createElement('div'); ring.className = 'voidring'; Object.assign(ring.style, { left: D.x + 'px', top: D.y + 'px' }); layer.appendChild(ring);
       ring.animate([{ scale: '0', opacity: 1 }, { scale: `${4 + k * 2.2}`, opacity: 0 }], { duration: 900 + k * 260, delay: k * 140, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' });
@@ -2552,8 +2561,8 @@ function bfIntro(i, before) {
     spray(layer, D, 26, { spread: 360, dist: Math.max(dst.width, dst.height) * 0.45, dur: 1500, cls: 'mote', delay: 120 });
     spray(layer, D, 16, { up: true, spread: 90, dist: dst.height * 0.9, dur: 1700, cls: 'mote', delay: 260 });
     const ring = { rx: dst.width * 0.38, ry: dst.height * 0.31 };
-    FX.rocks(D, 70, Object.assign({ hue: 'void', sp0: 60, sp1: 430, vz0: 520, vz1: 1300, r0: 3, r1: 12, stagger: 0.3 }, ring));
-    FX.rocks(D, 12, Object.assign({ hue: 'void', sp0: 40, sp1: 240, vz0: 700, vz1: 1150, r0: 12, r1: 21, stagger: 0.2 }, ring));
+    FX.rocks(D, painted ? 42 : 70, Object.assign({ hue: 'void', sp0: 60, sp1: 430, vz0: 520, vz1: 1300, r0: 3, r1: painted ? 9 : 12, stagger: 0.3 }, ring));
+    FX.rocks(D, painted ? 7 : 12, Object.assign({ hue: 'void', sp0: 40, sp1: 240, vz0: 700, vz1: 1150, r0: painted ? 9 : 12, r1: painted ? 15 : 21, stagger: 0.2 }, ring));
     FX.dust(D, 18, Object.assign({ r0: 26, r1: 50, grow: 95, sp0: 30, sp1: 150, delay: 80, stagger: 0.25 }, ring));
     FX.embers(D, 60, { pal: 'void', box: { w: dst.width * 0.6, h: dst.height * 0.5 }, sp0: 40, sp1: 260, g: -160, l0: 0.8, l1: 1.8, stagger: 0.5 });
     FX.sparks(D, 28, { pal: 'void', sp0: 400, sp1: 950, g: 700 });
@@ -2595,6 +2604,7 @@ const FX = (() => {
   const EMB = { fire: ['255,244,200', '255,150,40', '210,50,15'], void: ['246,226,255', '196,120,255', '110,40,210'], gold: ['255,250,220', '255,206,90', '230,120,20'], frost: ['236,255,255', '90,235,255', '20,120,220'], storm: ['255,255,255', '180,220,255', '80,130,230'], spirit: ['225,255,244', '90,240,190', '20,130,110'],
     arcane: ['255,228,252', '245,95,225', '120,30,175'], sand: ['255,242,205', '232,182,104', '150,100,52'], stone: ['244,240,234', '176,166,156', '92,82,80'], fae: ['255,242,250', '255,170,220', '120,222,182'],
     blood: ['255,222,222', '235,52,64', '120,10,30'], gem: ['255,250,255', '200,182,255', '120,92,232'], cloud: ['255,255,255', '232,242,252', '172,202,232'], sea: ['255,255,255', '140,222,255', '30,120,200'] };
+  PAINT.embers = EMB;
   function rocks(at, n, o) {
     if (!ready()) return; o = o || {};
     for (let i = 0; i < n; i++) {
@@ -2651,7 +2661,7 @@ const FX = (() => {
     const live = [];
     for (const p of parts) { p.t += dt; if (p.t >= 0) { if (p.t > p.life) continue; upd(p, dt); } live.push(p); }
     parts = live;
-    for (const L of [0, 1, 2]) { cx.globalCompositeOperation = L === 2 ? 'lighter' : 'source-over'; for (const p of parts) if (p.t >= 0 && LAYER[p.k] === L) DRAW[p.k](p, alpha(p)); }
+    for (const L of [0, 1, 2]) { cx.globalCompositeOperation = L === 2 ? 'lighter' : 'source-over'; for (const p of parts) if (p.t >= 0 && LAYER[p.k] === L) { const a = alpha(p); if (!PAINT.fx(cx, p, a)) DRAW[p.k](p, a); else if (L === 2) cx.globalCompositeOperation = 'lighter'; } }
     cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
     if (parts.length) raf = requestAnimationFrame(step); else { raf = 0; cx.clearRect(0, 0, innerWidth, innerHeight); }
   }
@@ -2736,10 +2746,10 @@ function rimSvg(w, h) {
 const RIM_SVG = {};
 function pitRims() {
   document.querySelectorAll('#app .bf.voidpit').forEach(el => {
-    const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
-    let r = el.querySelector(':scope > .pitrim'); const key = w + 'x' + h;
+    const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; const painted = SCENES.ok() && PAINT.has('rocks') && PAINT.has('shardburst');
+    let r = el.querySelector(':scope > .pitrim'); const key = w + 'x' + h + (painted ? 'p' : '');
     if (!r) { r = document.createElement('div'); r.className = 'pitrim'; el.insertBefore(r, el.querySelector(':scope > .half')); }
-    if (r.dataset.k !== key) { r.dataset.k = key; r.innerHTML = RIM_SVG[key] || (RIM_SVG[key] = rimSvg(w, h)); }
+    if (r.dataset.k !== key) { r.dataset.k = key; r.innerHTML = RIM_SVG[key] || (RIM_SVG[key] = painted ? `<img src="${SCENES.rim(w, h)}" alt="" draggable="false">` : rimSvg(w, h)); }
     const hold = (S.rimHold || 0) - Date.now();
     if (hold > 0 && r.animate && !r.dataset.held) { r.dataset.held = 1; r.animate([{ opacity: 0, transform: 'translateY(6%)' }, { opacity: 0, transform: 'translateY(6%)', offset: hold / (hold + 700) }, { opacity: 1, transform: 'none' }], { duration: hold + 700, easing: 'ease-out' }); }
   });
@@ -2756,33 +2766,34 @@ function shake(el, ms, amp, delay) {
 // wing: membrane dark→tip, body: back→belly, acc: spines and glow, hi: wing bones, horn/hornTip, mane (a fringe of
 // pale spikes round the neck), eye: core/iris, fire: ember palette for the breath and trail, glow: r,g,b for the halo
 const DRG = {
-  'Elder Dragon': { wing: ['#1c0f15', '#46212a', '#764049', '#b98d93'], body: ['#62656f', '#2c2e37', '#111218'], line: '#07080c', acc: '#46f0ff', hi: '#9ff7ff', horn: '#2a2326', hornTip: '#dccdb8', mane: '#ecebf2', eye: ['#f2ffff', '#36e6ff'], fire: 'frost', rock: 'frost', glow: '70,240,255', chev: true, big: true },
-  'Blazing Scorcher': { wing: ['#3a0a08', '#8e1a12', '#e0482a', '#ffb070'], body: ['#c23a22', '#7a1a10', '#3a0806'], acc: '#ffc060', eye: ['#fff6c0', '#ffb020'], fire: 'fire', glow: '255,120,30' },
-  'Raging Firebrand': { wing: ['#1a2230', '#3a4a60', '#6a7c94', '#b8c6d6'], body: ['#4a5668', '#2a323e', '#12161e'], acc: '#ff4a2a', hi: '#ff8a6a', eye: ['#ffe0c0', '#ff4020'], fire: 'fire', glow: '255,90,50' },
-  'Kadregrin the Infernal': { wing: ['#120a0a', '#3a1410', '#a03414', '#ff9a3a'], body: ['#2a2020', '#151010', '#070505'], acc: '#ff7a1e', mane: '#ff8a2a', eye: ['#fff2b0', '#ff9a20'], fire: 'fire', glow: '255,120,30', big: true },
-  'Whiteflame Protector': { wing: ['#0e1a30', '#20406a', '#5a90c8', '#e8f4ff'], body: ['#2a4a74', '#162a48', '#0a1424'], acc: '#bfe6ff', hi: '#ffffff', eye: ['#ffffff', '#9fd8ff'], fire: 'storm', glow: '190,225,255' },
-  'Dune Drake': { wing: ['#4a2a14', '#8a5a30', '#c8945a', '#f0d0a0'], body: ['#b07a48', '#7a4e2a', '#3e2614'], acc: '#f0c890', horn: '#e8dcc4', eye: ['#fff0c0', '#ffb040'], fire: 'sand', glow: '240,190,110' },
-  'Mountain Drake': { wing: ['#1e1a1c', '#3e3438', '#6a5a5e', '#b0a0a0'], body: ['#5a5050', '#342e30', '#161214'], acc: '#c8b8b0', horn: '#8a7c74', eye: ['#eaffd0', '#60e060'], fire: 'stone', glow: '150,230,130', big: true },
-  'Mindsplitter': { wing: ['#120c28', '#2a1a52', '#8a3aa8', '#ff7ae0'], body: ['#2a2050', '#161030', '#08061a'], acc: '#ff5ad8', hi: '#ffa0ee', eye: ['#ffe0ff', '#ff40d0'], fire: 'arcane', glow: '255,80,220' },
-  'Harnessed Dragon': { wing: ['#5a5a66', '#9a9aa6', '#d0d0da', '#f6f6fa'], body: ['#d6d4d8', '#9e9ca4', '#5a5862'], line: '#3a3842', acc: '#e8c060', eye: ['#fff8d8', '#ffd060'], fire: 'gold', glow: '255,210,110' },
-  'Fae Dragon': { wing: ['#1a4a3a', '#3a9a7a', '#9adcc0', '#ffc8e0'], body: ['#4ab070', '#24764a', '#0e3e26'], acc: '#ffd0ea', eye: ['#ffffff', '#9affc8'], fire: 'fae', glow: '255,180,225' },
-  'The Empyrean': { wing: ['#5a7090', '#90a8c8', '#d0dcec', '#fff4d8'], body: ['#c8d4e4', '#8a9cb8', '#4a5a78'], line: '#2a3448', acc: '#f0c870', mane: '#fff4dc', eye: ['#ffffff', '#ffd070'], fire: 'cloud', glow: '255,230,170', long: true },
-  'Seraphic Wyvern': { wing: ['#2a1e48', '#6a4a9a', '#b090e0', '#f0e0ff'], body: ['#1e4a44', '#0f2a28', '#061412'], acc: '#ffe070', eye: ['#fffbe0', '#ffd040'], fire: 'gold', glow: '255,220,110' },
-  'Eager Drakehound': { wing: ['#140a14', '#3a1a30', '#6a2a44', '#c04a5a'], body: ['#3a2438', '#1e1220', '#0a060c'], acc: '#ff2a40', eye: ['#ffd0d0', '#ff2030'], fire: 'blood', glow: '255,40,60', small: true },
-  'Perched Grimwyrm': { wing: ['#06100e', '#10302a', '#1e7a64', '#7affd0'], body: ['#1a2a28', '#0c1614', '#040808'], acc: '#50ffc0', eye: ['#e0fff4', '#40ffb0'], fire: 'spirit', glow: '80,255,190' },
-  'Direwing': { wing: ['#140a08', '#3a1a10', '#8a3418', '#e08040'], body: ['#2a1e1c', '#160e0c', '#080404'], acc: '#ff6a2a', eye: ['#fff0c0', '#ff8020'], fire: 'fire', glow: '255,110,40' },
-  'Inviolus Vox': { wing: ['#1a0610', '#5a0e28', '#d0303a', '#ffb050'], body: ['#2a1a1a', '#140c0c', '#060404'], acc: '#ffc040', eye: ['#fff6c0', '#ffc030'], fire: 'fire', glow: '255,150,60', long: true, big: true },
-  'Gentle Gemdragon': { wing: ['#4a3a7a', '#8a7ac0', '#d0c8f0', '#ffe0f0'], body: ['#e8e4f4', '#b0a8d4', '#6a5e9e'], line: '#2e2850', acc: '#7a6aff', eye: ['#ffffff', '#a090ff'], fire: 'gem', glow: '180,160,255' },
-  'Eclipse Dragon': { wing: ['#1a1028', '#3e2458', '#8a4a7a', '#ffd060'], body: ['#2a1e34', '#150e1c', '#08050c'], acc: '#ffcc40', eye: ['#fffbe0', '#ffcc30'], fire: 'gold', glow: '255,205,70', big: true },
-  'Cloud Drake': { wing: ['#1a4a5a', '#2a8aa0', '#7ad0d8', '#e8f8f0'], body: ['#3a8ab0', '#226080', '#103448'], acc: '#f4ead0', mane: '#f4ead0', eye: ['#ffffff', '#ffd070'], fire: 'cloud', glow: '220,240,255' },
-  'Corrupted Dragon': { wing: ['#061214', '#0e2c30', '#1e8a8a', '#90ffe8'], body: ['#1e2a2e', '#0e1618', '#040808'], acc: '#40ffe0', eye: ['#e0fffa', '#30ffe0'], fire: 'spirit', glow: '60,255,220', big: true },
-  'Ocean Drake': { wing: ['#0e3a5a', '#1a70a0', '#5ac0e0', '#e0f8ff'], body: ['#3a90c0', '#1e5a88', '#0c2c48'], acc: '#ffd070', horn: '#f0c060', eye: ['#ffffff', '#70e0ff'], fire: 'sea', glow: '120,210,255' }
+  'Elder Dragon': { wing: ['#150d20', '#3a2444', '#6e4a66', '#6af0e6'], body: ['#70607e', '#3a304a', '#15111d'], acc: '#46f0e4', horn: '#3c52a0', hornTip: '#e9e5ef', eye: ['#f2ffff', '#36ffe6'], fire: 'frost', glow: '64,240,228', line: '#07080c', hi: '#9ffff4', mane: '#e9e5ef', rock: 'frost', chev: true, big: true },
+  'Blazing Scorcher': { wing: ['#3a0a08', '#8e1a12', '#e0482a', '#ffb070'], body: ['#d2502a', '#861f10', '#360806'], acc: '#ffc060', horn: '#4a1c14', hornTip: '#e0a468', eye: ['#fff6c0', '#ffb020'], fire: 'fire', glow: '255,125,30' },
+  'Raging Firebrand': { wing: ['#0e141c', '#2a3442', '#55667a', '#a6b6c6'], body: ['#5a6a80', '#303b4c', '#12161e'], acc: '#ff6a3a', horn: '#56636e', hornTip: '#b4c0c8', eye: ['#ffe0c0', '#ff5a24'], fire: 'fire', glow: '255,96,44', hi: '#ff8a6a' },
+  'Kadregrin the Infernal': { wing: ['#160a0e', '#42181a', '#98341e', '#ff9a3a'], body: ['#6a3a40', '#341c22', '#100a0e'], acc: '#ff7a1e', horn: '#7a3020', hornTip: '#ffb880', eye: ['#fff2b0', '#ff9a20'], fire: 'fire', glow: '255,128,36', big: true },
+  'Whiteflame Protector': { wing: ['#12305a', '#2a62a0', '#6ab0ec', '#eaf8ff'], body: ['#4678a4', '#224468', '#0c1c34'], acc: '#bfe6ff', horn: '#2c5480', hornTip: '#c8e8ff', eye: ['#ffffff', '#9fd8ff'], fire: 'storm', glow: '96,176,255', hi: '#ffffff' },
+  'Dune Drake': { wing: ['#56661e', '#98a844', '#d0d676', '#f8f2b4'], body: ['#c48c50', '#82542a', '#3c2410'], acc: '#f0c890', horn: '#7e4c2c', hornTip: '#dcae80', eye: ['#fff0c0', '#ffa040'], fire: 'sand', glow: '255,190,90' },
+  'Mountain Drake': { wing: ['#3a2014', '#7e4a24', '#c4823e', '#f4be6c'], body: ['#80758c', '#494254', '#1d1924'], acc: '#d8a868', horn: '#4a4252', hornTip: '#d4a676', eye: ['#eaffd0', '#5cf09a'], fire: 'stone', glow: '130,240,160', big: true },
+  'Mindsplitter': { wing: ['#3a0e3c', '#8a1e74', '#f048a8', '#ffc0e0'], body: ['#32489c', '#182458', '#080b20'], acc: '#ff5ab8', horn: '#a84688', hornTip: '#ffc8dc', eye: ['#eaffff', '#ff70c8'], fire: 'arcane', glow: '255,70,180', hi: '#ffa0d8' },
+  'Harnessed Dragon': { wing: ['#2e4440', '#5a7470', '#92a8a4', '#d4e0d8'], body: ['#cfc7be', '#928a84', '#4c4646'], acc: '#e8c878', horn: '#8a7458', hornTip: '#efe4cc', eye: ['#fff8d8', '#ffd060'], fire: 'gold', glow: '255,215,130', line: '#3a3842' },
+  'Fae Dragon': { wing: ['#a8286a', '#e65aa0', '#ff9ccc', '#ffe4f2'], body: ['#7cba62', '#34804c', '#10402a'], acc: '#ffd0ea', horn: '#9ac070', hornTip: '#e0f0b0', eye: ['#ffffff', '#c8ffd0'], fire: 'fae', glow: '255,165,215' },
+  'The Empyrean': { wing: ['#6a6a98', '#a8a4cc', '#e2d6ea', '#fff4de'], body: ['#ece6de', '#aeacc2', '#606086'], acc: '#f0c0a0', horn: '#b07c74', hornTip: '#ffe4ba', eye: ['#ffffff', '#ffc8a0'], fire: 'cloud', glow: '255,205,185', line: '#2a3448', long: true },
+  'Seraphic Wyvern': { wing: ['#4a2f66', '#8a64a8', '#caa8de', '#f8e8fc'], body: ['#32806a', '#143a30', '#071210'], acc: '#ffe070', horn: '#8a5020', hornTip: '#ffcf66', eye: ['#fffbe0', '#ffd840'], fire: 'gold', glow: '255,216,72' },
+  'Eager Drakehound': { wing: ['#2a1438', '#5a2a5c', '#984a78', '#f0a0a0'], body: ['#704a80', '#38224e', '#140b1e'], acc: '#ff3a6a', horn: '#8a5a4a', hornTip: '#ecccaa', eye: ['#ffd0e0', '#ff3070'], fire: 'blood', glow: '255,54,104', small: true },
+  'Perched Grimwyrm': { wing: ['#04100e', '#0c3430', '#16806a', '#6affc4'], body: ['#345454', '#162a2c', '#060c0c'], acc: '#50ffb4', horn: '#0f1d1d', hornTip: '#7a9a90', eye: ['#e0fff4', '#40ffb0'], fire: 'spirit', glow: '50,240,160' },
+  'Direwing': { wing: ['#4a1c0c', '#a04018', '#e87a2e', '#ffc676'], body: ['#b88240', '#704a22', '#2c1a0e'], acc: '#ff8a3a', horn: '#1e1a1c', hornTip: '#746a6c', eye: ['#fff0c0', '#ff7020'], fire: 'fire', glow: '255,112,48' },
+  'Inviolus Vox': { wing: ['#5a2a08', '#b06414', '#ffb83a', '#fff0b0'], body: ['#523a46', '#261b24', '#0b080b'], acc: '#ffc040', horn: '#8a5a14', hornTip: '#ffdc6a', eye: ['#fff6c0', '#ffc030'], fire: 'fire', glow: '255,160,44', long: true, big: true },
+  'Gentle Gemdragon': { wing: ['#3c2a8a', '#7a5cc8', '#bca0f2', '#ffdaf6'], body: ['#f2eafc', '#bca8e0', '#6e56a4'], acc: '#a884ff', horn: '#3a229a', hornTip: '#a98eff', eye: ['#ffffff', '#b090ff'], fire: 'gem', glow: '196,130,255', line: '#2e2850' },
+  'Eclipse Dragon': { wing: ['#4a1430', '#a02c50', '#f27c50', '#ffe494'], body: ['#c04470', '#702050', '#2a0c24'], acc: '#ffcc40', horn: '#b0741c', hornTip: '#ffe890', eye: ['#fffbe0', '#ffd040'], fire: 'gold', glow: '255,196,76', big: true },
+  'Cloud Drake': { wing: ['#2a6a5a', '#6ab094', '#b8deb4', '#f0f8d4'], body: ['#529cbe', '#2e688a', '#123448'], acc: '#f4ead0', horn: '#8a7a5c', hornTip: '#f8ecca', eye: ['#ffffff', '#ffd070'], fire: 'cloud', glow: '222,246,236' },
+  'Corrupted Dragon': { wing: ['#030c0c', '#0a2c2c', '#14786e', '#62ffdc'], body: ['#244444', '#102224', '#040a0a'], acc: '#40ffe0', horn: '#0c1818', hornTip: '#56807a', eye: ['#e0fffa', '#30ffe0'], fire: 'spirit', glow: '48,250,200', big: true },
+  'Ocean Drake': { wing: ['#7a3a1c', '#d07c3c', '#f6bc76', '#fff2d0'], body: ['#38b0c0', '#18728a', '#0b3446'], acc: '#ffd070', horn: '#b0802c', hornTip: '#fae4a6', eye: ['#ffffff', '#ffb040'], fire: 'sea', glow: '130,226,255' }
 };
 // any other Dragon gets its domain's colors
 const DRG_DOM = { Fury: 'Blazing Scorcher', Calm: 'Whiteflame Protector', Mind: 'Cloud Drake', Body: 'Fae Dragon', Chaos: 'Mindsplitter', Order: 'Harnessed Dragon' };
 function drgPal(c) {
   const P = DRG[c && c.name] || DRG[DRG_DOM[c && c.dom && c.dom[0]]] || DRG['Blazing Scorcher'];
-  return Object.assign({ line: '#0a0608', hi: P.acc, horn: '#c8a06a', fire: 'fire', glow: '255,120,30' }, P, { hornTip: P.hornTip || P.horn || '#c8a06a' });
+  const name = Object.keys(DRG).find(n => DRG[n] === P);
+  return Object.assign({ name, line: '#0a0608', hi: P.acc, horn: '#c8a06a', fire: 'fire', glow: '255,120,30' }, P, { hornTip: P.hornTip || P.horn || '#c8a06a' });
 }
 function dragonSvg(id, P) {
   P = P || drgPal({ name: 'Elder Dragon' });
@@ -2828,7 +2839,8 @@ function drgTarget(uid) {
   const a = document.querySelector('#app .arena'), ar = a && a.getBoundingClientRect(); return ar && ar.width ? center(ar) : { x: innerWidth / 2, y: innerHeight / 2 };
 }
 const PHONE = () => Math.min(innerWidth, innerHeight) < 600;
-const DRAGON_FLIGHT_SCALE = 2;
+const DRAGON_FLIGHT_SCALE = 0.72; // Ken, Dec 31: half the size of the dragons that were live before (the painted picture is wider than the old drawing)
+const dragonRank = c => .5 + .4 * Math.min(1, Math.max(0, ((c && c.m) || 5) - 3) / 7); // 3 might .5, 10 might .9 (the Elder is 1)
 // ?debug&fxslow=N plays the Elder Dragon flight and the particle effects N times slower (for checking them frame by frame)
 const FX_SLOW = (/[?&]debug\b/.test(location.search) && +((/[?&]fxslow=(\d+)/.exec(location.search) || [])[1])) || 1;
 function dragonFlightTime(elapsed, now, start, last) {
@@ -2863,6 +2875,8 @@ function elderIntro(e, before) {
   const sh = document.createElement('div'), dr = document.createElement('div'), nid = ++SVGN;
   sh.className = 'drg drgsh'; dr.className = 'drg'; sh.innerHTML = dragonSvg('s' + nid, P); dr.innerHTML = dragonSvg('d' + nid, P);
   for (const el of [sh, dr]) Object.assign(el.style, { width: W + 'px', height: W * 0.8 + 'px', marginLeft: -W / 2 + 'px', marginTop: -W * 0.4 + 'px' });
+  const fly = PAINT.dragonOk(P.name) ? PAINT.flyer(P, P.name, W) : null; // the painted dragon, once its sheet is in
+  if (fly) { box.classList.add('painted'); for (const [el, c] of [[sh, fly.shadow], [dr, fly.el]]) { el.innerHTML = ''; el.style.width = el.style.height = el.style.marginLeft = el.style.marginTop = '0px'; el.append(c); } fly.draw(0); PAINT.sky(P, landMs + 900 * FX_SLOW, .55); }
   box.append(sh, dr); document.body.appendChild(box);
   // Give short rendering hitches some slack and catch up when frames keep falling behind.
   const start = performance.now();
@@ -2873,10 +2887,11 @@ function elderIntro(e, before) {
     T = drgTarget(e.uid);
     const p = at(t), q = at(Math.min(T_ALL - 0.001, t + 0.03)), want = Math.atan2(q.y - p.y, q.x - p.x);
     let d = want - ang; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; ang += d * Math.min(1, 0.25 + (t > T_IN + T_LOOP ? 0.3 : 0));
-    const s = DRAGON_FLIGHT_SCALE * (0.42 + 0.58 * p.h), bank = Math.max(-0.35, Math.min(0.35, d * 3));
+    const s = DRAGON_FLIGHT_SCALE * (0.6 + 0.4 * p.h), bank = Math.max(-0.35, Math.min(0.35, d * 3));
     dr.style.transform = `translate(${p.x}px,${p.y}px) rotate(${ang}rad) scale(${s.toFixed(3)},${(s * (1 - Math.abs(bank) * 0.25)).toFixed(3)})`;
     sh.style.transform = `translate(${p.x + p.h * 70}px,${p.y + p.h * 105}px) rotate(${ang}rad) scale(${(s * 0.92).toFixed(3)})`;
     sh.style.opacity = Math.max(0.12, 0.5 - p.h * 0.2).toFixed(2);
+    if (fly) fly.draw(t, diving);
     if (!diving && t > T_IN + T_LOOP + T_CLIMB) { diving = true; dr.classList.add('dive'); sh.classList.add('dive'); }
     // its breath streams back from the jaws (the card's cold blue fire), sparks shed from the wings
     const mx = p.x + Math.cos(ang) * W * s * 0.44, my = p.y + Math.sin(ang) * W * s * 0.44, bx = -Math.cos(ang), by = -Math.sin(ang);
@@ -2910,12 +2925,14 @@ function dragonIntro(e) {
     t -= T_IN; if (t < T_ARC) { const u = t / T_ARC, k = u * (2 - u); return Object.assign(bez(M, Q2, R, k), { h: 1.1 + 0.25 * k }); }
     t -= T_ARC; const u = Math.min(1, t / T_DROP), k = u * u; return { x: R.x + (T.x - R.x) * k, y: R.y + (T.y - R.y) * k, h: 1.35 * (1 - k) };
   }
-  const size = P.big ? 0.36 : P.small ? 0.24 : 0.3;
-  const W = Math.round(Math.max(170, Math.min(phone ? 260 : 380, Math.min(innerWidth, innerHeight) * size)));
+  const rank = dragonRank(card(o.c)), size = 0.15 + 0.23 * rank;
+  const W = Math.round(Math.max(150, Math.min(phone ? 260 : 380, Math.min(innerWidth, innerHeight) * size)));
   const box = document.createElement('div'); box.className = 'drgfx'; box.style.setProperty('--dg', P.glow);
   const sh = document.createElement('div'), dr = document.createElement('div'), nid = ++SVGN;
   sh.className = 'drg drgsh'; dr.className = 'drg'; sh.innerHTML = dragonSvg('s' + nid, P); dr.innerHTML = dragonSvg('d' + nid, P);
   for (const el of [sh, dr]) Object.assign(el.style, { width: W + 'px', height: W * 0.8 + 'px', marginLeft: -W / 2 + 'px', marginTop: -W * 0.4 + 'px' });
+  const fly = PAINT.dragonOk(P.name) ? PAINT.flyer(P, P.name, W) : null; // the painted dragon, once its sheet is in
+  if (fly) { box.classList.add('painted'); for (const [el, c] of [[sh, fly.shadow], [dr, fly.el]]) { el.innerHTML = ''; el.style.width = el.style.height = el.style.marginLeft = el.style.marginTop = '0px'; el.append(c); } fly.draw(0); if (rank > .75) PAINT.sky(P, landMs + 500 * FX_SLOW, .34); }
   box.append(sh, dr); document.body.appendChild(box);
   const start = performance.now();
   let t = 0, last = start, ang = Math.atan2(Q.y - St.y, Q.x - St.x), dropping = false;
@@ -2925,10 +2942,11 @@ function dragonIntro(e) {
     T = drgTarget(e.uid);
     const p = at(t), q = at(Math.min(T_ALL - 0.001, t + 0.03)), want = Math.atan2(q.y - p.y, q.x - p.x);
     let d = want - ang; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; ang += d * 0.35;
-    const s = DRAGON_FLIGHT_SCALE * (0.45 + 0.55 * p.h);
+    const s = DRAGON_FLIGHT_SCALE * (0.6 + 0.4 * p.h);
     dr.style.transform = `translate(${p.x}px,${p.y}px) rotate(${ang}rad) scale(${s.toFixed(3)})`;
     sh.style.transform = `translate(${p.x + p.h * 50}px,${p.y + p.h * 80}px) rotate(${ang}rad) scale(${(s * 0.92).toFixed(3)})`;
     sh.style.opacity = Math.max(0.12, 0.45 - p.h * 0.2).toFixed(2);
+    if (fly) fly.draw(t, dropping);
     if (!dropping && t > T_IN + T_ARC) { dropping = true; dr.classList.add('dive'); sh.classList.add('dive'); }
     if (Math.random() < (phone ? 0.5 : 1)) FX.embers({ x: p.x - Math.cos(ang) * W * s * 0.3, y: p.y - Math.sin(ang) * W * s * 0.3 }, phone ? 1 : 2, { pal: P.fire, ang: ang + Math.PI, spread: 0.7, sp0: 20, sp1: 140, g: -30, l0: 0.3, l1: 0.8, r0: 1.2, r1: 2.8 });
     requestAnimationFrame(frame);
@@ -2937,6 +2955,7 @@ function dragonIntro(e) {
   return landMs;
 }
 function dragonLand(e, T, P) {
+  if (SCENES.ok() && PAINT.dragonOk(P.name)) { paintedLanding(e, T, P, dragonRank(S.G.O[e.uid] && card(S.G.O[e.uid].c))); return; }
   const phone = PHONE(), layer = document.createElement('div'); layer.className = 'fxl'; document.body.appendChild(layer); setTimeout(() => layer.remove(), 1400);
   layer.style.setProperty('--dg', P.glow);
   const r = document.createElement('div'); r.className = 'drgring'; Object.assign(r.style, { left: T.x + 'px', top: T.y + 'px' }); layer.appendChild(r);
@@ -2957,8 +2976,17 @@ function hideLanding() {
   clearTimeout(S.landT); S.landT = setTimeout(() => { if (S.elderHide === H) S.elderHide = null; showLanded(); }, left + 400 * FX_SLOW); // in case the flight never finishes (tab in the background)
 }
 function showLanded() { for (const el of document.querySelectorAll('#app .cd.landing')) el.classList.remove('landing'); }
+// the painted landing: explosion, roar, then the card stands clear
+function paintedLanding(e, T, P, k) {
+  const ms = SCENES.landed(T, P, P.name, k); S.fxHold = Math.max(S.fxHold || 0, Date.now() + ms + 200);
+  shake(document.querySelector('#app .table'), k > .95 ? 480 : 300, 2 + 5 * k, 0);
+  S.elderHide = null; showLanded();
+  const c = document.querySelector(`#app .cd[data-u="${e.uid}"]`);
+  if (c) c.animate([{ scale: '1.2', filter: `brightness(1.9) drop-shadow(0 0 22px rgb(${P.glow}))` }, { scale: '1', filter: `brightness(1.2) drop-shadow(0 0 14px rgb(${P.glow}))`, offset: 0.5 }, { scale: '1', filter: 'none' }], { duration: Math.max(700, ms), easing: EASE });
+}
 function elderImpact(e, T, P) {
   P = P || drgPal({ name: 'Elder Dragon' });
+  if (SCENES.ok() && PAINT.dragonOk(P.name)) { paintedLanding(e, T, P, 1); return; }
   const layer = document.createElement('div'); layer.className = 'fxl'; layer.style.setProperty('--dg', P.glow); document.body.appendChild(layer); setTimeout(() => layer.remove(), 2400);
   const flash = document.createElement('div'); flash.className = 'fireflash'; Object.assign(flash.style, { '--x': T.x + 'px', '--y': T.y + 'px' }); layer.appendChild(flash);
   flash.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 0 }], { duration: 900, fill: 'forwards' });
@@ -2991,7 +3019,8 @@ function burnFx(e, before, wait) {
 function runBurn(g, r) {
   try { sfxBurn(); } catch (er) { /* optional */ }
   const w = r.width, h = r.height, diag = Math.hypot(w, h), mid = center(r);
-  const sig = document.createElement('div'); sig.className = 'sigil'; const ss = w * 1.1;
+  const painted = SCENES.ok(); if (painted) SCENES.brand(r);
+  const sig = document.createElement('div'); sig.className = 'sigil'; const ss = w * 1.1; if (painted) sig.style.display = 'none';
   Object.assign(sig.style, { left: mid.x - ss / 2 + 'px', top: mid.y - ss / 2 + 'px', width: ss + 'px', height: ss + 'px' });
   sig.innerHTML = `<svg viewBox="-50 -50 100 100"><circle r="44" fill="none" stroke="#7ff4ff" stroke-width="2.4"/><circle r="37" fill="none" stroke="#36d8ff" stroke-width="1.4" stroke-dasharray="5 4"/>
     ${Array.from({ length: 8 }, (x, k) => `<path transform="rotate(${k * 45})" d="M0,-44 L3,-38 L0,-35 L-3,-38 Z" fill="#c8faff"/>`).join('')}
@@ -3185,7 +3214,7 @@ function pAdd(p) {
   if (RM() || !pfxCtx()) return;
   const now = performance.now();
   PFX.ps.push(Object.assign({ vx: 0, vy: 0, g: 0, drag: 0.94, size: 3, life: 600, a: 1, shape: 'dot', grow: 0, rot: 0, vr: 0 }, p, { born: now + (p.delay || 0) * FX_SLOW, life: (p.life || 600) * FX_SLOW }));
-  const over = PFX.ps.length - PFX_MAX(); if (over > 0) PFX.ps.splice(0, over);
+  const over = PFX.ps.length - PFX_MAX(); if (over > 0) { let n = over; PFX.ps = PFX.ps.filter(q => q.keep || n-- <= 0); } // the big painted pictures stay, small sparks make room
   if (!PFX.raf) { PFX.last = now; PFX.raf = requestAnimationFrame(pTick); }
 }
 function pTick(now) {
@@ -3207,6 +3236,8 @@ function pTick(now) {
     x.globalAlpha = Math.max(0, Math.min(1, p.a * fade));
     x.globalCompositeOperation = p.solid || !PFX.dark ? 'source-over' : 'lighter';
     const s = Math.max(0.1, p.size * (1 + p.grow * k));
+    if (PAINT.part(x, p, k, s, now, PFX.dark)) { keep.push(p); continue; }
+    if (p.shape === 'art') continue; // its sheet isn't in yet
     x.fillStyle = x.strokeStyle = p.color;
     switch (p.shape) {
       case 'spark': { const len = Math.min(26, 2 + Math.hypot(p.vx, p.vy) * 3.2) * (p.len || 1); const an = Math.atan2(p.vy, p.vx); x.lineCap = 'round'; x.lineWidth = s; x.beginPath(); x.moveTo(p.x, p.y); x.lineTo(p.x - Math.cos(an) * len, p.y - Math.sin(an) * len); x.stroke(); break; }
@@ -3281,9 +3312,10 @@ function winFireworks(cols) {
   for (let i = 0; i < n; i++) {
     const col = cols[i % cols.length], a = { x: W * rnd(.2, .8), y: H + 10 }, b = { x: W * rnd(.12, .88), y: H * rnd(.12, .42) };
     pFly(a, b, col, { ms: rnd(650, 900), size: 3.5, lift: 0, delay: i * 260 + rnd(0, 120), end: () => {
-      pAdd({ shape: 'ring', x: b.x, y: b.y, r0: 6, r1: rnd(70, 110), size: 3, life: 620, color: col });
+      if (!SCENES.ok()) pAdd({ shape: 'ring', x: b.x, y: b.y, r0: 6, r1: rnd(70, 110), size: 3, life: 620, color: col });
       pAdd({ x: b.x, y: b.y, size: 16, grow: 1.2, life: 260, color: '#fff' });
       pSparks(b, col, 34, { speed: 7.5, min: 2.5, g: 0.07, life: 1100, white: .08, size: 2.4 });
+      if (SCENES.ok()) { SCENES.art('rays', b, 330, 620, col, { add: true, w0: 60, fin: 0, fout: .7, rot: rnd(0, 6) }); SCENES.art('boom', b, rnd(170, 250), 760, col, { fin: 0, rot: rnd(0, 6) }); }
     } });
   }
 }
@@ -3395,7 +3427,7 @@ function spellLook(c, op, n) {
   const el = (SP_EL_RX.find(([rx]) => rx.test(name)) || [])[1];
   const doms = (c && c.dom) || [];
   const A = el ? SP_EL[el][0] : DOMC[doms[0]] || DOMC.Colorless, B = el ? SP_EL[el][1] : doms[1] ? DOMC[doms[1]] : '#ffffff';
-  return { style, el, A, B, how };
+  return { style, el, A, B, how, name };
 }
 const spRect = (uid, before) => { const el = document.querySelector(`#app .cd[data-u="${uid}"]`); if (el) { const r = el.getBoundingClientRect(); if (r.width) return r; } const b = before && before.m && before.m.get(String(uid)); return b ? b.r : null; };
 const spAt = sel => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return r.width ? r : null; };
@@ -3405,6 +3437,7 @@ function spSeat(by) { // where a player's magic comes from: their hand, else the
 }
 const spCenter = () => { const r = spAt('#app .arena'); return r ? mid(r) : { x: innerWidth / 2, y: innerHeight / 2 }; };
 const ptRect = (p, w) => ({ left: p.x - w / 2, right: p.x + w / 2, top: p.y - w * .7, bottom: p.y + w * .7, width: w, height: w * 1.4 });
+SCENES.use({ FX_SLOW, S, FX, RM, PHONE, lite, rnd, mid, ptRect, spAt, card, pAdd, pSparks, pMotes, pShake, pStun, spGlyphFly, shake }); // the painted effects draw with these
 // an impact in the spell's element
 function spHit(r, L, power) {
   if (!r) return; const c = mid(r), p = power || 1, w = r.width;
@@ -3577,10 +3610,11 @@ function spellFx(e, before, extra) {
   const L = spellLook(c, e.op, e.n), style = (extra && extra.style) || L.style;
   if (!e.hit && !(style === 'blink' && e.op === 'pick')) sfxSpell(style, L.el, e.hit); else if (extra && extra.src) sfxSpell(style, L.el);
   if (RM()) return;
-  const x = { e, by: e.by, L, from: spSeat(e.by), center: spCenter(), tg: (e.tg || []).map(u => spRect(u, before)).filter(Boolean), src: extra && extra.src };
-  if (!e.hit && !(extra && extra.noCast)) pSigil(x.from, L.A, 26, { ms: 520 }); // the cast: a rune circle where it came from
+  const x = { e, by: e.by, L, from: spSeat(e.by), center: spCenter(), k: SCENES.ok() ? SCENES.rank(c) : .8, tg: (e.tg || []).map(u => spRect(u, before)).filter(Boolean), src: extra && extra.src };
+  if (!e.hit && !(extra && extra.noCast)) { if (SCENES.ok()) SCENES.powered(x.k, () => SCENES.ring(x.from, 112, 620, SCENES.tone(L))); else pSigil(x.from, L.A, 26, { ms: 520 }); } // the cast: a rune circle where it came from
   if (style === 'blink' && e.op === 'pick') { x.tg.forEach(r => { const c0 = mid(r); pAdd({ shape: 'ring', x: c0.x, y: c0.y, r0: r.width * 1.1, r1: r.width * .3, size: 3, life: 380, color: L.A }); pMotes(r, L.B, 10, -1); }); return; } // choosing the striker: it gathers itself
-  if (e.hit && SP_WIDE.has(style)) { x.tg.forEach(r => spHit(r, L, .7)); return; } // a table-wide effect plays once; later effects just mark their targets
+  if (e.hit && SP_WIDE.has(style)) { x.tg.forEach(r => (SCENES.ok() ? SCENES.powered(x.k, () => SCENES.hit(r, L, .7)) : spHit(r, L, .7))); return; } // a table-wide effect plays once; later effects just mark their targets
+  if (SCENES.ok()) { SCENES.powered(x.k, () => (SCENES.SPELL[style] || SCENES.SPELL.sigil)(x)); return; } // a dearer spell makes a bigger scene
   (SP_FX[style] || SP_FX.sigil)(x);
 }
 
@@ -3678,7 +3712,7 @@ function m3dFight(i) {
     setTimeout(() => m3dLoad().then(mod => {
       if (!mod || S.view !== 'game' || S.G?.gid !== G.gid || !m3dMotion()) return;
       const target = mod.opponent(u.uid);
-      if (target) mod.attack(u.uid, target, origin => abilityFx(m.spec.fx, origin, target.rect));
+      if (target) mod.attack(u.uid, target, origin => abilityFx(m.spec.fx, origin, target.rect, u));
     }), 140 + k++ * 320);
   }
 }
@@ -3705,9 +3739,15 @@ function m3dClash(event) {
   });
 }
 /* Draw the ability from the attacking model to its target's position. */
-function abilityFx(kind, origin, tr) {
+function abilityFx(kind, origin, tr, by) {
   if (RM() || !tr) return;
   const t = mid(tr), a = origin || { x: t.x, y: t.y - 80 };
+  if (SCENES.ok()) {
+    SCENES.powered(by ? SCENES.might(RB.might(S.G, by)) : .85, () => (SCENES.FIGHT[kind] || SCENES.FIGHT.cut)(a, t, tr, by && C_(by)));
+    const el = cdAt(tr); if (el && kind === 'charm') setTimeout(() => el.animate([{ translate: '0 0', filter: 'none' }, { translate: `${(a.x - t.x) * .08}px ${(a.y - t.y) * .08}px`, filter: 'drop-shadow(0 0 10px #ff6fb5) saturate(1.4)' }, { translate: '0 0', filter: 'none' }], { duration: 700, easing: EASE }), 520);
+    if (el && kind === 'tempest') setTimeout(() => el.animate([{ translate: '0 0', rotate: '0deg' }, { translate: '0 -22px', rotate: '12deg', offset: .4 }, { translate: '0 0', rotate: '0deg' }], { duration: 640, easing: EASE }), 540);
+    return;
+  }
   switch (kind) {
     case 'charm': { // a heart flies out and wraps the target in pink
       pAdd({ shape: 'glyph', ch: '♥', x: a.x, y: a.y, path: [a, { x: (a.x + t.x) / 2, y: Math.min(a.y, t.y) - 40 }, t], ease: k => k, trail: true, size: 30, life: 520, color: '#ff6fb5', hold: 8, end: () => {
@@ -3894,9 +3934,9 @@ function boardEvents() {
     let m = l.t.match(/^(Combat|Showdown) at (.+)\.$/);
     if (m) { flashBf(m[2], 'var(--acc)', m[1] === 'Combat'); fightFx(m[2], m[1] === 'Combat'); }
     m = l.t.match(/ conquers (.+)\.$/);
-    if (m) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47'; flashBf(m[1], l.pi === me ? 'var(--acc)' : 'var(--warn)', false, true); const r = bfRect(m[1]); if (r) { pColumn(r, col, { h: 1.2, w: .5, n: 20 }); pAdd({ shape: 'ring', ...mid(r), r0: 10, r1: r.width * .6, squash: .45, size: 5, life: 650, color: col }); from[l.pi] = r; } }
+    if (m) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47'; flashBf(m[1], l.pi === me ? 'var(--acc)' : 'var(--warn)', false, true); const r = bfRect(m[1]); if (r) { if (SCENES.ok()) setTimeout(() => SCENES.flag({ x: mid(r).x, y: r.top + r.height * .84 }, Math.min(190, r.height * .62), col, 1350), 320 * FX_SLOW); /* after the word has been read */ else { pColumn(r, col, { h: 1.2, w: .5, n: 20 }); pAdd({ shape: 'ring', ...mid(r), r0: 10, r1: r.width * .6, squash: .45, size: 5, life: 650, color: col }); } from[l.pi] = r; } }
     m = l.t.match(/ holds (.+)\.$/);
-    if (m && l.pi >= 0) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47', r = bfRect(m[1]); if (r) { pAdd({ shape: 'ring', ...mid(r), r0: r.width * .15, r1: r.width * .5, squash: .45, size: 4, life: 700, color: col }); pMotes(r, col, 12, -1); from[l.pi] = r; } }
+    if (m && l.pi >= 0) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47', r = bfRect(m[1]); if (r) { if (SCENES.ok()) SCENES.ring(mid(r), Math.min(r.width * .8, 420), 950, col, { flat: true }); else pAdd({ shape: 'ring', ...mid(r), r0: r.width * .15, r1: r.width * .5, squash: .45, size: 4, life: 700, color: col }); pMotes(r, col, 12, -1); from[l.pi] = r; } }
     if (/ predicts/.test(l.t) && l.pi >= 0) { const d = document.querySelector(`[data-pile="deck${l.pi}"]`); if (d) { const r = d.getBoundingClientRect(); pSigil(mid(r), '#4d9bff', Math.max(28, r.width * .8), { ms: 800 }); pMotes(r, '#9fc6ff', 8, -1); } }
   }
   pts.forEach((v, pi) => {
@@ -3913,7 +3953,9 @@ function bfRect(name) { const i = S.G.bfs.findIndex(b => card(b.c).name === name
 /* combat: blades cross over the battlefield and Assault and Shield light up; a showdown opens with a ring of light */
 function fightFx(name, combat) {
   const r = bfRect(name); if (!r) return; const c = mid(r), w = Math.min(r.width, r.height * 1.4) * .32;
-  if (combat) {
+  if (SCENES.ok()) { if (combat) { const i = S.G.bfs.findIndex(b => card(b.c).name === name), top = Math.max(0, ...RB.unitsAt(S.G, i).map(u => RB.might(S.G, u))); SCENES.powered(SCENES.might(top), () => SCENES.clash(c, 1, 'tech')); } // as heavy as the strongest unit in the fight
+     else SCENES.ring(c, Math.min(300, r.height * 1.1), 1000, RiftTheme.acc, { flat: true }); }
+  else if (combat) {
     pAdd({ shape: 'slash', x1: c.x - w, y1: c.y - w * .7, x2: c.x + w, y2: c.y + w * .7, x: 0, y: 0, size: 8, life: 420, color: '#ffb347' });
     pAdd({ shape: 'slash', x1: c.x + w, y1: c.y - w * .7, x2: c.x - w, y2: c.y + w * .7, x: 0, y: 0, size: 8, life: 420, color: '#ffb347', delay: 90 });
     pAdd({ x: c.x, y: c.y, size: w * .5, life: 300, color: '#fff', a: .8, delay: 150 });

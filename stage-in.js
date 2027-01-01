@@ -64,7 +64,7 @@ window.__run = async a => {
   __reseed(+(a.seed || 7)); 
   if (a.home) __rift.S.home = a.home; if (a.theme) RiftTheme.apply('#' + a.theme, false);
   stage({ layout: a.layout, legends: a.leg ? a.leg.split(',').map(Number) : null }); const sc = SC[a.s];
-  if (sc.setup) sc.setup(a); if (!a.old) for (const g of ['core', 'arms', 'rise'].concat(a.s === 'drop' ? ['storm', RiftVFX.build(a.card || 'Elder Dragon')] : a.s === 'baron' ? ['storm'] : [])) await RiftVFX.load(g);
+  if (sc.setup) sc.setup(a); if (a.old !== '1') for (const g of ['core', 'arms', 'rise'].concat(a.s === 'drop' ? ['storm', RiftVFX.build(a.card || 'Elder Dragon')] : a.s === 'baron' ? ['storm'] : [])) await RiftVFX.load(g);
   await new Promise(r => setTimeout(r, 1500)); document.querySelectorAll('.toast,.turnban').forEach(x => x.remove()); __freeze(); __reseed(+(a.seed || 7)); window.__t = -1; window.__a = a;
 };
 window.__to = async t => { const dt = 1000 / 30; if (__t < 0) { __step(dt); __step(dt); SC[__a.s].go(__a); __t = 0; await __real(__a.s === 'drop' ? 400 : 60); } let k = Math.round((t - __t) / dt), n = 0; window.__cost = window.__cost || []; while (k-- > 0) { const q0 = __now(); __step(dt); __cost.push(__now() - q0); __t += dt; if (++n % 4 === 0) await __real(0); } await __real(30); };
