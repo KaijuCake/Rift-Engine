@@ -37,13 +37,15 @@ const RiftVFX = (() => {
   function dress() { // the page's own style sheet can use the painted ember too (the sparks that climb an Empowered card)
     try { const c = frame('bits', man.bits.ember, 'white'), u = c.toDataURL && c.toDataURL(); if (u && u.length > 200) { document.documentElement.style.setProperty('--fxember', `url(${u})`); document.documentElement.classList.add('paintfx'); } } catch (e) { /* the plain sparks stay */ }
   }
-  const KIND = new Set(['brute', 'drake', 'wyrm']);
+  const DRAGONS = { 'Elder Dragon': 'elder', 'Blazing Scorcher': 'scorcher', 'Raging Firebrand': 'firebrand', 'Kadregrin the Infernal': 'kadregrin', 'Whiteflame Protector': 'whiteflame', 'Dune Drake': 'dune', 'Mountain Drake': 'mountain', 'Mindsplitter': 'mindsplitter', 'Harnessed Dragon': 'harnessed', 'Fae Dragon': 'fae', 'The Empyrean': 'empyrean', 'Seraphic Wyvern': 'seraphic', 'Eager Drakehound': 'drakehound', 'Perched Grimwyrm': 'grimwyrm', 'Direwing': 'direwing', 'Inviolus Vox': 'inviolus', 'Gentle Gemdragon': 'gemdragon', 'Eclipse Dragon': 'eclipse', 'Cloud Drake': 'cloud', 'Corrupted Dragon': 'corrupted', 'Ocean Drake': 'ocean' }; // one picture sheet each, built from what its card shows
+  const KIND = new Set(Object.values(DRAGONS));
+  const build = name => DRAGONS[name] || 'scorcher';
   const has = n => !dead && !!man && !!man.s[n] && !!G[man.s[n].f] && G[man.s[n].f].ok;
   const on = () => has('boom');
-  let asked = '';
-  function want(dragons) { // called while a game is on screen; the small sheets first, each when the browser has a quiet moment
-    if (dead) return; const key = dragons ? 'all' : 'some'; if (asked === key || asked === 'all') return; asked = key;
-    (async () => { for (const g of ['core', 'arms', 'rise'].concat(dragons ? ['storm', 'brute', 'drake', 'wyrm'] : [])) { await quiet(); await load(g); } })();
+  const asked = new Set();
+  function want(big, names) { // called while a game is on screen; the small sheets first, then the sky and only the dragons that are in this game, each when the browser has a quiet moment
+    if (dead) return; const L = ['core', 'arms', 'rise'].concat(big ? ['storm'] : [], (names || []).map(build)).filter(g => !asked.has(g)); if (!L.length) return; L.forEach(g => asked.add(g));
+    (async () => { for (const g of L) { await quiet(); await load(g); } })();
   }
 
   /* ---------------------------------------------------------------- color: dark, shade, body, bright, hot, white */
@@ -65,7 +67,7 @@ const RiftVFX = (() => {
   const lutOf = stops => { const L = new Uint8Array(768), n = stops.length - 1; for (let i = 0; i < 256; i++) { const t = i / 255 * n, a = Math.min(n - 1, t | 0), c = mix(stops[a], stops[a + 1], t - a); L[i * 3] = c[0]; L[i * 3 + 1] = c[1]; L[i * 3 + 2] = c[2]; } return L; };
   function rgbOf(c) { if (!probe) { const v = document.createElement('canvas'); v.width = v.height = 1; probe = v.getContext('2d'); } probe.fillStyle = '#888'; probe.fillStyle = c; const s = probe.fillStyle; return s[0] === '#' ? hx(s.slice(1)) : s.match(/[\d.]+/g).slice(0, 3).map(Number); }
   function pal(c) { // a ramp's name for a name or any CSS color
-    if (!c) return 'white'; if (RAMP[c]) return c; const q = HEX[c]; if (q) return q; let n = NAME.get(c); if (n) return n;
+    if (!c) return 'white'; if (RAMP[c]) return c; const cut = c.indexOf('#'); if (cut > 0) { if (!LUT.has(c)) { const k = c.slice(0, cut), A = hx(c.slice(cut + 1, cut + 7)), B = hx(c.slice(cut + 7, cut + 13)); EMB[c] = EMB[k]; LUT.set(c, lutOf([mix([6, 5, 12], A, .07), mix([8, 6, 18], A, .30), mix([4, 2, 10], A, .66), A, mix(A, B, .72).map(v => Math.min(255, v + 14)), mix(B, [255, 255, 255], .80)])); } return c; } // a card's own two colors: 'Fury#aabbccddeeff' const q = HEX[c]; if (q) return q; let n = NAME.get(c); if (n) return n;
     const v = rgbOf(c), lum = (v[0] * 77 + v[1] * 151 + v[2] * 28) >> 8, d = lum < 70 ? 2.2 : 1; n = '~' + v.join(); const s = [mix([8, 8, 16], v, .06), mix([10, 9, 22], v, .28), mix([0, 0, 0], v, .62), v.map(k => Math.min(255, k * d)), mix(v.map(k => Math.min(255, k * d)), [255, 255, 255], .55), [255, 255, 255]]; LUT.set(n, lutOf(s)); NAME.set(c, n); return n;
   }
   const lut = n => { let L = LUT.get(n); if (!L) { L = lutOf((RAMP[n] || RAMP.white).split(' ').map(hx)); LUT.set(n, L); } return L; };
@@ -157,14 +159,14 @@ const RiftVFX = (() => {
   let EMBN = {}; // app.js hands over its ember color sets, to look a set's name up again
 
   /* ---------------------------------------------------------------- dragons */
-  const BUILD = { 'Elder Dragon': 'brute', 'Kadregrin the Infernal': 'brute', 'Mountain Drake': 'brute', 'Eclipse Dragon': 'brute', 'Corrupted Dragon': 'brute', 'Harnessed Dragon': 'brute', 'Inviolus Vox': 'wyrm', 'The Empyrean': 'wyrm', 'Cloud Drake': 'wyrm', 'Ocean Drake': 'wyrm', 'Gentle Gemdragon': 'wyrm', 'Whiteflame Protector': 'wyrm' };
+  const BUILD = DRAGONS;
   const SKY = { fire: 'cloudfire', frost: 'frost', storm: 'storm', sand: 'sand', stone: 'stone', arcane: 'arcane', gold: 'holy', fae: 'fae', cloud: 'cloud', blood: 'blood', spirit: 'spirit', gem: 'gem', sea: 'sea' }, BURST = Object.assign({}, SKY, { fire: 'fire' });
   const COL = new Map(), sh = (c, k) => mix([4, 4, 9], hx(c.replace('#', '')), k), lt = (c, k) => mix(hx(c.replace('#', '')), [255, 255, 255], k);
   function hide(P, name) { // from a Dragon card's own colors (DRG in app.js) to the three ramps of its picture
     const id = 'd:' + (name || P.glow); let c = COL.get(id); if (c) return c; const [w0, w1, w2, w3] = P.wing, [b0, b1, b2] = P.body, g = P.glow.split(',').map(Number);
     c = { id, body: lutOf([sh(b2, .7), sh(b2, 1), sh(b1, 1), sh(b0, 1), lt(b0, .30), mix(lt(b0, .66), g, .3)]), skin: lutOf([sh(w0, .7), sh(w0, 1), sh(w1, 1), sh(w2, 1), lt(w3, .05), lt(w3, .5)]), horn: lutOf([sh(P.horn, .22), sh(P.horn, .6), sh(P.mane || P.hornTip, .62), lt(P.mane || P.hornTip, .12), lt(P.mane || P.hornTip, .6), [255, 255, 255]]), glow: g }; COL.set(id, c); return c;
   }
-  const build = name => BUILD[name] || 'drake';
+  const artOf = (name, kind) => { const q = man && man.art && man.art[name]; return q ? kind + '#' + q : kind; }; // the colors of a card's picture, kept under the element or domain that shapes the effect
   const dragonOk = name => has(build(name) + '_fly');
   const canvas = (cls, w, h) => { const c = document.createElement('canvas'); c.className = cls; c.width = w; c.height = h; return c; };
   /* the flying dragon: a canvas that redraws on every new drawing of the wing beat, and a soft shadow made from the same frame */
@@ -181,11 +183,11 @@ const RiftVFX = (() => {
   }
   /* it rears up where it landed, throws its wings open and roars, then burns away to leave the card */
   function roar(T, P, name, o) {
-    const n = build(name) + '_roar'; if (!has(n)) return 0; o = o || {}; const s = man.s[n], C = hide(P, name), k = G[s.f].k, w = Math.round(s.W * k), h = Math.round(s.H * k), c = canvas('drgroar', w, h), x = c.getContext('2d'), flip = T.x < innerWidth / 2 ? -1 : 1, W = o.w || Math.min(innerWidth * .8, innerHeight * .8), H = W * s.H / s.W, hold = (o.hold || 520) * FX_SLOW, up = (o.up || 460) * FX_SLOW, out = 300 * FX_SLOW, all = up + hold + out;
+    const n = build(name) + '_roar'; if (!has(n)) return 0; o = o || {}; const s = man.s[n], C = hide(P, name), k = G[s.f].k, w = Math.round(s.W * k), h = Math.round(s.H * k), c = canvas('drgroar', w, h), x = c.getContext('2d'), flip = T.x < innerWidth / 2 ? -1 : 1, W = o.w || Math.min(innerWidth, innerHeight) * .4, H = W * s.H / s.W, hold = (o.hold || 520) * FX_SLOW, up = (o.up || 460) * FX_SLOW, out = 300 * FX_SLOW, all = up + hold + out;
     const X = clamp(T.x, W * .36, innerWidth - W * .36), Y = clamp(T.y - H * .16, H * .36, innerHeight - H * .44); // most of it stays on screen
     Object.assign(c.style, { left: X - W / 2 + 'px', top: Y - H / 2 + 'px', width: W + 'px', height: H + 'px' }); const box = document.createElement('div'); box.className = 'drgfx'; box.append(c); document.body.appendChild(box);
     const g = P.glow; c.animate([{ transform: `scale(${flip * .5},.5) translateY(18%)`, opacity: 0 }, { opacity: 1, offset: .07 }, { transform: `scale(${flip * 1.05},1.05)`, offset: up / all * .85 }, { transform: `scale(${flip},1)`, offset: up / all }, { transform: `scale(${flip * 1.03},1.03)`, opacity: 1, offset: (up + hold) / all }, { transform: `scale(${flip * 1.16},1.16)`, opacity: 0 }], { duration: all, easing: 'ease-out', fill: 'both' });
-    const jaw = { x: X + flip * (JAW[0] - .5) * W, y: Y + (JAW[1] - .5) * H }, t0 = performance.now(); let last = -1, fired = false;
+    const J = (man.jaw || {})[build(name)] || [.36, .39], jaw = { x: X + flip * (J[0] - .5) * W, y: Y + (J[1] - .5) * H }, t0 = performance.now(); let last = -1, fired = false;
     (function step(now) {
       const t = now - t0; if (t > all || !box.isConnected) { box.remove(); return; }
       const f = t < up ? Math.min(7, (t / up * 7.99) | 0) : 6 + (((t - up) / (95 * FX_SLOW)) | 0) % 2; if (f !== last) { last = f; x.clearRect(0, 0, w, h); put(x, n, f, C, w / 2, h / 2, w); }
@@ -194,7 +196,6 @@ const RiftVFX = (() => {
     })(t0);
     return all;
   }
-  const JAW = [.36, .39]; // where the open jaws sit in the last drawing
-
-  return { on, has, load, want, warm, part, fx, put, pal, frame, count, canvas, flyer, sky, roar, dragonOk, build, hide, BURST, SKY, EMB, RAMP, halo, set embers(v) { EMBN = v; }, set slow(v) { FX_SLOW = v; }, get dead() { return dead; }, state: () => ({ dead, sheets: Object.fromEntries(Object.entries(G).map(([k, g]) => [k, g.ok])), kept: KEEP.size, used }) };
+  
+  return { on, has, load, want, warm, part, fx, put, pal, frame, count, canvas, flyer, sky, roar, dragonOk, build, artOf, hide, BURST, SKY, EMB, RAMP, halo, set embers(v) { EMBN = v; }, set slow(v) { FX_SLOW = v; }, get dead() { return dead; }, state: () => ({ dead, sheets: Object.fromEntries(Object.entries(G).map(([k, g]) => [k, g.ok])), kept: KEEP.size, used }) };
 })();
