@@ -3,18 +3,18 @@
    helpers used here (pAdd, pSparks, pMotes, mid, rnd ...). Every scene clears off its cards within about a second. */
 const RiftScenes = (() => {
   let FX_SLOW = 1, S, FX, RM, PHONE, lite, rnd, mid, ptRect, spAt, card, pAdd, pSparks, pMotes, pShake, pStun, spGlyphFly, shake; // app.js's own helpers, handed over once by use()
-  /* How strong the card behind an effect is: .7 for the cheapest up to 1.25 for the strongest. It sets the size, the sparks and the shaking of
+  /* How strong the card behind an effect is: about .55 for the cheapest, never more than 1.06 for the strongest. It sets the size, the sparks and the shaking of
      everything a scene draws, and the small ones skip the light rays. Each scene keeps its own value, also for the parts that start later. */
-  let KP = 1; const powered = (k, f) => { const o = KP; KP = Math.max(.66, Math.min(1.25, k || 1)); try { return f(); } finally { KP = o; } }, keep = f => { const k = KP; return f && ((...a) => powered(k, () => f(...a))); };
-  const might = m => .66 + Math.min(10, Math.max(0, m || 0)) * .059, cost = c => c ? .68 + Math.min(8, (c.e || 0) + (c.p || 0) * .6) * .071 : .9, rank = c => !c ? .9 : c.type === 'U' ? Math.max(might(c.m), cost(c) - .06) : cost(c);
+  let KP = .8; const powered = (k, f) => { const o = KP; KP = Math.max(.52, Math.min(1.06, k || .8)); try { return f(); } finally { KP = o; } }, keep = f => { const k = KP; return f && ((...a) => powered(k, () => f(...a))); };
+  const might = m => .50 + Math.min(10, Math.max(0, m || 0)) * .056, cost = c => c ? .52 + Math.min(8, (c.e || 0) + (c.p || 0) * .6) * .067 : .75, rank = c => !c ? .75 : c.type === 'U' ? Math.max(might(c.m), cost(c) - .08) : cost(c);
   const use = h => {
     ({ FX_SLOW, S, FX, RM, PHONE, lite, rnd, mid, ptRect, spAt, card, pAdd, pSparks, pMotes, pShake, pStun, spGlyphFly, shake } = h); V.slow = FX_SLOW;
-    const l = h.lite, sp = h.pSparks, mo = h.pMotes, sh = h.pShake; lite = () => l() * KP; pSparks = (c, p, n, o) => sp(c, p, Math.max(3, Math.round(n * KP)), Object.assign({}, o, o && o.speed ? { speed: o.speed * (.5 + .5 * KP) } : {})); pMotes = (r, c, n, ...q) => mo(r, c, Math.max(3, Math.round(n * KP)), ...q); pShake = px => { if (KP > .84) sh(px * KP * KP); };
+    const l = h.lite, sp = h.pSparks, mo = h.pMotes, sh = h.pShake; lite = () => l() * KP; pSparks = (c, p, n, o) => sp(c, p, Math.max(3, Math.round(n * KP)), Object.assign({}, o, o && o.speed ? { speed: o.speed * (.5 + .5 * KP) } : {})); pMotes = (r, c, n, ...q) => mo(r, c, Math.max(3, Math.round(n * KP)), ...q); pShake = px => { if (KP > .72) sh(px * KP * KP); };
   };
   const V = RiftVFX, TAU = Math.PI * 2, C = (x, y) => ({ x, y }), later = (f, ms) => setTimeout(keep(f), ms * FX_SLOW), big = () => innerWidth < 700 ? .82 : 1;
   /* one painted picture on the canvas: name, place, width in px, how long, colors, and how it moves */
   const art = (name, c, w, ms, pal, o) => { // o.fit: this one has to match something on the table, so it keeps its size
-    o = o || {}; if (KP < .80 && name === 'rays' && o.add) return; const k = o.fit ? 1 : KP, q = { shape: 'art', art: name, x: c.x, y: c.y, life: ms, pal: V.pal(pal), a: 1, vx: 0, vy: 0, drag: 1, keep: true }; Object.assign(q, o); q.w = (o.w || w) * (o.full ? 1 : big()) * k; if (o.w0 !== undefined) q.w0 = o.w0 * k; if (o.end) q.end = keep(o.end); if (name === 'halo') q.a *= .62 + .30 * Math.min(1.1, KP); pAdd(q); };
+    o = o || {}; if (KP < .68 && name === 'rays' && o.add) return; const k = o.fit ? 1 : KP, q = { shape: 'art', art: name, x: c.x, y: c.y, life: ms, pal: V.pal(pal), a: 1, vx: 0, vy: 0, drag: 1, keep: true }; Object.assign(q, o); q.w = (o.w || w) * (o.full ? 1 : big()) * k; if (o.w0 !== undefined) q.w0 = o.w0 * k; if (o.end) q.end = keep(o.end); if (name === 'halo') q.a *= .62 + .30 * Math.min(1.1, KP); pAdd(q); };
   const wide = r => Math.max(r.width, PHONE() ? 50 : Math.min(82, innerWidth * .055)); // effects keep their size on small cards
   const kindOf = p => String(p).split('#')[0], skin = (kind, name) => V.artOf(name, kind); // what shapes an effect, and the same under a card's own colors
   const rockOf = p => /void|Chaos|shadow|arcane/.test(p) ? 'void' : /frost|ice|Mind|storm|moon|sea|wind|cloud|gem|Calm/.test(p) ? 'frost' : /nature|Body|sand|root|stone|fae/.test(p) ? 'dirt' : 'molten';
@@ -33,7 +33,7 @@ const RiftScenes = (() => {
     art(o.art || 'boom', C(c.x, c.y - w * .12), w * 2.75, o.ms || 640, pal, { fin: 0, fout: .1, rot: o.art ? 0 : rnd(-.5, .5), sx: Math.random() < .5 ? 1 : -1 });
     if (o.rays !== false) art('rays', c, w * 3.6, 300, pal, { add: true, fin: 0, fout: .8, rot: rnd(0, 6), w0: w * 1.2 });
     pSparks(c, V.pal(pal), Math.round(10 * (p || 1)), { speed: 8 * (p || 1), g: .16, white: .2 });
-    if (KP > 1.05) { later(() => art('shock', C(f.x, f.y - w * .1), w * 4, 700, pal, { fin: 0, fout: .2, a: .7 }), 120); art('cracks', f, w * 2.6, 900, pal, { sy: .56, fin: 0, fout: .5 }); } // only the strongest cards break the ground
+    if (KP > .90) { later(() => art('shock', C(f.x, f.y - w * .1), w * 4, 700, pal, { fin: 0, fout: .2, a: .7 }), 120); art('cracks', f, w * 2.6, 900, pal, { sy: .56, fin: 0, fout: .5 }); } // only the strongest cards break the ground
   }
   /* the element a blow lands with */
   const EL = { frost: 'ice', void: 'void', shadow: 'void', storm: 'bolt', holy: 'sun', moon: 'sun', nature: 'root', wind: 'wind', sand: 'sand', Calm: 'water', Mind: 'star', Body: 'root', Chaos: 'void', Order: 'sun' };
@@ -97,16 +97,16 @@ const RiftScenes = (() => {
       ts.forEach(r => { const c = mid(r), D = Math.min(Math.max(r.width, r.height) * 1.62, 460); art('dome', c, D, 1150, p, { full: true, fit: true, fin: 0, fout: .3, span: 1.9, halo: 1.15 }); ring(C(c.x, c.y + D * .42), D * 1.15, 1000, p, { flat: true, bare: true, n: 1 }); pMotes(r, V.pal(p), 8, -1); });
     },
     ward(x) {
-      const p = tone(x.L), c = x.center, w = Math.min(400, innerWidth * .62); ring(c, w, 1000, p, { from: 1.5 }); art('dome', c, w * .7, 900, p, { full: true, fin: 0, fout: .4, span: 1.8 }); art('rays', c, w * 1.7, 620, p, { add: true, w0: w * .4, rot: 0, vr: .01, delay: 170 });
+      const p = tone(x.L), c = x.center, w = Math.min(330, innerWidth * .56); ring(c, w, 1000, p, { from: 1.5 }); art('dome', c, w * .7, 900, p, { full: true, fin: 0, fout: .4, span: 1.8 }); art('rays', c, w * 1.7, 620, p, { add: true, w0: w * .4, rot: 0, vr: .01, delay: 170 });
       later(() => { art('shock', C(c.x, c.y + w * .12), w * 1.7, 620, p, { full: true, fin: 0 }); pSparks(c, V.pal(p), 24, { speed: 11, g: 0 }); pShake(4); }, 230);
     },
     nova(x) {
-      const p = tone(x.L), c = x.tg.length ? mid(x.tg[0]) : x.center, w = Math.min(430, innerWidth * .8); art('swirl', c, w * .12, 300, p, { full: true, w0: w * 1.1, rot: 0, vr: .24, fin: .2, fout: .05, go: k => k * k }); art('halo', c, w * 1.6, 320, p, { add: true, a: .7, fin: .7, fout: .1, full: true });
-      later(() => { art('cracks', c, w * 1.25, 1300, p, { full: true, sy: .62, fin: 0, fout: .5 }); art('halo', c, w * 2.6, 560, p, { full: true, add: true, fin: 0, fout: .85 }); art('rays', c, w * 2.1, 460, p, { full: true, add: true, w0: w * .5, fin: 0, fout: .8 }); art('shock', C(c.x, c.y + w * .08), w * 2.5, 860, p, { full: true, fin: 0 }); art('boom', C(c.x, c.y - w * .05), w * 1.5, 900, p, { full: true, fin: 0, fout: .1 }); pSparks(c, V.pal(p), 34, { speed: 13, g: .06, white: .2 }); FX.rocks(c, Math.round(14 * lite()), { hue: rockOf(p), sp0: 120, sp1: 520, vz0: 400, vz1: 950, r0: 3, r1: 9 }); pShake(8); }, 270);
+      const p = tone(x.L), c = x.tg.length ? mid(x.tg[0]) : x.center, w = Math.min(270, innerWidth * .56); art('swirl', c, w * .12, 300, p, { full: true, w0: w * 1.1, rot: 0, vr: .24, fin: .2, fout: .05, go: k => k * k }); art('halo', c, w * 1.6, 320, p, { add: true, a: .7, fin: .7, fout: .1, full: true });
+      later(() => { art('cracks', c, w * 1.25, 1300, p, { full: true, sy: .62, fin: 0, fout: .5 }); art('halo', c, w * 2.2, 480, p, { full: true, add: true, a: .7, fin: 0, fout: .85 }); art('rays', c, w * 2.1, 460, p, { full: true, add: true, w0: w * .5, fin: 0, fout: .8 }); art('shock', C(c.x, c.y + w * .08), w * 2, 760, p, { full: true, fin: 0 }); art('boom', C(c.x, c.y - w * .05), w * 1.3, 800, p, { full: true, fin: 0, fout: .1 }); pSparks(c, V.pal(p), 34, { speed: 13, g: .06, white: .2 }); FX.rocks(c, Math.round(14 * lite()), { hue: rockOf(p), sp0: 120, sp1: 520, vz0: 400, vz1: 950, r0: 3, r1: 9 }); pShake(8); }, 270);
       later(() => x.tg.slice(1).forEach(r => hit(r, x.L, .85)), 330);
     },
     time(x) {
-      const p = tone(x.L), c = x.center, w = Math.min(350, innerWidth * .66); art('halo', c, w * 1.6, 1300, p, { full: true, add: true, a: .7, fin: .2 }); art('c_ring1', c, w * 1.24, 1300, p, { full: true, w0: w * .5, vr: -.05 }); art(V.has('c_time') ? 'c_time' : 'c_mind', c, w, 1300, p, { full: true, w0: w * .3, vr: .012 });
+      const p = tone(x.L), c = x.center, w = Math.min(320, innerWidth * .6); art('halo', c, w * 1.6, 1300, p, { full: true, add: true, a: .7, fin: .2 }); art('c_ring1', c, w * 1.24, 1300, p, { full: true, w0: w * .5, vr: -.05 }); art(V.has('c_time') ? 'c_time' : 'c_mind', c, w, 1300, p, { full: true, w0: w * .3, vr: .012 });
       for (const [L, v] of [[.52, .34], [.34, .06]]) art('sword', c, w * .20 * (L / .4), 1250, p, { full: true, ay: .30, vr: -v, rot: 0, fin: .15 }); // the hands run backwards
       for (let i = 0; i < 12; i++) pAdd({ shape: 'glyph', ch: '◆', orbit: true, cx: c.x, cy: c.y, rad: w * .72, vrad: -.7, ang: i * TAU / 12, va: -.05, size: 11, life: 1150, color: '#fff', pal: V.pal(p), fadeIn: .2 }); later(() => { art('hoop', c, w * 2, 520, p, { full: true, w0: w * .8, fin: 0 }); }, 900);
     },
@@ -157,7 +157,7 @@ const RiftScenes = (() => {
     Order(r, f, c, w, k, P) { art('rays', c, w * 4, 820, P, { add: true, w0: w * 1.2, vr: .008, fin: .1 }); ring(f, w * 2.7, 920, P, { flat: true }); art('blaze', C(f.x, f.y + 4), w * 1.35, 680, P, { fps: 14, ay: 1, sy: 1.8, grow1: .15, add: true, a: .8 }); bits('feather', c, 'cloud', 5 * k, { up: true, speed: 5, g: .04 }); },
     Colorless(r, f, c, w) { FX.dust(f, 5, { rx: w * .5, ry: 10, sp0: 20, sp1: 120 }); },
   };
-  function arrive(r, dom, k, name) { if (!r) return; k = k || 1; const f = foot(r), c = mid(r), D = ARRIVE[dom] ? dom : 'Colorless', P = name ? skin(D, name) : D, big = KP > 1.02, w = wide(r); art('halo', c, w * 4, 460, P, { add: true, fin: 0, fout: .85 }); art('shock', C(f.x, f.y - 4), w * 3.4, 640, P, { fin: 0 }); if (big) later(() => art('shock', C(f.x, f.y - 4), w * 4.6, 760, P, { fin: 0, a: .8 }), 120); ARRIVE[D](r, f, c, w, big ? 1.4 : 1, P); pSparks(f, P, 10, { angle: -Math.PI / 2, spread: 1.25, speed: 6.5, g: .2, jx: w * .35 }); }
+  function arrive(r, dom, k, name) { if (!r) return; k = k || 1; const f = foot(r), c = mid(r), D = ARRIVE[dom] ? dom : 'Colorless', P = name ? skin(D, name) : D, big = KP > .90, w = wide(r); art('halo', c, w * 4, 460, P, { add: true, fin: 0, fout: .85 }); art('shock', C(f.x, f.y - 4), w * 3.4, 640, P, { fin: 0 }); if (big) later(() => art('shock', C(f.x, f.y - 4), w * 4.6, 760, P, { fin: 0, a: .8 }), 120); ARRIVE[D](r, f, c, w, big ? 1.4 : 1, P); pSparks(f, P, 10, { angle: -Math.PI / 2, spread: 1.25, speed: 6.5, g: .2, jx: w * .35 }); }
   /* a unit dies: it bursts, and its domain's color goes up as smoke */
   function death(r, col, name) { const c = mid(r), w = wide(r), p = name ? skin(V.pal(col), name) : V.pal(col); art('boom', c, w * 2.7, 620, p, { fin: 0, rot: rnd(-.5, .5) }); art('halo', c, w * 3.4, 340, p, { add: true, fin: 0, fout: .8 }); for (let i = 0; i < 9 * lite(); i++) pAdd({ shape: 'shard', x: rnd(r.left, r.right), y: rnd(r.top, r.bottom), vx: rnd(-5, 5), vy: rnd(-6, 1), g: .28, drag: .97, size: rnd(4, 9), rot: rnd(0, 6), vr: rnd(-.25, .25), life: rnd(650, 1000), color: '#fff', pal: p, hold: 2.4 }); for (let i = 0; i < 4 * lite(); i++) pAdd({ shape: 'smoke', x: c.x + rnd(-w * .3, w * .3), y: c.y, vx: rnd(-.5, .5), vy: rnd(-1.8, -.7), drag: .97, size: rnd(12, 20), life: rnd(800, 1200), color: '#4a4654', delay: rnd(80, 240) }); }
   /* might drains from a unit that was hit */
@@ -214,5 +214,5 @@ const RiftScenes = (() => {
     cut(a, t, r, c) { const p = c ? skin((c.dom || [])[0] || 'Colorless', c.name) : 'gold'; art('slash', t, wide(r) * 3.4, 320, p, { rot: rnd(-.9, .9), ay: .36, fin: 0, fout: 0, span: 1.05 }); pSparks(t, p, 9, { speed: 6, g: .12 }); },
   };
   const ok = () => !!S && V.on() && !RM();
-  return { use, ok, powered, might, cost, rank, skin, tone, size: w => w * KP, rim, brand, ripple, art, ring, hit, blow, arrive, death, wound, clash, flag, power, gate, landed, voidPit, voidBurst, burrow, SPELL, FIGHT, bits, strike };
+  return { use, ok, powered, might, cost, rank, skin, tone, size: w => w * KP, rim, brand, ripple, art, ring, hit, blow, arrive, death, wound, clash, flag, power, gate, landed: (...a) => powered(1, () => landed(...a)), voidPit: (...a) => powered(1, () => voidPit(...a)), voidBurst: (...a) => powered(1, () => voidBurst(...a)), burrow, SPELL, FIGHT, bits, strike };
 })();
