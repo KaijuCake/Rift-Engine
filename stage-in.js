@@ -60,7 +60,7 @@ ability: { go: a => { const q = u => document.querySelector(`#app .cd[data-u="${
 };
 const units0 = n => RB.cards().filter(c => c.type === 'U' && c.sup !== 'Token' && c.img && !(c.tags || []).includes('Dragon') && c.m >= 2 && c.m <= 6)[n * 9];
 window.__run = async a => {
-  __reseed(+(a.seed || 7)); if (a.old) RiftVFX.want = () => {};
+  __reseed(+(a.seed || 7)); 
   if (a.home) __rift.S.home = a.home; if (a.theme) RiftTheme.apply('#' + a.theme, false);
   stage({ layout: a.layout, legends: a.leg ? a.leg.split(',').map(Number) : null }); const sc = SC[a.s];
   if (sc.setup) sc.setup(a); if (!a.old) for (const g of ['core', 'arms', 'rise'].concat(a.s === 'drop' ? ['storm', RiftVFX.build(a.card || 'Elder Dragon')] : a.s === 'baron' ? ['storm'] : [])) await RiftVFX.load(g);
