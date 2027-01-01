@@ -50,7 +50,7 @@ const SC = {
   strike: { go: a => { ev({ k: 'strike', by: 0, from: U.b, tg: [U.d, U.e] }); __rift.renderGame(); } },
   burn: { go: a => { ev({ k: 'burn', uid: U.d, c: G.O[U.d].c, by: 1 }); __rift.renderGame(); } },
   save: { go: a => { ev({ k: a.k || 'save', uid: U.b, by: 0 }); __rift.renderGame(); } },
-conq: { go: a => { const n = RB.card(G.bfs[1].c).name; G.P[0].pts = (G.P[0].pts || 0) + 1; G.bfs[1].ctrl = 0; say(`You conquers ${n}.`, 0); __rift.renderGame(); } },
+conq: { go: a => { const q = +(a.by || 0), b = q ? 0 : 1, n = RB.card(G.bfs[b].c).name; G.P[q].pts = (G.P[q].pts || 0) + 1; G.bfs[b].ctrl = q; say(`${q ? 'Bot' : 'You'} conquers ${n}.`, q); __rift.renderGame(); } },
   hold: { go: a => { const n = RB.card(G.bfs[0].c).name; say(`You holds ${n}.`, 0); __rift.renderGame(); } },
   combat: { setup: a => { put(units0(3), 'bf', 0, 1); put(units0(8), 'bf', 0, 1); __rift.renderGame(); }, go: a => { say(a.card || `Combat at ${RB.card(G.bfs[1].c).name}.`, 0); __rift.renderGame(); } },
 ability: { go: a => { const q = u => document.querySelector(`#app .cd[data-u="${u}"]`).getBoundingClientRect(), r = q(U.b); __rift.abilityFx(a.card, { x: r.left + r.width / 2, y: r.top }, q(U.d)); } },
