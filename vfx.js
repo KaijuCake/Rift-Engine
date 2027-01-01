@@ -17,8 +17,8 @@ const RiftVFX = (() => {
   function honest() { // some private-browsing modes hand back noise instead of the picture; then the old effects stay
     try { const c = document.createElement('canvas'); c.width = c.height = 2; const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#4080c0'; x.fillRect(0, 0, 2, 2); const d = x.getImageData(0, 0, 2, 2).data; return Math.abs(d[0] - 64) < 3 && Math.abs(d[5] - 128) < 3 && Math.abs(d[14] - 192) < 3; } catch (e) { return false; }
   }
-  const manifest = () => manP || (manP = fetch(DIR + 'sheets.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(m => (man = m)));
-  const picture = n => new Promise((ok, no) => { const im = new Image(); im.decoding = 'async'; im.onload = () => ok(im); im.onerror = () => no(new Error(n)); im.src = DIR + n + '.webp'; });
+  const manifest = () => manP || (manP = fetch(DIR + 'sheets.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(m => (man = m)));
+  const picture = n => new Promise((ok, no) => { const im = new Image(); im.decoding = 'async'; im.onload = () => ok(im); im.onerror = () => no(new Error(n)); im.src = DIR + n + '.webp' + (man && man.v ? '?v=' + man.v : ''); });
   function planes(im, w, h, take) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data, o = take.map(() => new Uint8Array(w * h)); take.forEach((ch, k) => { const q = o[k]; for (let i = ch, j = 0; j < q.length; i += 4, j++) q[j] = d[i]; }); c.width = c.height = 0; return o; }
   const quiet = () => new Promise(ok => (window.requestIdleCallback ? requestIdleCallback(ok, { timeout: 700 }) : setTimeout(ok, 60)));
   function load(g) {
