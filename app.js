@@ -4,6 +4,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DOMS = ['Fury', 'Calm', 'Mind', 'Body', 'Chaos', 'Order'];
 const RB = window.RB, NET = window.RiftNet;
+// the painted effects (vfx.js, vfx-play.js); without them every effect falls back to its simpler drawing
+const PAINT = typeof RiftVFX !== 'undefined' ? RiftVFX : { on: () => false, has: () => false, want() {}, part: () => false, fx: () => false, dragonOk: () => false };
+const SCENES = typeof RiftScenes !== 'undefined' ? RiftScenes : { ok: () => false, use() {} };
 const IN_CLAUDE = !!(window.claude && window.claude.use);
 const BOT_DELAY_DEFAULT = 2800, BOT_DELAY_MIN = 150, BOT_DELAY_MAX = 6000;
 const botDelay = ms => Number.isFinite(ms) ? Math.max(BOT_DELAY_MIN, Math.min(BOT_DELAY_MAX, ms)) : BOT_DELAY_DEFAULT;
@@ -1729,7 +1732,7 @@ function renderGame() {
   ${coachHtml()}${barHtml()}${steadyOverlay(overlayHtml())}${voteHtml()}`;
   const ph = performance.now(); document.documentElement.style.setProperty('--ph12', `-${(ph % 1200).toFixed(0)}ms`); document.documentElement.style.setProperty('--ph14', `-${(ph % 1400).toFixed(0)}ms`);
   homeSync();
-  if (!RM()) RiftVFX.want(Object.values(G.O).some(o => ((card(o.c) || {}).tags || []).includes('Dragon') || (card(o.c) || {}).name === 'Baron Nashor')); // painted effects: fetched once, in quiet moments
+  if (!RM()) PAINT.want(Object.values(G.O).some(o => ((card(o.c) || {}).tags || []).includes('Dragon') || (card(o.c) || {}).name === 'Baron Nashor')); // painted effects: fetched once, in quiet moments
   restoreScrolls(scrolls);
   if (cycleFocused) $('[data-act="cycleopponent"]')?.focus({ preventScroll: true });
   if (tabFocused !== null) $(`[data-act="showopponent"][data-v="${tabFocused}"]`)?.focus({ preventScroll: true });
@@ -1969,7 +1972,7 @@ function runAnim(before, skip, replayDeaths = new Set()) {
         // long moves lift off the table and land; short shuffles (a neighbour leaving) just slide
         el.animate(far ? [{ translate: `${dx}px ${dy}px`, scale: `${s}`, zIndex: 5 }, { translate: `${dx * 0.45}px ${dy * 0.45 - 18}px`, scale: `${(s + 1) / 2 * 1.08}`, filter: 'drop-shadow(0 14px 14px rgba(0,0,0,.45))', zIndex: 5, offset: 0.5 }, { translate: '0 0', scale: '1', zIndex: 5 }]
           : [{ translate: `${dx}px ${dy}px`, scale: `${s}` }, { translate: '0 0', scale: '1' }], { duration: far ? 520 : 360, easing: EASE });
-        if (played || (far && (zn === 'bf' || zn === 'base') && (b.zn === 'bf' || b.zn === 'base'))) { const rr = r, cc = G.O[u] && card(G.O[u].c), big = played && cc && cc.e >= 6; setTimeout(() => { if (!RM() && !(S.elderHide && S.elderHide.uid === String(u))) { if (played) { const at = el.isConnected ? el.getBoundingClientRect() : rr; if (RiftScenes.ok() && cc.type !== 'S') RiftScenes.arrive(at, (cc.dom || [])[0], big ? 1.5 : 1); else pImpact(at, domCol(cc), big ? 1.5 : 1); if (big) pShake(5); } else pImpact(el.isConnected ? el.getBoundingClientRect() : rr, '#dfeeea', .55); if (el.isConnected) el.animate([{ scale: '1' }, { scale: big ? '1.1' : '1.05' }, { scale: '1' }], { duration: 240, easing: 'ease-out' }); } }, far ? 470 : 330); }
+        if (played || (far && (zn === 'bf' || zn === 'base') && (b.zn === 'bf' || b.zn === 'base'))) { const rr = r, cc = G.O[u] && card(G.O[u].c), big = played && cc && cc.e >= 6; setTimeout(() => { if (!RM() && !(S.elderHide && S.elderHide.uid === String(u))) { if (played) { const at = el.isConnected ? el.getBoundingClientRect() : rr; if (SCENES.ok() && cc.type !== 'S') SCENES.arrive(at, (cc.dom || [])[0], big ? 1.5 : 1); else pImpact(at, domCol(cc), big ? 1.5 : 1); if (big) pShake(5); } else pImpact(el.isConnected ? el.getBoundingClientRect() : rr, '#dfeeea', .55); if (el.isConnected) el.animate([{ scale: '1' }, { scale: big ? '1.1' : '1.05' }, { scale: '1' }], { duration: 240, easing: 'ease-out' }); } }, far ? 470 : 330); }
       }
       if (b.back && !isBack) { count++; const cc = G.O[u] && card(G.O[u].c); setTimeout(() => { if (el.isConnected) pSparks(mid(el.getBoundingClientRect()), domCol(cc), 12, { speed: 5, g: 0 }); }, 330); el.animate([{ transform: 'perspective(600px) rotateY(90deg)' }, { transform: 'perspective(600px) rotateY(0)' }], { duration: 420, easing: EASE, delay: 120, fill: 'backwards' }); }
       const ex = el.classList.contains('exh');
@@ -1984,8 +1987,8 @@ function runAnim(before, skip, replayDeaths = new Set()) {
       const fx = el.dataset.fx || '';
       if (fx.includes('s') && !b.fx.includes('s')) { el.animate([{ rotate: '0deg' }, { rotate: '-3deg' }, { rotate: '3deg' }, { rotate: '0deg' }], { duration: 360 }); burst(r, '#8fb7ff', 'Stunned'); pStun(r); }
       if (fx.includes('b') && !b.fx.includes('b')) { ring(r, '#5fd38a', 1); burst(r, '#5fd38a', 'Buff'); pMotes(r, '#5fd38a', 14, -1, { ch: '+' }); }
-      if (fx.includes('e') && !b.fx.includes('e')) { ring(r, '#e8c35a', 1.2); burst(r, '#e8c35a', 'Empowered'); if (RiftScenes.ok()) RiftScenes.power(r, 'gold', 1.1); else pColumn(r, '#ffcf4a', { n: 22 }); }
-      if (d > b.dmg) { count++; el.animate([{ rotate: '0deg', filter: 'none' }, { rotate: '-5deg', filter: 'brightness(1.6) drop-shadow(0 0 12px #e0483e)' }, { rotate: '4deg' }, { rotate: '-2deg' }, { rotate: '0deg', filter: 'none' }], { duration: 480, easing: 'ease-out' }); burst(r, 'var(--warn)', '-' + (d - b.dmg)); if (RiftScenes.ok()) RiftScenes.wound(r, d - b.dmg); else pSlash(r, '#ff4a3a', d - b.dmg >= 3 ? 9 : 6); if (d - b.dmg >= 4) pShake(3); }
+      if (fx.includes('e') && !b.fx.includes('e')) { ring(r, '#e8c35a', 1.2); burst(r, '#e8c35a', 'Empowered'); if (SCENES.ok()) SCENES.power(r, 'gold', 1.1); else pColumn(r, '#ffcf4a', { n: 22 }); }
+      if (d > b.dmg) { count++; el.animate([{ rotate: '0deg', filter: 'none' }, { rotate: '-5deg', filter: 'brightness(1.6) drop-shadow(0 0 12px #e0483e)' }, { rotate: '4deg' }, { rotate: '-2deg' }, { rotate: '0deg', filter: 'none' }], { duration: 480, easing: 'ease-out' }); burst(r, 'var(--warn)', '-' + (d - b.dmg)); if (SCENES.ok()) SCENES.wound(r, d - b.dmg); else pSlash(r, '#ff4a3a', d - b.dmg >= 3 ? 9 : 6); if (d - b.dmg >= 4) pShake(3); }
     } else {
       const o = G.O[u]; if (!o) continue;
       count++;
@@ -1999,9 +2002,9 @@ function runAnim(before, skip, replayDeaths = new Set()) {
         if (flip || (o.zone === 'hand' && o.own === me)) el.animate([{ transform: 'perspective(600px) rotateY(180deg)', filter: 'brightness(.4)' }, { transform: 'perspective(600px) rotateY(0)', filter: 'none' }], { duration: 560, easing: EASE, delay: Math.min(count, 6) * 40, fill: 'backwards' });
       } else {
         el.animate([{ scale: '.4', opacity: 0, filter: 'brightness(2.2)' }, { scale: '1.08', opacity: 1, offset: 0.7 }, { scale: '1', filter: 'none' }], { duration: 420, easing: EASE });
-        if (o.tok) { burst(r, '#7fe0d0', 'Token'); if (RiftScenes.ok()) RiftScenes.gate({ x: mid(r).x, y: r.bottom - r.height * .1 }, Math.max(90, r.width * 1.9), (C_(o).dom || [])[0] || '#7fe0d0', 780); else pPortal(r, '#7fe0d0'); }
+        if (o.tok) { burst(r, '#7fe0d0', 'Token'); if (SCENES.ok()) SCENES.gate({ x: mid(r).x, y: r.bottom - r.height * .1 }, Math.max(90, r.width * 1.9), (C_(o).dom || [])[0] || '#7fe0d0', 780); else pPortal(r, '#7fe0d0'); }
         else if (S.elderHide && S.elderHide.uid === String(u)) { /* a dragon makes its own landing */ }
-        else if (o.zone === 'base' || o.zone === 'bf') { if (RiftScenes.ok()) RiftScenes.arrive(r, (C_(o).dom || [])[0], C_(o).e >= 6 ? 1.5 : 1); else pImpact(r, domCol(C_(o)), .8); }
+        else if (o.zone === 'base' || o.zone === 'bf') { if (SCENES.ok()) SCENES.arrive(r, (C_(o).dom || [])[0], C_(o).e >= 6 ? 1.5 : 1); else pImpact(r, domCol(C_(o)), .8); }
       }
     }
   }
@@ -2011,8 +2014,8 @@ function runAnim(before, skip, replayDeaths = new Set()) {
     if (now.has(u) || (skip && skip.has(u))) continue;
     const o = G.O[u];
     if (!o) { ghost(b, null, { die: true }); continue; }
-    if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); if (!RM() && !document.querySelector('.playrev, .reveal')) { const cc = C_(o), at = { x: innerWidth / 2, y: innerHeight * 0.42 }, sz = Math.min(150, innerWidth * .28); if (RiftScenes.ok()) RiftScenes.ring(at, sz * 2.5, 1050, domCol(cc), { delay: 260 }); else pSigil(at, domCol(cc), sz, { delay: 260, ms: 950 }); pSparks(at, domCol(cc), 26, { speed: 9, g: .05, delay: 1000, white: .4 }); } continue; }
-    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { if (RiftScenes.ok()) RiftScenes.death(b.r, domCol(C_(o))); else pShatter(b.r, domCol(C_(o))); if (M3DX.mod && !replayDeaths.has(String(u))) M3DX.mod.die(u, b.r); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
+    if (o.zone === 'chain' || o.zone === 'resolving' || (o.zone === 'trash' && C_(o).type === 'S' && b && !before.chain.includes(u) && newChain.length === 0 && o.own === me)) { ghost(b, piles['trash' + o.own], { cast: true }); if (!RM() && !document.querySelector('.playrev, .reveal')) { const cc = C_(o), at = { x: innerWidth / 2, y: innerHeight * 0.42 }, sz = Math.min(150, innerWidth * .28); if (SCENES.ok()) SCENES.ring(at, sz * 2.5, 1050, domCol(cc), { delay: 260 }); else pSigil(at, domCol(cc), sz, { delay: 260, ms: 950 }); pSparks(at, domCol(cc), 26, { speed: 9, g: .05, delay: 1000, white: .4 }); } continue; }
+    if (o.zone === 'trash') { const dies = C_(o).type === 'U' && (b.zn === 'base' || b.zn === 'bf'); if (dies) { if (SCENES.ok()) SCENES.death(b.r, domCol(C_(o))); else pShatter(b.r, domCol(C_(o))); if (M3DX.mod && !replayDeaths.has(String(u))) M3DX.mod.die(u, b.r); } ghost(b, piles['trash' + o.own], { die: C_(o).type === 'U' }); }
     else if (o.zone === 'deck') ghost(b, piles['deck' + o.own]);
     else if (o.zone === 'hand') ghost(b, piles['hand' + o.own]);
   }
@@ -2042,7 +2045,7 @@ function runAnim(before, skip, replayDeaths = new Set()) {
 }
 /* an expanding ring where something lands, appears or dies */
 function ring(r, color, size) {
-  if (RM() || !r) return; if (RiftScenes.ok()) { RiftScenes.ripple(r, color, size); return; }
+  if (RM() || !r) return; if (SCENES.ok()) { SCENES.ripple(r, color, size); return; }
   const e = document.createElement('div'); e.className = 'ring'; e.style.setProperty('--rc', color);
   const d = Math.max(r.width, r.height) * (size || 1);
   Object.assign(e.style, { left: (r.left + r.width / 2 - d / 2) + 'px', top: (r.top + r.height / 2 - d / 2) + 'px', width: d + 'px', height: d + 'px' });
@@ -2520,8 +2523,8 @@ function bfIntro(i, before) {
   layer.appendChild(pit);
   pit.firstElementChild.animate([{ translate: '0 0', rotate: '0deg' }, { translate: '0 -18px', rotate: '-6deg', offset: 0.18 }, { translate: '0 -10px', rotate: '5deg', offset: 0.3 }, { translate: '0 8px', rotate: '-4deg', offset: 0.45 }, { translate: `0 ${h + 40}px`, rotate: '3deg' }], { duration: T_DIG, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards' });
   const ground = { x: sx + w / 2, y: sy + h };
-  const painted = RiftScenes.ok();
-  if (painted) { layer.classList.add('painted'); if (RiftVFX.has('storm')) RiftVFX.sky({ fire: 'arcane' }, T_UP + 1500, .9); else RiftVFX.load('storm'); RiftScenes.art('swirl', ground, 210, T_DIG + 520, 'void', { sy: .4, w0: 20, spin: .1 }); if (RiftVFX.has('limbs')) RiftScenes.art('limbs', { x: ground.x, y: ground.y + 14 }, 230, T_DIG + 420, 'void', { ay: .84, fin: .04, fout: .1 }); }
+  const painted = SCENES.ok();
+  if (painted) { layer.classList.add('painted'); if (PAINT.has('storm')) PAINT.sky({ fire: 'arcane' }, T_UP + 1500, .9); else PAINT.load('storm'); SCENES.art('swirl', ground, 210, T_DIG + 520, 'void', { sy: .4, w0: 20, spin: .1 }); if (PAINT.has('limbs')) SCENES.art('limbs', { x: ground.x, y: ground.y + 14 }, 230, T_DIG + 420, 'void', { ay: .84, fin: .04, fout: .1 }); }
   const hole = document.createElement('div'); hole.className = 'hole'; Object.assign(hole.style, { left: ground.x + 'px', top: ground.y + 'px' }); layer.appendChild(hole);
   hole.animate([{ scale: '0 0', opacity: 0 }, { scale: '1 1', opacity: 1, offset: 0.4 }, { scale: '1.2 1', opacity: 1, offset: 0.85 }, { scale: '.2 .2', opacity: 0 }], { duration: T_DIG + 500, fill: 'forwards' });
   spray(layer, ground, 22, { up: true, spread: 70, dist: 70, dur: 650, delay: 180, cls: 'dirt' });
@@ -2532,11 +2535,11 @@ function bfIntro(i, before) {
   const dx = D.x - ground.x, dy = D.y - ground.y, path = [];
   for (let k = 0; k <= 10; k++) { const t = k / 10, wob = Math.sin(t * Math.PI * 3) * 26 * (1 - t); path.push({ translate: `${dx * t + wob}px ${dy * t}px`, scale: `${1 + Math.sin(t * Math.PI) * 0.4}`, opacity: k === 0 ? 0 : 1, offset: t }); }
   mound.animate(path, { duration: T_RUN, delay: T_DIG - 120, easing: 'ease-in-out', fill: 'both' }).onfinish = () => mound.remove();
-  for (let k = 1; k < 9; k++) setTimeout(() => { const t = k / 9; const at = { x: ground.x + dx * t + Math.sin(t * Math.PI * 3) * 26 * (1 - t), y: ground.y + dy * t }; if (painted) RiftScenes.burrow(at, k); spray(layer, at, 5, { up: true, spread: 180, dist: 26, dur: 520, cls: 'dirt' }); FX.rocks(at, 4, { hue: 'dirt', r0: 2, r1: 5, sp0: 20, sp1: 110, vz0: 220, vz1: 520 }); FX.dust(at, 1, { r0: 10, r1: 18, grow: 40, a0: 0.55 }); }, T_DIG - 120 + (T_RUN * k) / 9);
+  for (let k = 1; k < 9; k++) setTimeout(() => { const t = k / 9; const at = { x: ground.x + dx * t + Math.sin(t * Math.PI * 3) * 26 * (1 - t), y: ground.y + dy * t }; if (painted) SCENES.burrow(at, k); spray(layer, at, 5, { up: true, spread: 180, dist: 26, dur: 520, cls: 'dirt' }); FX.rocks(at, 4, { hue: 'dirt', r0: 2, r1: 5, sp0: 20, sp1: 110, vz0: 220, vz1: 520 }); FX.dust(at, 1, { r0: 10, r1: 18, grow: 40, a0: 0.55 }); }, T_DIG - 120 + (T_RUN * k) / 9);
   const table = document.querySelector('#app .table');
   if (table) table.animate([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => ({ translate: k === 9 ? '0 0' : `${(Math.random() - 0.5) * (k < 6 ? 5 : 12)}px ${(Math.random() - 0.5) * (k < 6 ? 4 : 10)}px` })), { duration: T_RUN + 500, delay: T_DIG - 100 });
   // 3. the ground splits, then the crater's rock walls heave up around a void abyss
-  if (painted) setTimeout(() => RiftScenes.voidPit(D, dst), T_UP - 380);
+  if (painted) setTimeout(() => SCENES.voidPit(D, dst), T_UP - 380);
   else setTimeout(() => {
     const cw = dst.width * 1.5, ch = dst.height * 1.5, wrap = document.createElement('div'); wrap.className = 'crwrap';
     Object.assign(wrap.style, { left: D.x - cw / 2 + 'px', top: D.y - ch / 2 + 'px', width: cw + 'px', height: ch + 'px' });
@@ -2547,7 +2550,7 @@ function bfIntro(i, before) {
   bfEl.animate([{ opacity: 0, scale: '.35', filter: 'brightness(3) saturate(2) hue-rotate(40deg)' }, { opacity: 0, scale: '.35', offset: 0.01 }, { opacity: 1, scale: '1.08', filter: 'brightness(1.8) saturate(1.6)', offset: 0.35 }, { opacity: 1, scale: '1', filter: 'none' }], { duration: 1100, delay: T_UP, easing: EASE, fill: 'backwards' });
   if (cardEl) cardEl.animate([{ opacity: 0, translate: '0 70%', scale: '.5', filter: 'brightness(2.5) drop-shadow(0 0 18px #b04cff)' }, { opacity: 1, translate: '0 -18%', scale: '1.25', offset: 0.55 }, { opacity: 1, translate: '0 0', scale: '1', filter: 'none' }], { duration: 900, delay: T_UP + 280, easing: EASE, fill: 'backwards' });
   setTimeout(() => {
-    if (painted) RiftScenes.voidBurst(D, dst);
+    if (painted) SCENES.voidBurst(D, dst);
     const flash = document.createElement('div'); flash.className = 'voidflash'; layer.appendChild(flash);
     flash.animate([{ opacity: 0 }, { opacity: 0.85, offset: 0.12 }, { opacity: 0 }], { duration: 900, fill: 'forwards' });
     for (let k = 0; k < 3; k++) {
@@ -2601,7 +2604,7 @@ const FX = (() => {
   const EMB = { fire: ['255,244,200', '255,150,40', '210,50,15'], void: ['246,226,255', '196,120,255', '110,40,210'], gold: ['255,250,220', '255,206,90', '230,120,20'], frost: ['236,255,255', '90,235,255', '20,120,220'], storm: ['255,255,255', '180,220,255', '80,130,230'], spirit: ['225,255,244', '90,240,190', '20,130,110'],
     arcane: ['255,228,252', '245,95,225', '120,30,175'], sand: ['255,242,205', '232,182,104', '150,100,52'], stone: ['244,240,234', '176,166,156', '92,82,80'], fae: ['255,242,250', '255,170,220', '120,222,182'],
     blood: ['255,222,222', '235,52,64', '120,10,30'], gem: ['255,250,255', '200,182,255', '120,92,232'], cloud: ['255,255,255', '232,242,252', '172,202,232'], sea: ['255,255,255', '140,222,255', '30,120,200'] };
-  RiftVFX.embers = EMB;
+  PAINT.embers = EMB;
   function rocks(at, n, o) {
     if (!ready()) return; o = o || {};
     for (let i = 0; i < n; i++) {
@@ -2658,7 +2661,7 @@ const FX = (() => {
     const live = [];
     for (const p of parts) { p.t += dt; if (p.t >= 0) { if (p.t > p.life) continue; upd(p, dt); } live.push(p); }
     parts = live;
-    for (const L of [0, 1, 2]) { cx.globalCompositeOperation = L === 2 ? 'lighter' : 'source-over'; for (const p of parts) if (p.t >= 0 && LAYER[p.k] === L) { const a = alpha(p); if (!RiftVFX.fx(cx, p, a)) DRAW[p.k](p, a); else if (L === 2) cx.globalCompositeOperation = 'lighter'; } }
+    for (const L of [0, 1, 2]) { cx.globalCompositeOperation = L === 2 ? 'lighter' : 'source-over'; for (const p of parts) if (p.t >= 0 && LAYER[p.k] === L) { const a = alpha(p); if (!PAINT.fx(cx, p, a)) DRAW[p.k](p, a); else if (L === 2) cx.globalCompositeOperation = 'lighter'; } }
     cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
     if (parts.length) raf = requestAnimationFrame(step); else { raf = 0; cx.clearRect(0, 0, innerWidth, innerHeight); }
   }
@@ -2743,10 +2746,10 @@ function rimSvg(w, h) {
 const RIM_SVG = {};
 function pitRims() {
   document.querySelectorAll('#app .bf.voidpit').forEach(el => {
-    const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; const painted = RiftScenes.ok() && RiftVFX.has('rocks') && RiftVFX.has('shardburst');
+    const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; const painted = SCENES.ok() && PAINT.has('rocks') && PAINT.has('shardburst');
     let r = el.querySelector(':scope > .pitrim'); const key = w + 'x' + h + (painted ? 'p' : '');
     if (!r) { r = document.createElement('div'); r.className = 'pitrim'; el.insertBefore(r, el.querySelector(':scope > .half')); }
-    if (r.dataset.k !== key) { r.dataset.k = key; r.innerHTML = RIM_SVG[key] || (RIM_SVG[key] = painted ? `<img src="${RiftScenes.rim(w, h)}" alt="" draggable="false">` : rimSvg(w, h)); }
+    if (r.dataset.k !== key) { r.dataset.k = key; r.innerHTML = RIM_SVG[key] || (RIM_SVG[key] = painted ? `<img src="${SCENES.rim(w, h)}" alt="" draggable="false">` : rimSvg(w, h)); }
     const hold = (S.rimHold || 0) - Date.now();
     if (hold > 0 && r.animate && !r.dataset.held) { r.dataset.held = 1; r.animate([{ opacity: 0, transform: 'translateY(6%)' }, { opacity: 0, transform: 'translateY(6%)', offset: hold / (hold + 700) }, { opacity: 1, transform: 'none' }], { duration: hold + 700, easing: 'ease-out' }); }
   });
@@ -2871,8 +2874,8 @@ function elderIntro(e, before) {
   const sh = document.createElement('div'), dr = document.createElement('div'), nid = ++SVGN;
   sh.className = 'drg drgsh'; dr.className = 'drg'; sh.innerHTML = dragonSvg('s' + nid, P); dr.innerHTML = dragonSvg('d' + nid, P);
   for (const el of [sh, dr]) Object.assign(el.style, { width: W + 'px', height: W * 0.8 + 'px', marginLeft: -W / 2 + 'px', marginTop: -W * 0.4 + 'px' });
-  const fly = RiftVFX.dragonOk(P.name) ? RiftVFX.flyer(P, P.name, W) : null; // the painted dragon, once its sheet is in
-  if (fly) { box.classList.add('painted'); for (const [el, c] of [[sh, fly.shadow], [dr, fly.el]]) { el.innerHTML = ''; el.style.width = el.style.height = el.style.marginLeft = el.style.marginTop = '0px'; el.append(c); } fly.draw(0); RiftVFX.sky(P, landMs + 1500 * FX_SLOW, .96); }
+  const fly = PAINT.dragonOk(P.name) ? PAINT.flyer(P, P.name, W) : null; // the painted dragon, once its sheet is in
+  if (fly) { box.classList.add('painted'); for (const [el, c] of [[sh, fly.shadow], [dr, fly.el]]) { el.innerHTML = ''; el.style.width = el.style.height = el.style.marginLeft = el.style.marginTop = '0px'; el.append(c); } fly.draw(0); PAINT.sky(P, landMs + 1500 * FX_SLOW, .96); }
   box.append(sh, dr); document.body.appendChild(box);
   // Give short rendering hitches some slack and catch up when frames keep falling behind.
   const start = performance.now();
@@ -2927,8 +2930,8 @@ function dragonIntro(e) {
   const sh = document.createElement('div'), dr = document.createElement('div'), nid = ++SVGN;
   sh.className = 'drg drgsh'; dr.className = 'drg'; sh.innerHTML = dragonSvg('s' + nid, P); dr.innerHTML = dragonSvg('d' + nid, P);
   for (const el of [sh, dr]) Object.assign(el.style, { width: W + 'px', height: W * 0.8 + 'px', marginLeft: -W / 2 + 'px', marginTop: -W * 0.4 + 'px' });
-  const fly = RiftVFX.dragonOk(P.name) ? RiftVFX.flyer(P, P.name, W) : null; // the painted dragon, once its sheet is in
-  if (fly) { box.classList.add('painted'); for (const [el, c] of [[sh, fly.shadow], [dr, fly.el]]) { el.innerHTML = ''; el.style.width = el.style.height = el.style.marginLeft = el.style.marginTop = '0px'; el.append(c); } fly.draw(0); RiftVFX.sky(P, landMs + 700 * FX_SLOW, .62); }
+  const fly = PAINT.dragonOk(P.name) ? PAINT.flyer(P, P.name, W) : null; // the painted dragon, once its sheet is in
+  if (fly) { box.classList.add('painted'); for (const [el, c] of [[sh, fly.shadow], [dr, fly.el]]) { el.innerHTML = ''; el.style.width = el.style.height = el.style.marginLeft = el.style.marginTop = '0px'; el.append(c); } fly.draw(0); PAINT.sky(P, landMs + 700 * FX_SLOW, .62); }
   box.append(sh, dr); document.body.appendChild(box);
   const start = performance.now();
   let t = 0, last = start, ang = Math.atan2(Q.y - St.y, Q.x - St.x), dropping = false;
@@ -2951,7 +2954,7 @@ function dragonIntro(e) {
   return landMs;
 }
 function dragonLand(e, T, P) {
-  if (RiftScenes.ok() && RiftVFX.dragonOk(P.name)) { paintedLanding(e, T, P, .62); return; }
+  if (SCENES.ok() && PAINT.dragonOk(P.name)) { paintedLanding(e, T, P, .62); return; }
   const phone = PHONE(), layer = document.createElement('div'); layer.className = 'fxl'; document.body.appendChild(layer); setTimeout(() => layer.remove(), 1400);
   layer.style.setProperty('--dg', P.glow);
   const r = document.createElement('div'); r.className = 'drgring'; Object.assign(r.style, { left: T.x + 'px', top: T.y + 'px' }); layer.appendChild(r);
@@ -2974,7 +2977,7 @@ function hideLanding() {
 function showLanded() { for (const el of document.querySelectorAll('#app .cd.landing')) el.classList.remove('landing'); }
 // the painted landing: explosion, roar, then the card stands clear
 function paintedLanding(e, T, P, k) {
-  const ms = RiftScenes.landed(T, P, P.name, k); S.fxHold = Math.max(S.fxHold || 0, Date.now() + ms + 200);
+  const ms = SCENES.landed(T, P, P.name, k); S.fxHold = Math.max(S.fxHold || 0, Date.now() + ms + 200);
   shake(document.querySelector('#app .table'), k > .9 ? 640 : 340, k > .9 ? 13 : 6, 0);
   S.elderHide = null; showLanded();
   const c = document.querySelector(`#app .cd[data-u="${e.uid}"]`);
@@ -2982,7 +2985,7 @@ function paintedLanding(e, T, P, k) {
 }
 function elderImpact(e, T, P) {
   P = P || drgPal({ name: 'Elder Dragon' });
-  if (RiftScenes.ok() && RiftVFX.dragonOk(P.name)) { paintedLanding(e, T, P, 1); return; }
+  if (SCENES.ok() && PAINT.dragonOk(P.name)) { paintedLanding(e, T, P, 1); return; }
   const layer = document.createElement('div'); layer.className = 'fxl'; layer.style.setProperty('--dg', P.glow); document.body.appendChild(layer); setTimeout(() => layer.remove(), 2400);
   const flash = document.createElement('div'); flash.className = 'fireflash'; Object.assign(flash.style, { '--x': T.x + 'px', '--y': T.y + 'px' }); layer.appendChild(flash);
   flash.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 0 }], { duration: 900, fill: 'forwards' });
@@ -3015,7 +3018,7 @@ function burnFx(e, before, wait) {
 function runBurn(g, r) {
   try { sfxBurn(); } catch (er) { /* optional */ }
   const w = r.width, h = r.height, diag = Math.hypot(w, h), mid = center(r);
-  const painted = RiftScenes.ok(); if (painted) RiftScenes.brand(r);
+  const painted = SCENES.ok(); if (painted) SCENES.brand(r);
   const sig = document.createElement('div'); sig.className = 'sigil'; const ss = w * 1.1; if (painted) sig.style.display = 'none';
   Object.assign(sig.style, { left: mid.x - ss / 2 + 'px', top: mid.y - ss / 2 + 'px', width: ss + 'px', height: ss + 'px' });
   sig.innerHTML = `<svg viewBox="-50 -50 100 100"><circle r="44" fill="none" stroke="#7ff4ff" stroke-width="2.4"/><circle r="37" fill="none" stroke="#36d8ff" stroke-width="1.4" stroke-dasharray="5 4"/>
@@ -3232,7 +3235,7 @@ function pTick(now) {
     x.globalAlpha = Math.max(0, Math.min(1, p.a * fade));
     x.globalCompositeOperation = p.solid || !PFX.dark ? 'source-over' : 'lighter';
     const s = Math.max(0.1, p.size * (1 + p.grow * k));
-    if (RiftVFX.part(x, p, k, s, now, PFX.dark)) { keep.push(p); continue; }
+    if (PAINT.part(x, p, k, s, now, PFX.dark)) { keep.push(p); continue; }
     if (p.shape === 'art') continue; // its sheet isn't in yet
     x.fillStyle = x.strokeStyle = p.color;
     switch (p.shape) {
@@ -3308,10 +3311,10 @@ function winFireworks(cols) {
   for (let i = 0; i < n; i++) {
     const col = cols[i % cols.length], a = { x: W * rnd(.2, .8), y: H + 10 }, b = { x: W * rnd(.12, .88), y: H * rnd(.12, .42) };
     pFly(a, b, col, { ms: rnd(650, 900), size: 3.5, lift: 0, delay: i * 260 + rnd(0, 120), end: () => {
-      if (!RiftScenes.ok()) pAdd({ shape: 'ring', x: b.x, y: b.y, r0: 6, r1: rnd(70, 110), size: 3, life: 620, color: col });
+      if (!SCENES.ok()) pAdd({ shape: 'ring', x: b.x, y: b.y, r0: 6, r1: rnd(70, 110), size: 3, life: 620, color: col });
       pAdd({ x: b.x, y: b.y, size: 16, grow: 1.2, life: 260, color: '#fff' });
       pSparks(b, col, 34, { speed: 7.5, min: 2.5, g: 0.07, life: 1100, white: .08, size: 2.4 });
-      if (RiftScenes.ok()) { RiftScenes.art('rays', b, 330, 620, col, { add: true, w0: 60, fin: 0, fout: .7, rot: rnd(0, 6) }); RiftScenes.art('boom', b, rnd(170, 250), 760, col, { fin: 0, rot: rnd(0, 6) }); }
+      if (SCENES.ok()) { SCENES.art('rays', b, 330, 620, col, { add: true, w0: 60, fin: 0, fout: .7, rot: rnd(0, 6) }); SCENES.art('boom', b, rnd(170, 250), 760, col, { fin: 0, rot: rnd(0, 6) }); }
     } });
   }
 }
@@ -3433,7 +3436,7 @@ function spSeat(by) { // where a player's magic comes from: their hand, else the
 }
 const spCenter = () => { const r = spAt('#app .arena'); return r ? mid(r) : { x: innerWidth / 2, y: innerHeight / 2 }; };
 const ptRect = (p, w) => ({ left: p.x - w / 2, right: p.x + w / 2, top: p.y - w * .7, bottom: p.y + w * .7, width: w, height: w * 1.4 });
-RiftScenes.use({ FX_SLOW, S, FX, RM, PHONE, lite, rnd, mid, ptRect, spAt, card, pAdd, pSparks, pMotes, pShake, pStun, spGlyphFly, shake }); // the painted effects draw with these
+SCENES.use({ FX_SLOW, S, FX, RM, PHONE, lite, rnd, mid, ptRect, spAt, card, pAdd, pSparks, pMotes, pShake, pStun, spGlyphFly, shake }); // the painted effects draw with these
 // an impact in the spell's element
 function spHit(r, L, power) {
   if (!r) return; const c = mid(r), p = power || 1, w = r.width;
@@ -3607,10 +3610,10 @@ function spellFx(e, before, extra) {
   if (!e.hit && !(style === 'blink' && e.op === 'pick')) sfxSpell(style, L.el, e.hit); else if (extra && extra.src) sfxSpell(style, L.el);
   if (RM()) return;
   const x = { e, by: e.by, L, from: spSeat(e.by), center: spCenter(), tg: (e.tg || []).map(u => spRect(u, before)).filter(Boolean), src: extra && extra.src };
-  if (!e.hit && !(extra && extra.noCast)) { if (RiftScenes.ok()) RiftScenes.ring(x.from, 112, 620, L.el || L.A); else pSigil(x.from, L.A, 26, { ms: 520 }); } // the cast: a rune circle where it came from
+  if (!e.hit && !(extra && extra.noCast)) { if (SCENES.ok()) SCENES.ring(x.from, 112, 620, L.el || L.A); else pSigil(x.from, L.A, 26, { ms: 520 }); } // the cast: a rune circle where it came from
   if (style === 'blink' && e.op === 'pick') { x.tg.forEach(r => { const c0 = mid(r); pAdd({ shape: 'ring', x: c0.x, y: c0.y, r0: r.width * 1.1, r1: r.width * .3, size: 3, life: 380, color: L.A }); pMotes(r, L.B, 10, -1); }); return; } // choosing the striker: it gathers itself
-  if (e.hit && SP_WIDE.has(style)) { x.tg.forEach(r => (RiftScenes.ok() ? RiftScenes.hit : spHit)(r, L, .7)); return; } // a table-wide effect plays once; later effects just mark their targets
-  if (RiftScenes.ok()) { (RiftScenes.SPELL[style] || RiftScenes.SPELL.sigil)(x); return; }
+  if (e.hit && SP_WIDE.has(style)) { x.tg.forEach(r => (SCENES.ok() ? SCENES.hit : spHit)(r, L, .7)); return; } // a table-wide effect plays once; later effects just mark their targets
+  if (SCENES.ok()) { (SCENES.SPELL[style] || SCENES.SPELL.sigil)(x); return; }
   (SP_FX[style] || SP_FX.sigil)(x);
 }
 
@@ -3738,8 +3741,8 @@ function m3dClash(event) {
 function abilityFx(kind, origin, tr) {
   if (RM() || !tr) return;
   const t = mid(tr), a = origin || { x: t.x, y: t.y - 80 };
-  if (RiftScenes.ok()) {
-    (RiftScenes.FIGHT[kind] || RiftScenes.FIGHT.cut)(a, t, tr);
+  if (SCENES.ok()) {
+    (SCENES.FIGHT[kind] || SCENES.FIGHT.cut)(a, t, tr);
     const el = cdAt(tr); if (el && kind === 'charm') setTimeout(() => el.animate([{ translate: '0 0', filter: 'none' }, { translate: `${(a.x - t.x) * .08}px ${(a.y - t.y) * .08}px`, filter: 'drop-shadow(0 0 10px #ff6fb5) saturate(1.4)' }, { translate: '0 0', filter: 'none' }], { duration: 700, easing: EASE }), 520);
     if (el && kind === 'tempest') setTimeout(() => el.animate([{ translate: '0 0', rotate: '0deg' }, { translate: '0 -22px', rotate: '12deg', offset: .4 }, { translate: '0 0', rotate: '0deg' }], { duration: 640, easing: EASE }), 540);
     return;
@@ -3930,9 +3933,9 @@ function boardEvents() {
     let m = l.t.match(/^(Combat|Showdown) at (.+)\.$/);
     if (m) { flashBf(m[2], 'var(--acc)', m[1] === 'Combat'); fightFx(m[2], m[1] === 'Combat'); }
     m = l.t.match(/ conquers (.+)\.$/);
-    if (m) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47'; flashBf(m[1], l.pi === me ? 'var(--acc)' : 'var(--warn)', false, true); const r = bfRect(m[1]); if (r) { if (RiftScenes.ok()) setTimeout(() => RiftScenes.flag({ x: mid(r).x, y: r.top + r.height * .84 }, Math.min(190, r.height * .62), col, 1350), 320 * FX_SLOW); /* after the word has been read */ else { pColumn(r, col, { h: 1.2, w: .5, n: 20 }); pAdd({ shape: 'ring', ...mid(r), r0: 10, r1: r.width * .6, squash: .45, size: 5, life: 650, color: col }); } from[l.pi] = r; } }
+    if (m) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47'; flashBf(m[1], l.pi === me ? 'var(--acc)' : 'var(--warn)', false, true); const r = bfRect(m[1]); if (r) { if (SCENES.ok()) setTimeout(() => SCENES.flag({ x: mid(r).x, y: r.top + r.height * .84 }, Math.min(190, r.height * .62), col, 1350), 320 * FX_SLOW); /* after the word has been read */ else { pColumn(r, col, { h: 1.2, w: .5, n: 20 }); pAdd({ shape: 'ring', ...mid(r), r0: 10, r1: r.width * .6, squash: .45, size: 5, life: 650, color: col }); } from[l.pi] = r; } }
     m = l.t.match(/ holds (.+)\.$/);
-    if (m && l.pi >= 0) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47', r = bfRect(m[1]); if (r) { if (RiftScenes.ok()) RiftScenes.ring(mid(r), Math.min(r.width * .8, 420), 950, col, { flat: true }); else pAdd({ shape: 'ring', ...mid(r), r0: r.width * .15, r1: r.width * .5, squash: .45, size: 4, life: 700, color: col }); pMotes(r, col, 12, -1); from[l.pi] = r; } }
+    if (m && l.pi >= 0) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47', r = bfRect(m[1]); if (r) { if (SCENES.ok()) SCENES.ring(mid(r), Math.min(r.width * .8, 420), 950, col, { flat: true }); else pAdd({ shape: 'ring', ...mid(r), r0: r.width * .15, r1: r.width * .5, squash: .45, size: 4, life: 700, color: col }); pMotes(r, col, 12, -1); from[l.pi] = r; } }
     if (/ predicts/.test(l.t) && l.pi >= 0) { const d = document.querySelector(`[data-pile="deck${l.pi}"]`); if (d) { const r = d.getBoundingClientRect(); pSigil(mid(r), '#4d9bff', Math.max(28, r.width * .8), { ms: 800 }); pMotes(r, '#9fc6ff', 8, -1); } }
   }
   pts.forEach((v, pi) => {
@@ -3949,7 +3952,7 @@ function bfRect(name) { const i = S.G.bfs.findIndex(b => card(b.c).name === name
 /* combat: blades cross over the battlefield and Assault and Shield light up; a showdown opens with a ring of light */
 function fightFx(name, combat) {
   const r = bfRect(name); if (!r) return; const c = mid(r), w = Math.min(r.width, r.height * 1.4) * .32;
-  if (RiftScenes.ok()) { if (combat) RiftScenes.clash(c, 1, 'tech'); else RiftScenes.ring(c, Math.min(300, r.height * 1.1), 1000, RiftTheme.acc, { flat: true }); }
+  if (SCENES.ok()) { if (combat) SCENES.clash(c, 1, 'tech'); else SCENES.ring(c, Math.min(300, r.height * 1.1), 1000, RiftTheme.acc, { flat: true }); }
   else if (combat) {
     pAdd({ shape: 'slash', x1: c.x - w, y1: c.y - w * .7, x2: c.x + w, y2: c.y + w * .7, x: 0, y: 0, size: 8, life: 420, color: '#ffb347' });
     pAdd({ shape: 'slash', x1: c.x + w, y1: c.y - w * .7, x2: c.x - w, y2: c.y + w * .7, x: 0, y: 0, size: 8, life: 420, color: '#ffb347', delay: 90 });
