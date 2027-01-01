@@ -7,7 +7,7 @@ Z_ = .68 # how much of the painted size the game needs
 DRAGONS = ('elder', 'scorcher', 'firebrand', 'kadregrin', 'whiteflame', 'dune', 'mountain', 'mindsplitter', 'harnessed', 'fae', 'empyrean', 'seraphic', 'drakehound', 'grimwyrm', 'direwing', 'inviolus', 'gemdragon', 'eclipse', 'cloud', 'corrupted', 'ocean')
 def jobs():
     import props as P
-    J = {k: getattr(P, k) for k in ('boom', 'puff', 'blaze', 'shock', 'slash', 'bolts', 'comet', 'beam', 'tornado', 'dome', 'swirl', 'halo', 'hoop', 'eye', 'banner', 'chain', 'shardburst', 'vines', 'limbs', 'splash', 'rocks', 'cracks', 'storm')}
+    J = {k: getattr(P, k) for k in ('boom', 'puff', 'blaze', 'shock', 'slash', 'bolts', 'comet', 'beam', 'tornado', 'dome', 'swirl', 'halo', 'hoop', 'eye', 'chain', 'shardburst', 'vines', 'limbs', 'splash', 'rocks', 'cracks', 'storm')}
     J['rays'] = lambda: P.rays((384, 384)); J['sword'] = lambda: [P.sword()]; J['axe'] = lambda: [P.axe()]; J['hammer'] = lambda: [P.hammer()]
     for k in P.CIRC: J['c_' + k] = (lambda k: lambda: [P.circle(k, (320, 320))])(k)
     J['bits'] = lambda: list(P.bits().values())
@@ -36,7 +36,7 @@ if __name__ == '__main__' and sys.argv[1] == 'names': print(' '.join(names()))
 
 # ---------------------------------------------------------------- sheets
 GROUPS = dict(core=['boom', 'puff', 'blaze', 'shock', 'slash', 'comet', 'halo', 'hoop', 'bits', 'swirl', 'rays', 'cracks', 'rocks'] + ['c_ring1', 'c_ring2', 'c_ring3', 'c_fury', 'c_calm', 'c_mind', 'c_body', 'c_chaos', 'c_order'],
-              arms=['bolts', 'beam', 'tornado', 'dome', 'sword', 'axe', 'hammer', 'eye', 'banner', 'chain', 'c_void', 'c_time', 'c_moon'], rise=['shardburst', 'vines', 'limbs', 'splash'], storm=['storm'])
+              arms=['bolts', 'beam', 'tornado', 'dome', 'sword', 'axe', 'hammer', 'eye', 'chain', 'c_void', 'c_time', 'c_moon'], rise=['shardburst', 'vines', 'limbs', 'splash'], storm=['storm'])
 Q = dict(core=(70, 80), arms=(70, 80), rise=(72, 78), storm=(70, 60))
 def load(n): z = np.load(f'{CACHE}/{n}.npz'); return z['V'], z['A']
 def trim(V, A, pad=2): # cut every picture of a set to the same box

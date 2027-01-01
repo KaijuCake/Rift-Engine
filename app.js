@@ -3565,7 +3565,7 @@ const SP_FX = {
   forge(x) { const r = x.tg[0] || spAt(`[data-lane="base${x.by}"]`) || ptRect(x.center, 80); const c = mid(r); pSparks(c, '#ffd27a', 24, { speed: 8, g: .2, white: .5 }); pAdd({ shape: 'glyph', ch: '⚒', x: c.x, y: c.y, size: 30, life: 700, color: x.L.A, fadeIn: .2 }); spHit(r, x.L, .7); },
   // power rises through the unit
   buff(x) { const ts = x.tg.length ? x.tg : [ptRect(x.center, 80)]; ts.forEach((r, i) => setTimeout(() => { pColumn(r, x.L.A, { n: 14, h: 1.5 }); const c = mid(r); for (let k = 0; k < 10 * lite(); k++) pAdd({ orbit: true, cx: c.x, cy: r.bottom - k * r.height * .09, rad: r.width * .55, ang: k * .8, va: .14, squash: .3, size: 2.4, life: 700, color: k % 2 ? x.L.B : x.L.A, fadeIn: .2 }); }, i * 90 * FX_SLOW)); },
-  // a banner of light over every friendly unit
+  // light rises over every friendly unit
   rally(x) {
     const ts = x.tg.length ? x.tg : [...document.querySelectorAll(`#app .cd[data-zn="bf"],#app .cd[data-zn="base"]`)].filter(el => { const o = S.G && S.G.O[el.dataset.u]; return o && o.ctl === x.by; }).slice(0, 8).map(el => el.getBoundingClientRect()).filter(r => r.width);
     pSigil(x.from, x.L.A, 40, { ms: 700 });
@@ -3934,7 +3934,7 @@ function boardEvents() {
     let m = l.t.match(/^(Combat|Showdown) at (.+)\.$/);
     if (m) { flashBf(m[2], 'var(--acc)', m[1] === 'Combat'); fightFx(m[2], m[1] === 'Combat'); }
     m = l.t.match(/ conquers (.+)\.$/);
-    if (m) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47'; flashBf(m[1], l.pi === me ? 'var(--acc)' : 'var(--warn)', false, true); const r = bfRect(m[1]); if (r) { if (SCENES.ok()) setTimeout(() => SCENES.flag({ x: mid(r).x, y: r.top + r.height * .84 }, Math.min(190, r.height * .62), col, 1350), 320 * FX_SLOW); /* after the word has been read */ else { pColumn(r, col, { h: 1.2, w: .5, n: 20 }); pAdd({ shape: 'ring', ...mid(r), r0: 10, r1: r.width * .6, squash: .45, size: 5, life: 650, color: col }); } from[l.pi] = r; } }
+    if (m) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47'; flashBf(m[1], l.pi === me ? 'var(--acc)' : 'var(--warn)', false, true); const r = bfRect(m[1]); if (r) { if (SCENES.ok()) setTimeout(() => SCENES.claim(mid(r), Math.min(190, r.height * .62), col, 1350), 320 * FX_SLOW); /* after the word has been read */ else { pColumn(r, col, { h: 1.2, w: .5, n: 20 }); pAdd({ shape: 'ring', ...mid(r), r0: 10, r1: r.width * .6, squash: .45, size: 5, life: 650, color: col }); } from[l.pi] = r; } }
     m = l.t.match(/ holds (.+)\.$/);
     if (m && l.pi >= 0) { const col = l.pi === me ? RiftTheme.acc : '#ff5a47', r = bfRect(m[1]); if (r) { if (SCENES.ok()) SCENES.ring(mid(r), Math.min(r.width * .8, 420), 950, col, { flat: true }); else pAdd({ shape: 'ring', ...mid(r), r0: r.width * .15, r1: r.width * .5, squash: .45, size: 4, life: 700, color: col }); pMotes(r, col, 12, -1); from[l.pi] = r; } }
     if (/ predicts/.test(l.t) && l.pi >= 0) { const d = document.querySelector(`[data-pile="deck${l.pi}"]`); if (d) { const r = d.getBoundingClientRect(); pSigil(mid(r), '#4d9bff', Math.max(28, r.width * .8), { ms: 800 }); pMotes(r, '#9fc6ff', 8, -1); } }
