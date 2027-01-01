@@ -49,7 +49,10 @@ const SC = {
   burn: { go: a => { ev({ k: 'burn', uid: U.d, c: G.O[U.d].c, by: 1 }); __rift.renderGame(); } },
   save: { go: a => { ev({ k: a.k || 'save', uid: U.b, by: 0 }); __rift.renderGame(); } },
   conq: { go: a => { G.P[0].pts = (G.P[0].pts || 0) + 1; G.bfs[1].ctrl = 0; __rift.renderGame(); } },
-  ability: { go: a => { __rift.abilityFx && __rift.abilityFx({ k: 'ability', uid: U.b, c: G.O[U.b].c, by: 0, tg: [U.d], op: a.op || 'dmg' }, null); } },
+ability: { go: a => { const q = u => document.querySelector(`#app .cd[data-u="${u}"]`).getBoundingClientRect(), r = q(U.b); __rift.abilityFx(a.card, { x: r.left + r.width / 2, y: r.top }, q(U.d)); } },
+  baron: { setup: a => { window.eu = playCard('Baron Nashor', 'hand', 0); }, go: a => { G.bfs.push({ c: RB.cards().findIndex(c => c.name === 'Baron Pit'), owner: -1, ctrl: 0, token: true }); landCard(eu, 'bf', 2); } },
+  tok: { setup: a => { window.eu = playCard(a.card || 'Recruit', 'hand', 0); }, go: a => landCard(eu, 'base', 0) },
+  win: { go: a => { __rift.S.fw || 0; } },
   still: { go: a => {} },
 };
 const units0 = n => RB.cards().filter(c => c.type === 'U' && c.sup !== 'Token' && c.img && !(c.tags || []).includes('Dragon') && c.m >= 2 && c.m <= 6)[n * 9];
