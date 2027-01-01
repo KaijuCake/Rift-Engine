@@ -33,14 +33,6 @@ def eye(N=7, out=(288, 208)):
             for k in range(9): j = 6 + k * 6; b = P[j, 1]; d = nrm(b); m.cone(b, b + (d * .35 + V(d[0] * .5, 0, sg * 1.)) * (.75 + .25 * math.cos(a[j, 0])) * (.4 + .6 * t), .11, HORN, bend=V(d[0] * .1, -.12, 0), n=10, seg=7)
         fr.append(shot(m, out[0] * 2, out[1] * 2, scale=98, out=out, seed=6, key=(-.3, -.8, .9)))
     return fr
-def banner(N=6, out=(192, 304)):
-    fr = []
-    for i in range(N):
-        m = Mesh(); ph = i / N * 6.283; m.tube(np.array([[-1.5, 0, z] for z in np.linspace(-4.2, 3.6, 40)]), .11, BODY, 12); m.cone((-1.5, 0, 3.5), (-1.5, 0, 4.7), .26, BODY, flat=.4); m.tube(np.array([[x, 0, 3.0] for x in np.linspace(-1.7, 1.5, 20)]), .08, HORN, 10); x, z = np.meshgrid(np.linspace(0, 1, 50), np.linspace(0, 1, 70), indexing='ij'); L = 4.6 - 1.0 * np.abs(x - .5) * 2 * 0 + .8 * np.abs(x - .5) * 2; y = .34 * z ** .7 * np.sin(z * 5.5 - ph + x * 2.2) + .15 * np.sin(x * 7 + ph) * z; P = np.stack([-1.4 + 2.8 * x + .16 * np.sin(z * 4 - ph) * z, y, 3.0 - z * L], -1); m.grid(P, SKIN, z * .4, x, two=1.)
-        q = np.linspace(0, 6.283, 40); I = lambda u, w: (int(u * 49), int(w * 69)); C = np.array([P[I(.5 + .27 * math.cos(k), .40 + .165 * math.sin(k))] for k in q]) + V(0, -.06, 0); m.tube(C, .075, GLOW, 8, em=1.)
-        for k in range(8): a = k * .7854; A, B = P[I(.5 + .10 * math.cos(a), .40 + .06 * math.sin(a))], P[I(.5 + (.42 if k % 2 == 0 else .33) * math.cos(a), .40 + (.26 if k % 2 == 0 else .20) * math.sin(a))]; m.cone(A + V(0, -.08, 0), B + V(0, -.08, 0), .10, GLOW, em=1., n=8, seg=6)
-        fr.append(shot(m, out[0] * 2, out[1] * 2, scale=66, at=(-.1, 0, .2), out=out, seed=7, key=(-.7, -.9, .5)))
-    return fr
 def chain(N=4, out=(320, 160)): # heavy links in a tilted ring; the loop turns it one link on
     fr = []; n = 18
     for i in range(N):
@@ -127,5 +119,5 @@ def storm(out=(1000, 640), seed=105): # clouds that close in from the edges of t
     v, a = billow(P, W, H, seed, .34); x, y = grid(W, H); r = np.hypot((x / W - .5) * 1.72, (y / H - .5) * 1.72); n = fbm(W, H, 120, seed + 3) - .5; a = a * sm(.52, .95, r + n * .34); inn = np.exp(-((r - .74 + n * .3) / .20) ** 2); v = np.clip(v * 1.5 * (.55 + .85 * inn), 0, .62); A = cv2.GaussianBlur(a, (0, 0), 3); return [brush1(v, A, out, seed, sizes=(20, 10, 5, 2.6), over=1.2, lo=.03, hi=1.)]
 if __name__ == '__main__':
     import time
-    t = time.time(); J = dict(weap=lambda: ([tuple(cv2.copyMakeBorder(p, (400 - p.shape[0]) // 2, 400 - p.shape[0] - (400 - p.shape[0]) // 2, (224 - p.shape[1]) // 2, 224 - p.shape[1] - (224 - p.shape[1]) // 2, cv2.BORDER_CONSTANT, value=0) for p in q) for q in (sword(), axe(), hammer())], 3), eye=lambda: (eye(), 7), banner=lambda: (banner(), 6), chain=lambda: (chain(), 4), shard=lambda: (shardburst(), 8), vines=lambda: (vines(), 9), limbs=lambda: (limbs(), 5), splash=lambda: (splash(), 9), rocks=lambda: (rocks(), 8), bits=lambda: (list(bits().values()), 7), cracks=lambda: (cracks(), 1), storm=lambda: (storm(), 1))
+    t = time.time(); J = dict(weap=lambda: ([tuple(cv2.copyMakeBorder(p, (400 - p.shape[0]) // 2, 400 - p.shape[0] - (400 - p.shape[0]) // 2, (224 - p.shape[1]) // 2, 224 - p.shape[1] - (224 - p.shape[1]) // 2, cv2.BORDER_CONSTANT, value=0) for p in q) for q in (sword(), axe(), hammer())], 3), eye=lambda: (eye(), 7), chain=lambda: (chain(), 4), shard=lambda: (shardburst(), 8), vines=lambda: (vines(), 9), limbs=lambda: (limbs(), 5), splash=lambda: (splash(), 9), rocks=lambda: (rocks(), 8), bits=lambda: (list(bits().values()), 7), cracks=lambda: (cracks(), 1), storm=lambda: (storm(), 1))
     for k in (sys.argv[1:] or J): f, c = J[k](); show(f, c, f'/tmp/s_{k}.png'); print(k, round(time.time() - t, 1), flush=True)

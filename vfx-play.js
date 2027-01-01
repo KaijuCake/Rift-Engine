@@ -129,7 +129,7 @@ const RiftScenes = (() => {
     buff(x) { const p = tone(x.L); at(x).forEach((r, i) => later(() => power(r, p, 1), i * 90)); },
     rally(x) {
       const p = tone(x.L), ts = x.tg.length ? x.tg : [...document.querySelectorAll('#app .cd[data-zn="bf"],#app .cd[data-zn="base"]')].filter(el => { const o = S.G && S.G.O[el.dataset.u]; return o && o.ctl === x.by; }).slice(0, 8).map(el => el.getBoundingClientRect()).filter(r => r.width);
-      const lane = spAt(`[data-lane="base${x.by}"]`), c = lane ? mid(lane) : x.center; flag(C(c.x, c.y + 60), Math.min(170, innerWidth * .3), p, 1250); ts.forEach((r, i) => later(() => power(r, p, .75), 220 + i * 70));
+      const lane = spAt(`[data-lane="base${x.by}"]`), c = lane ? mid(lane) : x.center; claim(c, Math.min(170, innerWidth * .3), p, 1250); ts.forEach((r, i) => later(() => power(r, p, .75), 220 + i * 70));
     },
     curse(x) {
       const p = tone(x.L); at(x).forEach(r => { const c = mid(r), f = foot(r), w = wide(r); art('swirl', f, w * 2.5, 1050, p, { sy: .42, w0: w * .5, rot: 0, fin: .1 }); if (V.has('limbs')) art('limbs', C(f.x, f.y + w * .16), w * 2.9, 1050, p, { ay: .84, fin: .04, fout: .1 }); pMotes(r, V.pal(p), 8, 1, { ch: '▼' }); for (let i = 0; i < 5 * lite(); i++) pAdd({ shape: 'smoke', x: c.x + rnd(-w * .5, w * .5), y: r.top + rnd(0, r.height * .5), vy: rnd(.3, 1), size: rnd(9, 15), life: 800, color: '#2c1c48', a: .8 }); });
@@ -147,7 +147,7 @@ const RiftScenes = (() => {
   function gate(c, w, p, ms) { const e = V.EMB[V.pal(p)]; art('halo', c, w * 1.7, ms, p, { add: true, a: .8, sy: .5, fin: .2 }); ring(c, w * 1.35, ms, p, { flat: true, emb: e }); art('swirl', c, w, ms, p, { sy: .42, w0: w * .15, fin: .1, fout: .3 }); art('blaze', C(c.x, c.y + 8), w * .62, ms * .8, p, { fps: 17, ay: 1, sy: 1.05, grow1: .3, add: true, a: .85, delay: 120 }); later(() => { art('shock', c, w * 1.7, 620, p, { fin: 0 }); pSparks(c, V.pal(p), 18, { speed: 8, angle: -Math.PI / 2, spread: 1.2, g: .15, jx: w * .2 }); }, 260); }
   function clash(c, k, p) { const w = Math.min(230, innerWidth * .42) * k; if (V.has('sword')) for (const s of [-1, 1]) { const a = C(c.x + s * w * 1.5, c.y - w * .4); art('sword', a, w * .50, 760, s > 0 ? p : 'white', { full: true, path: [a, C(c.x + s * w * .6, c.y - w * .2), c], ease: q => Math.min(1, q / .22) ** 2, rot: s * .80, ay: .60, fin: .05, fout: .3, halo: 1.5 }); }
     later(() => { art('halo', c, w * 3.6, 420, p, { full: true, add: true, fin: 0, fout: .85 }); art('rays', c, w * 2.6, 460, p, { full: true, add: true, w0: w * .6, rot: rnd(0, 6), vr: .02, fin: 0, fout: .7 }); art('shock', C(c.x, c.y + w * .12), w * 2.6, 700, p, { full: true, fin: 0 }); art('boom', c, w * .95, 480, p, { full: true, fin: 0, a: .9 }); pSparks(c, V.pal(p), 30, { speed: 12, g: .18, white: .3 }); pShake(6); }, 175); }
-  function flag(c, w, p, ms) { if (V.has('banner')) art('banner', c, w, ms, p, { full: true, fps: 9, ax: .5, ay: .97, grow1: .16, fin: .06, fout: .25, halo: 1.5 }); art('rays', C(c.x, c.y - w * .9), w * 2.4, ms, p, { full: true, add: true, a: .55, vr: .006, fin: .25 }); art('shock', c, w * 1.9, 640, p, { full: true, fin: 0 }); pSparks(c, V.pal(p), 14, { speed: 7, angle: -Math.PI / 2, spread: 1.2 }); }
+  function claim(c, w, p, ms) { ring(c, w * 2.1, ms, p, { flat: true, bare: true, from: .35 }); art('rays', c, w * 2.4, ms, p, { full: true, add: true, a: .55, vr: .006, fin: .25 }); art('shock', c, w * 1.9, 640, p, { full: true, fin: 0 }); pSparks(c, V.pal(p), 14, { speed: 7, angle: -Math.PI / 2, spread: 1.2 }); } // the ground is taken: a circle of the winner's color opens under the light
 
   /* ---------------------------------------------------------------- a unit reaches the table: its domain rises to meet it */
   const ARRIVE = {
@@ -216,5 +216,5 @@ const RiftScenes = (() => {
     cut(a, t, r, c) { const p = c ? skin((c.dom || [])[0] || 'Colorless', c.name) : 'gold'; art('slash', t, wide(r) * 3.4, 320, p, { rot: rnd(-.9, .9), ay: .36, fin: 0, fout: 0, span: 1.05 }); pSparks(t, p, 9, { speed: 6, g: .12 }); },
   };
   const ok = () => !!S && V.on() && !RM();
-  return { use, ok, powered, might, cost, rank, skin, tone, size: w => w * KP, rim, brand, ripple, art, ring, hit, blow, arrive, death, wound, clash, flag, power, gate, landed: (...a) => powered(1, () => landed(...a)), voidPit: (...a) => powered(1, () => voidPit(...a)), voidBurst: (...a) => powered(1, () => voidBurst(...a)), burrow, SPELL, FIGHT, bits, strike };
+  return { use, ok, powered, might, cost, rank, skin, tone, size: w => w * KP, rim, brand, ripple, art, ring, hit, blow, arrive, death, wound, clash, claim, power, gate, landed: (...a) => powered(1, () => landed(...a)), voidPit: (...a) => powered(1, () => voidPit(...a)), voidBurst: (...a) => powered(1, () => voidBurst(...a)), burrow, SPELL, FIGHT, bits, strike };
 })();

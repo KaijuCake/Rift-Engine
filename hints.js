@@ -48,9 +48,9 @@ function read(r) {
     const names = [r.sug.t, ...new Set(near)].slice(0, 3);
     return { kind: 'close', t: r.sug.t, names, head: 'Too close to call', body: names.length > 1 ? `${list(names.map(quote))} did about as well as each other. Pick the one you like.` : `${quote(names[0])} did about as well as anything else.`, sure: '', win, a };
   }
-  const why = (r.why || [])[0], note = (r.notes || [])[0], next = (r.opts || []).find(o => o.t !== r.sug.t && o.final !== false), by = Math.round(r.lead || 0);
+  const why = (r.why || [])[0], note = (r.notes || [])[0], next = r.vs && r.vs !== r.sug.t ? { t: r.vs } : (r.opts || []).find(o => o.t !== r.sug.t && o.final !== false), by = Math.round(r.lead || 0);
   const ahead_ = next && by >= 2 ? `about ${by} points ahead of ${quote(next.t.split(": ")[0])}` : r.sure === 'clear' ? 'well ahead of the next best play' : 'a little ahead of the next best play';
-  return { kind: 'play', t: r.sug.t, head: 'Try: ' + r.sug.t, body: why ? ahead(why) : note || 'It did best on average when your options were played out.', sure: r.sure === 'clear' ? 'clear' : 'leaning', sureNote: ahead_, win, a };
+  return { kind: 'play', t: r.sug.t, head: 'Try: ' + r.sug.t, body: why ? ahead(why) : note || 'It did best on average when your options were played out.', sure: r.sure === 'clear' ? 'clear' : 'leaning', sureNote: ahead_, win, a, more: r.because && root.RVW && root.RVW.parts ? root.RVW.parts(r.because, true) : [] };
 }
 
 /* ------------------------------------------------------------------ thinking */
@@ -131,9 +131,11 @@ function html() {
     if (P.state === 'none') return `<div class="hbh"><h3>Hint</h3>${x}</div><p>${TXT.none}</p>`;
     if (P.state === 'fail') return `<div class="hbh"><h3>Hint</h3>${x}</div><p>${TXT.fail}</p><div class="hbr">${btn('hintagain', 'Try again')}</div>`;
     if (P.mini) return `<div class="hbm"><button type="button" class="hbmore" data-act="hintmore" aria-expanded="false"><b>${esc(d.head)}</b><small>${esc([d.sure && d.kind === 'play' ? 'How sure: ' + d.sure : '', d.win].filter(Boolean).join(' · ') || 'Tap for more')}</small></button>${x}</div>`;
+    const more = d.more || [], open = P.why === undefined ? wide() : P.why;
     return `<div class="hbh"><h3>${esc(d.head)}</h3>${x}</div><p>${esc(d.body)}</p>
       ${d.sure || d.win ? `<p class="hbs">${d.sure ? `How sure: <b>${esc(d.sure)}</b>${d.sureNote ? `, ${esc(d.sureNote)}` : ''}. ` : ''}${d.win ? `<span class="hbw">${esc(d.win[0].toUpperCase() + d.win.slice(1))}.</span>` : ''}</p>` : ''}
-      ${d.a ? `<div class="hbr">${btn('hintshow', d.kind === 'close' ? 'Show the first one on the table' : 'Show on the table')}</div>` : ''}${P.miss ? '<p class="hbn">This one has no spot on the table to point at.</p>' : ''}
+      ${more.length && open ? `<div class="hby" id="hintwhy">${more.map(([h, xs]) => `${h ? `<h4>${esc(h)}</h4>` : ''}${xs.map(t => `<p>${esc(t)}</p>`).join('')}`).join('')}</div>` : ''}
+      ${d.a || more.length ? `<div class="hbr">${more.length ? `<button type="button" class="btn" data-act="hintwhy" aria-expanded="${open}" aria-controls="hintwhy">${open ? 'Less' : 'More on why'}</button>` : ''}${d.a ? btn('hintshow', d.kind === 'close' ? 'Show the first one on the table' : 'Show on the table') : ''}</div>` : ''}${P.miss ? '<p class="hbn">This one has no spot on the table to point at.</p>' : ''}
       ${d.kind === 'only' ? '' : `<p class="hbn">${TXT.rough}</p>`}`;
   }
   const a = asking();
@@ -233,6 +235,7 @@ function act(name) {
     case 'hintagain': start(false); return true;
     case 'hintstop': case 'hintx': close(true); return true;
     case 'hintmore': if (P) { P.mini = false; draw(); box.focus({ preventScroll: true }); } return true;
+    case 'hintwhy': if (P) { P.why = !(P.why === undefined ? wide() : P.why); draw(); } return true;
     case 'hintshow': show(); return true;
     case 'hintlater': { const a = asking(); if (a) later = a.key; say(''); draw(); return true; }
   }

@@ -13,7 +13,7 @@ let RB = root.RB, MODEL = null, CS = null, HID = -1;
 function init(rb, model) { RB = rb; MODEL = model || null; CS = null; }
 function cards() { if (!CS) { CS = RB.cards(); HID = RB.hiddenIdx(); } return CS; }
 const card = i => cards()[i] || { i, name: 'Hidden card', type: 'X', dom: [], tags: [], e: 0, p: 0, m: 0, kw: {}, fx: { statics: [], play: [] } };
-const short = n => String(n).split(',')[0];
+const short = n => String(n).split(',')[0].replace(/ \(\d+\w*\)$/, '');
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function hash(...xs) { let h = 2166136261; for (const x of xs) { h ^= x >>> 0; h = Math.imul(h, 16777619); h ^= h >>> 13; h = Math.imul(h, 1540483477); h ^= h >>> 15; } return h >>> 0; }
 function mix(r, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
@@ -286,7 +286,9 @@ function playOn(G, o, r) {
   const stop = o.turns && hasModel(G) ? G.tn + o.turns : Infinity, cap = o.cap || 1500;
   const sure = hasModel(G); let k = 0, seen = G.tn;
   let snap = o.snap || null, then = o.then || null; const tn0 = G.tn;
+  const tr = o.tr || null;
   while (G.win === null && k++ < cap) {
+    if (tr && !tr.over) tr.see(G);
     if (snap && G.tn >= snap.tn && quiet(G)) { snap.f(G); snap = null; }
     if (G.tn >= stop && quiet(G)) return { win: null, G };
     if (sure && G.tn > seen && quiet(G)) { seen = G.tn; const w = winAt(G, o.seat === undefined ? G.turn : o.seat); if (w < 0.012 || w > 0.988) return { win: null, G }; } // as good as over
@@ -316,9 +318,11 @@ function tryOption(Vs, seat, know, a, seed, o) {
   const G = world(Vs, seat, know, seed);
   if (a) { const r = RB.act(G, seat, a); if (r && r.err) return { err: r.err }; }
   const b0 = o.measure ? [RB.teamScore(G, seat), oppScore(G, seat)] : null, s0 = o.measure ? o.from : null;
+  const tr = b0 ? tracer(G, seat, o.seen, o.cut) : null; if (tr) o = Object.assign({ tr }, o);
   let x = null; const snap = b0 ? { tn: G.tn + 3, f: H => { x = measure(H, seat, s0 || b0); } } : null; // counted a few turns on, while the choice still shows
   const z = rng(hash(seed, 55)), res = playOn(G, Object.assign({ seat, style: G.P.map(() => { const k = z(), m = o.mix || MIX; return k < m[0] ? 0 : k < m[0] + m[1] ? 1 : 2; }) }, snap ? { snap } : {}, o), rng(hash(seed, 99))); // each side plays in one of the three styles, the same one for every option in this world
   if (b0 && !x) x = measure(res.G, seat, s0 || b0);
+  if (tr) { tr.see(res.G); Object.assign(x, tr.done(res.G)); }
   return { v: worth(res, seat), G: res.G, x };
 }
 const oppScore = (G, seat) => Math.max(...G.P.map((p, q) => RB.isEnemy(G, q, seat) ? RB.teamScore(G, q) : 0));
@@ -327,8 +331,75 @@ function measure(G, seat, s0) {
   const m = { myPts: RB.teamScore(G, seat) - s0[0], opPts: oppScore(G, seat) - s0[1], iWin: G.win !== null && !RB.isEnemy(G, G.win, seat) ? 1 : 0, theyWin: G.win !== null && RB.isEnemy(G, G.win, seat) ? 1 : 0, myM: 0, opM: 0, myH: G.P[seat].hand.length, opH: 0 };
   for (const o of all(G, o => inPlay(o) && !o.fd && card(o.c).type === 'U')) { if (RB.isEnemy(G, o.ctl, seat)) m.opM += RB.might(G, o); else m.myM += RB.might(G, o); }
   G.P.forEach((p, q) => { if (RB.isEnemy(G, q, seat)) m.opH += p.hand.length; });
+  G.bfs.forEach((b, i) => { const at = G.win !== null && G.lastPt && G.lastPt.bf === i && !RB.isEnemy(G, G.lastPt.pi, G.win); m['wm' + i] = at && m.iWin ? 1 : 0; m['wo' + i] = at && m.theyWin ? 1 : 0; }); // where the winning point came from
   G.bfs.forEach((b, i) => { m['hold' + i] = b.ctrl !== null && !RB.isEnemy(G, b.ctrl, seat) ? 1 : 0; });
   return m;
+}
+/* What happens between the choice and the start of the seat's next turn, one count per thing that can be pointed at. seen is what
+   the seat had in view before the choice (sight, below), so nothing hidden is ever counted by name.
+     cq<i> / ho<i>  the seat scores battlefield i by taking it before its next turn, or by holding it when that turn starts
+     oc<i> / oh<i>  an opponent does
+     cn<i>          the seat takes battlefield i, and scores there, during its next turn
+     oa<i>          an opponent attacks the seat's units at battlefield i
+     ml<u> / el<u>  the seat's / an opponent's unit u is gone by then
+     pl<u>          card u from the seat's hand is played before this turn ends
+     myR, opR, nH   runes on each side and the seat's cards in hand by then
+   ab<u> counts how often an opponent's unit u was among the attackers, for the words only. */
+function sight(G, seat) {
+  const p = G.P[seat], S = { tn: G.tn, my: [], en: [], hand: p.hand.concat(p.champ && G.O[p.champ] && G.O[p.champ].zone === 'champ' ? [p.champ] : []), sc: G.P.map(q => q.scored.slice()) };
+  for (const o of all(G, o => inPlay(o) && !o.fd && o.c !== HID && isUnitCard(G, o))) (RB.isEnemy(G, o.ctl, seat) ? S.en : o.ctl === seat ? S.my : []).push(o.uid);
+  return S;
+}
+/* cut: take one of these things back as soon as it has happened, to see how much of the difference it really made. 'm<i>' the
+   seat's points from battlefield i, 'n<i>' the ones from taking it next turn, 'o<i>' an opponent's, 'l<u>' the loss of unit u (either side's), 'p<u>' playing card u this
+   turn, 'r' the runes the seat gave up. Several at once, with spaces between, are taken back together. */
+function undoOf(G0, S, seat, cut) {
+  if (cut.includes(' ')) { const xs = cut.split(' ').map(c => undoOf(G0, S, seat, c)); return { points(...a) { for (const x of xs) x.points(...a); }, turnEnd(G) { for (const x of xs) x.turnEnd(G); }, back(G) { for (const x of xs) x.back(G); } }; }
+  const k = cut[0], id = cut.slice(1), was = G0.O[id] ? JSON.stringify(G0.O[id]) : null, runes = G0.P[seat].runes.length;
+  const drop = (G, u) => { for (const p of G.P) for (const z of ['hand', 'deck', 'trash', 'banish']) if (p[z]) { const i = p[z].indexOf(u); if (i >= 0) p[z].splice(i, 1); } };
+  return {
+    points(G, q, i, kk) { if (G.win === null && +id === i && (kk === 'cn' ? k === 'n' : k === 'm' && q === seat || k === 'o' && q !== seat)) { G.P[q].pts--; G.teamPts[G.teams[q]]--; } },
+    turnEnd(G) {
+      if (k !== 'p') return; const o = G.O[id]; if (!o || !inPlay(o)) return;
+      for (const x of all(G, x => x.att === id)) x.att = null;
+      Object.assign(o, { zone: 'hand', bf: -1, exh: false, dmg: 0, buff: 0, tmp: 0, stun: false, grant: {}, moved: false, att: null }); G.P[seat].hand.push(id);
+    },
+    back(G) {
+      if (G.win !== null) return;
+      if (k === 'l' && was && !(G.O[id] && inPlay(G.O[id]))) { drop(G, id); G.O[id] = Object.assign(JSON.parse(was), { zone: 'base', bf: -1, exh: false, dmg: 0, tmp: 0, stun: false, grant: {}, att: null }); }
+      if (k === 'r') { const p = G.P[seat]; let n = runes + 2 - p.runes.length; while (n-- > 0 && p.runeDeck.length) p.runes.push({ c: p.runeDeck.pop(), exh: false }); }
+    },
+  };
+}
+function tracer(G0, seat, S, cut) {
+  const undo = cut ? undoOf(G0, S, seat, cut) : null, mark = (G, k, q, i) => { if (!x[k + i]) { x[k + i] = 1; if (undo) undo.points(G, q, i, k); } };
+  const x = {}, foe = q => RB.isEnemy(G0, q, seat); let endSeen = false, at = 0;
+  G0.bfs.forEach((b, i) => { x['cq' + i] = x['ho' + i] = x['oc' + i] = x['oh' + i] = x['oa' + i] = x['cn' + i] = 0; });
+  const took = (G, p, i) => !!p.cqBf && p.cqBf.tn === G.tn && p.cqBf.list.includes(i);
+  const score = G => G.P.forEach((p, q) => { for (const i of p.scored) if (!(G.tn === S.tn && S.sc[q].includes(i))) { if (q === seat) mark(G, G.tn > S.tn ? 'ho' : 'cq', q, i); else if (foe(q)) mark(G, took(G, p, i) ? 'oc' : 'oh', q, i); } });
+  const T = {
+    over: false, x,
+    see(G) {
+      if (T.over) return;
+      if (at) { if (G.tn === at) { const p = G.P[seat]; for (const i of p.scored) if (took(G, p, i)) mark(G, 'cn', seat, i); } if (G.tn !== at || G.win !== null) T.over = true; return; }
+      if (G.tn > S.tn && !endSeen) { endSeen = true; for (const u of S.hand) x['pl' + u] = played(G, u); if (undo) undo.turnEnd(G); }
+      if (G.tn > S.tn && G.turn === seat && !quiet(G) && G.win === null) return; // its Beginning Phase is still going
+      score(G);
+      if (G.sd && foe(G.sd.att) && RB.unitsAt(G, G.sd.bf, seat).length) { x['oa' + G.sd.bf] = 1; for (const o of RB.unitsAt(G, G.sd.bf, G.sd.att)) if (S.en.includes(o.uid)) x['ab' + o.uid] = 1; }
+      if (G.win !== null || (G.tn > S.tn && G.turn === seat)) finish(G);
+    },
+    done(G) { if (!T.over && !at) finish(G); return x; },
+  };
+  const gone = (G, u) => { const o = G.O[u]; return o && inPlay(o) ? 0 : 1; };
+  const played = (G, u) => { const o = G.O[u]; return o && (inPlay(o) || (o.zone === 'trash' && card(o.c).type === 'S')) ? 1 : 0; };
+  function finish(G) {
+    at = G.tn; if (G.win !== null) T.over = true;
+    for (const u of S.my) x['ml' + u] = gone(G, u); for (const u of S.en) { x['el' + u] = gone(G, u); if (!x['ab' + u]) x['ab' + u] = 0; }
+    if (!endSeen) for (const u of S.hand) x['pl' + u] = played(G, u);
+    x.myR = G.P[seat].runes.length; x.opR = 0; G.P.forEach((p, q) => { if (foe(q)) x.opR += p.runes.length; }); x.nH = G.P[seat].hand.length;
+    if (undo) undo.back(G);
+  }
+  return T;
 }
 /* the same counts for two options over the same worlds, with how clear each difference is (z) */
 function contrast(A, B) {
@@ -378,7 +449,7 @@ function* study(job) {
   V0.bots = V0.bots.map(() => true);
   const xs = options(V0, seat, job.played || null), t0 = Date.now(), base = hash(job.seed || 1, 31);
   const cut = hasModel(V0), rounds = t => t && cut ? Math.round(t * V0.P.length / 2) : 0, run = { turns: rounds(cfg.lookTurns), eps: cfg.eps };
-  run.from = [RB.teamScore(V0, seat), oppScore(V0, seat)];
+  run.from = [RB.teamScore(V0, seat), oppScore(V0, seat)]; run.seen = sight(V0, seat);
   let O = xs.map((a, i) => ({ a, i, v: [], played: !!job.played && i === 0 }));
   let runs = 0; const many = job.far || 1; // how many workers share the games
   const out = { n: xs.length, opts: [], runs: 0 };
@@ -389,6 +460,55 @@ function* study(job) {
     const on = list.filter(x => !x.bad);
     if (job.far) { const rows = yield { need: { as: on.map(x => x.a), from, to, base, run: Object.assign({}, run) } }; rows.forEach((row, k) => row.forEach((r, j) => { if (!on[j].bad) take(on[j], from + k, r); })); return; }
     for (let w = from; w < to; w++) { for (const x of on) if (!x.bad) take(x, w, tryOption(Vs, seat, know, x.a, hash(base, w), x.then ? Object.assign({ then: x.then }, run) : run)); yield { runs }; }
+  };
+  /* Which of the things that differ between two plays really made the difference? Each one that differs enough is taken back in
+     both lines, in the same worlds, and the games go on from there. If the gap shrinks, that's a reason; if it doesn't, it was
+     only something that happened along the way. A swap has to count both ways: scoring at one battlefield is no reason when the
+     other play scores as much at another, so what the other play gets of the same kind (off) is taken back with it.
+     Returns [{ k, d, eff, se, off }], the ones that matter most first; eff in points. */
+  const reasons = function* (A, B, f0, done, gap, o) {
+    const C = contrast((A.x || []).slice(f0, done), (B.x || []).slice(f0, done)), d = k => C[k] ? C[k].a - C[k].b : 0, sure = k => C[k] && Math.abs(C[k].z) >= Z95;
+    const own = [A.a.uid, B.a.uid].concat(A.a.uids || [], B.a.uids || []), L = [];
+    const put = (k, dd, w, on) => { if (dd >= (k[0] === 'p' ? 0.3 : 0.12) && on.some(sure)) L.push({ k, d: dd, w: dd * w, on }); };
+    V0.bfs.forEach((b, i) => { put('m' + i, d('cq' + i) + d('ho' + i), 1, ['cq' + i, 'ho' + i]); put('n' + i, d('cn' + i), 0.9, ['cn' + i]); put('o' + i, -(d('oc' + i) + d('oh' + i)), 0.85, ['oc' + i, 'oh' + i]); });
+    const m0 = u => Math.min(1.6, 0.4 + RB.might(V0, V0.O[u]) / 5);
+    for (const u of run.seen.my) put('l' + u, -d('ml' + u), m0(u), ['ml' + u]);
+    for (const u of run.seen.en) put('l' + u, d('el' + u), m0(u), ['el' + u]);
+    for (const u of run.seen.hand) if (!own.includes(u)) put('p' + u, d('pl' + u), Math.min(1.4, 0.3 + (card(V0.O[u].c).e || 0) / 5), ['pl' + u]);
+    const fam = k => k[0] === 'm' || k[0] === 'n' ? 'm' : k[0] === 'l' ? (run.seen.en.includes(k.slice(1)) ? 'e' : 'u') : k[0], swap = [];
+    V0.bfs.forEach((b, i) => { swap.push({ k: 'm' + i, d: d('cq' + i) + d('ho' + i), w: 1, on: ['cq' + i, 'ho' + i] }, { k: 'n' + i, d: d('cn' + i), w: 0.9, on: ['cn' + i] }, { k: 'o' + i, d: -(d('oc' + i) + d('oh' + i)), w: 0.85, on: ['oc' + i, 'oh' + i] }); });
+    for (const u of run.seen.my) swap.push({ k: 'l' + u, d: -d('ml' + u), w: m0(u), on: ['ml' + u] });
+    for (const u of run.seen.en) swap.push({ k: 'l' + u, d: d('el' + u), w: m0(u), on: ['el' + u] });
+    const cards = [A, B].every(x => x.a.t === 'play'); // each plays a card of its own: those two are the choice itself
+    for (const u of run.seen.hand) if (!(cards && own.includes(u))) swap.push({ k: 'p' + u, d: d('pl' + u), w: Math.min(1.4, 0.3 + (card(V0.O[u].c).e || 0) / 5), on: ['pl' + u] });
+    for (const c of L) {
+      c.off = swap.filter(x => fam(x.k) === fam(c.k) && x.d <= -0.12).sort((x, y) => x.d - y.d);
+      c.cut = [c.k].concat(c.off.map(x => x.k)).join(' '); c.all = c.on.concat(...c.off.map(x => x.on)); c.w += c.off.reduce((t, x) => t + x.d * x.w, 0);
+    }
+    for (let i = L.length; i--;) if (L[i].w <= 0.05) L.splice(i, 1);
+    if (d('myR') >= 0.3 && sure('myR')) L.push({ k: 'r', d: d('myR'), w: 0.8 * d('myR'), on: ['myR'], all: ['myR'], off: [], cut: 'r' }); // a rune the other play gives up
+    L.sort((x, y) => y.w - x.w); L.length = Math.min(L.length, o.keep);
+    const r2 = { turns: rounds(4), eps: cfg.eps, measure: true, from: run.from, seen: run.seen }, n = Math.min(o.n, done - f0), base0 = [new Map(), new Map()], two = [A, B];
+    const val = L.map(() => [new Map(), new Map()]), hit = (x, on, w) => x.x && x.x[w] && on.some(k => x.x[w][k]);
+    let w0 = f0; const step = o.step;
+    while (w0 < f0 + n && L.length) {
+      const jobs = [], w1 = Math.min(f0 + n, w0 + step);
+      for (let w = w0; w < w1; w++) two.forEach((x, j) => { const on = L.map((c, i) => i).filter(i => !L[i].end && hit(x, L[i].all, w)); if (on.length) { jobs.push([j, w, null]); for (const i of on) jobs.push([j, w, L[i].cut, i]); } });
+      const as = two.map(x => x.a), th = two.map(x => x.then || null); let rows;
+      if (!jobs.length) rows = []; else if (job.far) rows = yield { need: { as, jobs, from: 0, to: jobs.length, base, run: r2 } };
+      else { rows = []; for (const q of jobs) { rows.push([one(Vs, seat, know, as, th, q, base, r2)]); yield { runs }; } }
+      runs += jobs.length;
+      jobs.forEach((q, k) => { const r = rows[k][0]; if (r.err) return; if (q[2] === null) base0[q[0]].set(q[1], r.v); else val[q[3]][q[0]].set(q[1], r.v); });
+      w0 = w1;
+      L.forEach((c, i) => {
+        if (c.end) return; const e = [];
+        for (let w = f0; w < w0; w++) e.push([0, 1].reduce((t, j) => { const b = base0[j].get(w), v = val[i][j].get(w); return t + (v === undefined || b === undefined ? 0 : (j ? -1 : 1) * (b - v)); }, 0));
+        const z = stats(e); c.eff = 100 * z.m; c.se = 100 * z.se; c.n = e.length;
+        if (e.length >= 30 && Math.abs(z.m) > 3 * z.se) c.end = true;
+      });
+      if (o.stop && o.stop()) break;
+    }
+    return { m: C, tried: L.map(c => ({ k: c.k, cut: c.cut, on: c.on, eff: c.eff, se: c.se })), L: L.filter(c => c.n && c.eff > 2.2 * c.se && c.eff >= Math.max(1, 0.12 * gap)).sort((x, y) => y.eff - x.eff).map(c => ({ k: c.k, d: c.d, eff: c.eff, se: c.se, off: c.off.map(x => x.k) })) };
   };
   const mean = (x, a, b) => { let s = 0, n = 0; for (let i = a; i < b; i++) if (x.v[i] !== undefined) { s += x.v[i]; n++; } return n ? s / n : -1; };
   if (O.length === 1) {
@@ -441,14 +561,16 @@ function* study(job) {
     // the played option is as good as anything we found: no suggestion to make
     const mine = vd.grade === 'best' || vd.grade === 'close';
     Object.assign(res, vd, { decided, win: you.f.m + vd.gap / 100, winSe: you.f.se, playedWin: you.f.m, mine, best: best.i, after: you !== pl ? you.of.i : null, saved: 100 * (you.f.m - pl.f.m), why: mine ? null : contrast(best.x || [], you.x || []) });
+    if (!mine && cfg.reasons !== 0) res.ex = yield* reasons(best, you, f0, done, vd.gap, { keep: 4, n: 80, step: 20 });
     if (you !== pl) pl.f = you.f;
   } else {
     // a hint: no played option. How sure is the first over the second?
-    const b = best, second = others.filter(x => x !== best)[0];
+    const b = best, second = others.filter(x => x !== best).sort((x, y) => y.f.m - x.f.m)[0];
     const d = second ? stats(b.v.slice(f0, done).map((v, i) => v - second.v[f0 + i])) : { m: 0, se: 0.5 };
     // a hint may lean on less than a grade needs: leads of 4 points or more that weren't certain yet were real 20 of 22 times (docs/GAME_REVIEW.md)
     const eq = second && same(b, second); d.se = Math.sqrt(d.se * d.se + ferr * ferr / 1e4);
-    Object.assign(res, { win: b.f.m, winSe: b.f.se, best: b.i, lead: 100 * d.m, leadSe: 100 * d.se, sure: eq ? 'same' : d.m > Z95 * d.se && d.m >= 0.03 ? 'clear' : d.m > Z90 * d.se && d.m >= 0.015 || d.m > d.se && d.m >= 0.04 ? 'lean' : 'close', why: second ? contrast(best.x || [], second.x || []) : null });
+    Object.assign(res, { win: b.f.m, winSe: b.f.se, best: b.i, vs: second ? second.i : null, lead: 100 * d.m, leadSe: 100 * d.se, sure: eq ? 'same' : d.m > Z95 * d.se && d.m >= 0.03 ? 'clear' : d.m > Z90 * d.se && d.m >= 0.015 || d.m > d.se && d.m >= 0.04 ? 'lean' : 'close', why: second ? contrast(best.x || [], second.x || []) : null });
+    if (second && ['clear', 'lean'].includes(res.sure) && cfg.reasons !== 0) { const t1 = Date.now(); res.ex = yield* reasons(b, second, f0, done, res.lead, { keep: 3, n: 60, step: 10 * many, stop: () => cfg.ms && Date.now() - t1 > (cfg.exMs || 900) }); }
   }
   const rank = O.slice().sort((x, y) => (y.f ? y.f.m : y.s) - (x.f ? x.f.m : x.s));
   res.opts = rank.map(x => ({ a: x.a, i: x.i, played: x.played, best: x === best, m: x.f ? x.f.m : x.s, se: x.f ? x.f.se : null, final: !!x.f }));
@@ -456,8 +578,10 @@ function* study(job) {
   return res;
 }
 /* the games one worker plays for a study that is shared out: rows of { v, x } or { err }, one row per world */
+const one = (Vs, seat, know, as, th, q, base, run) => { const r = tryOption(Vs, seat, know, as[q[0]], hash(base, q[1]), Object.assign({}, run, q[2] ? { cut: q[2] } : null, th && th[q[0]] ? { then: th[q[0]] } : null)); return r.err ? { err: r.err } : { v: r.v }; };
 function batch(job, n) {
   const Vs = typeof job.V === 'string' ? job.V : JSON.stringify(job.V), out = [];
+  if (n.jobs) { for (let k = n.from; k < n.to; k++) out.push([one(Vs, job.seat, job.know, n.as, null, n.jobs[k], n.base, n.run)]); return out; }
   for (let w = n.from; w < n.to; w++) out.push(n.as.map(a => { const r = tryOption(Vs, job.seat, job.know, a, hash(n.base, w), n.run); return r.err ? { err: r.err } : { v: r.v, x: r.x }; }));
   return out;
 }
@@ -475,6 +599,6 @@ function follow(job, a, n) {
   return steps;
 }
 
-const API = { init, MIX, style2, style3, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, featsN, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, batch, fair, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, winAt, hasModel: () => !!MODEL };
+const API = { init, MIX, style2, style3, seatView, listOf, listOfDeck, pack, unpack, world, options, key, feats, featsN, FEATS, modelWin, playOn, worth, tryOption, study, studyNow, batch, fair, verdict, follow, contrast, stats, rng, hash, card, short, DEF, GRADES, winAt, sight, tracer, quiet, hasModel: () => !!MODEL };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.RV = API;
 })(typeof self !== 'undefined' ? self : globalThis);
