@@ -97,6 +97,8 @@ const RiftVFX = (() => {
     const s = man.s[name]; o = o || {}; const k = w / s.W, c = frame(name, clamp(i | 0, 0, s.at.length - 1), p), ax = o.ax === undefined ? .5 : o.ax, ay = o.ay === undefined ? .5 : o.ay;
     x.save(); x.translate(cx, cy); if (o.rot) x.rotate(o.rot); x.scale(k * (o.sx || 1), k * (o.sy || 1)); x.drawImage(c, s.x - ax * s.W, s.y - ay * s.H, s.w, s.h); x.restore();
   }
+  /* color pictures a little ahead, one at a time, so nothing stalls when they are all needed at once: [name, colors, how many frames] */
+  function warm(list, wait, gap) { const q = []; for (const [n, p, k] of list) if (has(n)) for (let i = 0, m = Math.min(k || 99, man.s[n].at.length); i < m; i++) q.push([n, i, p]); const go = () => { const t = q.shift(); if (!t) return; try { if (has(t[0])) frame(...t); } catch (e) { return; } setTimeout(go, gap); }; setTimeout(go, wait); }
   const bit = n => man.bits[n];
 
   /* ---------------------------------------------------------------- one particle of app.js's canvas; true when it was drawn here */
@@ -167,13 +169,14 @@ const RiftVFX = (() => {
   const canvas = (cls, w, h) => { const c = document.createElement('canvas'); c.className = cls; c.width = w; c.height = h; return c; };
   /* the flying dragon: a canvas that redraws on every new drawing of the wing beat, and a soft shadow made from the same frame */
   function flyer(P, name, W) {
-    const n = build(name) + '_fly', s = man.s[n], C = hide(P, name), k = G[s.f].k, px = Math.round(s.W * k), c = canvas('drgp', px, px), sd = canvas('drgp drgpsh', px >> 3, px >> 3), x = c.getContext('2d'), y = sd.getContext('2d'), size = W * 1.62; let last = -1;
+    const n = build(name) + '_fly', s = man.s[n], C = hide(P, name), k = G[s.f].k, px = Math.round(s.W * k), c = canvas('drgp', px, px), sd = canvas('drgp drgpsh', px >> 3, px >> 3), x = c.getContext('2d'), y = sd.getContext('2d'), size = W * 1.62; let last = -1; const B = BURST[P.fire] || 'fire';
+    warm([[build(name) + '_roar', C], ['shock', B, 2], ['boom', B, 3], ['halo', B], ['cracks', B, 1], ['rays', B], ['blaze', B], ['hoop', B], ['rocks', 'rock', 1]], 260, 45);
     for (const el of [c, sd]) Object.assign(el.style, { width: size + 'px', height: size + 'px', marginLeft: -size / 2 + 'px', marginTop: -size / 2 + 'px' });
     return { el: c, shadow: sd, draw(t, dive) { const i = dive ? 8 : ((t * 13) | 0) % 8; if (i === last) return; last = i; x.clearRect(0, 0, px, px); put(x, n, i, C, px / 2, px / 2, px); y.globalCompositeOperation = 'source-over'; y.clearRect(0, 0, sd.width, sd.height); y.drawImage(c, 0, 0, sd.width, sd.height); y.globalCompositeOperation = 'source-in'; y.fillStyle = '#000'; y.fillRect(0, 0, sd.width, sd.height); } };
   }
   /* clouds roll in from the edges of the screen, lit in the dragon's color */
   function sky(P, ms, a) {
-    if (!has('storm')) return; const s = man.s.storm, c = canvas('fxsky', s.w, s.h), x = c.getContext('2d'); put(x, 'storm', 0, SKY[P.fire] || 'smoke', s.w / 2, s.h / 2, s.W); document.body.appendChild(c);
+    if (!has('storm')) return; const s = man.s.storm, tall = innerHeight > innerWidth, c = canvas('fxsky', tall ? s.h : s.w, tall ? s.w : s.h), x = c.getContext('2d'); if (tall) { x.translate(s.h, 0); x.rotate(Math.PI / 2); } put(x, 'storm', 0, SKY[P.fire] || 'smoke', s.w / 2, s.h / 2, s.W); document.body.appendChild(c); // turned on its side for a phone held upright
     c.animate([{ opacity: 0, scale: '1.35' }, { opacity: a, scale: '1.08', offset: .22 }, { opacity: a, scale: '1.02', offset: .8 }, { opacity: 0, scale: '1.12' }], { duration: ms, easing: 'ease-out', fill: 'both' }).onfinish = () => c.remove(); setTimeout(() => c.remove(), ms + 500);
   }
   /* it rears up where it landed, throws its wings open and roars, then burns away to leave the card */
@@ -193,5 +196,5 @@ const RiftVFX = (() => {
   }
   const JAW = [.36, .39]; // where the open jaws sit in the last drawing
 
-  return { on, has, load, want, part, fx, put, pal, frame, count, canvas, flyer, sky, roar, dragonOk, build, hide, BURST, SKY, EMB, RAMP, halo, set embers(v) { EMBN = v; }, set slow(v) { FX_SLOW = v; }, get dead() { return dead; }, state: () => ({ dead, sheets: Object.fromEntries(Object.entries(G).map(([k, g]) => [k, g.ok])), kept: KEEP.size, used }) };
+  return { on, has, load, want, warm, part, fx, put, pal, frame, count, canvas, flyer, sky, roar, dragonOk, build, hide, BURST, SKY, EMB, RAMP, halo, set embers(v) { EMBN = v; }, set slow(v) { FX_SLOW = v; }, get dead() { return dead; }, state: () => ({ dead, sheets: Object.fromEntries(Object.entries(G).map(([k, g]) => [k, g.ok])), kept: KEEP.size, used }) };
 })();
