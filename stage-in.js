@@ -8,7 +8,7 @@
   window.clearInterval = i => { if (i > 1e6) q = q.filter(x => x.id !== i); else rCI(i); };
   window.requestAnimationFrame = f => { if (v === null) return rRA(t => f(performance.now())); ra.push({ id: ++id, f }); return id; };
   window.cancelAnimationFrame = i => { if (i > 1e6) ra = ra.filter(x => x.id !== i); else rCA(i); };
-  window.__real = ms => new Promise(r => rST(r, ms)); window.__freeze = () => { v = rn(); d0 = dn() - v; sync(); };
+  window.__now = rn; window.__real = ms => new Promise(r => rST(r, ms)); window.__freeze = () => { v = rn(); d0 = dn() - v; sync(); };
   const seen = new WeakMap();
   const sync = () => { for (const a of document.getAnimations()) { let s = seen.get(a); if (!s) { const c = +(a.currentTime || 0); s = { t: v, c }; seen.set(a, s); try { a.pause(); } catch (e) {} } const e = a.effect && a.effect.getComputedTiming().endTime, c = s.c + (v - s.t) * (a.playbackRate || 1); if (isFinite(e) && c >= e) { try { a.finish(); } catch (er) {} } else a.currentTime = c; } };
   window.__step = ms => { v += ms; for (let g = 0; g < 200; g++) { const due = q.filter(x => x.t <= v).sort((a, b) => a.t - b.t)[0]; if (!due) break; if (due.every) due.t += due.every; else q = q.filter(x => x !== due); try { due.f(); } catch (e) { console.error(e); } } const r = ra; ra = []; for (const x of r) { try { x.f(v); } catch (e) { console.error(e); } } sync(); };
@@ -65,4 +65,4 @@ window.__run = async a => {
   if (sc.setup) sc.setup(a); if (!a.old) for (const g of ['core', 'arms', 'rise'].concat(a.s === 'drop' ? ['storm', RiftVFX.build(a.card || 'Elder Dragon')] : a.s === 'baron' ? ['storm'] : [])) await RiftVFX.load(g);
   await new Promise(r => setTimeout(r, 1500)); document.querySelectorAll('.toast,.turnban').forEach(x => x.remove()); __freeze(); __reseed(+(a.seed || 7)); window.__t = -1; window.__a = a;
 };
-window.__to = async t => { const dt = 1000 / 30; if (__t < 0) { __step(dt); __step(dt); SC[__a.s].go(__a); __t = 0; await __real(__a.s === 'drop' ? 400 : 60); } let k = Math.round((t - __t) / dt), n = 0; while (k-- > 0) { __step(dt); __t += dt; if (++n % 4 === 0) await __real(0); } await __real(30); };
+window.__to = async t => { const dt = 1000 / 30; if (__t < 0) { __step(dt); __step(dt); SC[__a.s].go(__a); __t = 0; await __real(__a.s === 'drop' ? 400 : 60); } let k = Math.round((t - __t) / dt), n = 0; window.__cost = window.__cost || []; while (k-- > 0) { const q0 = __now(); __step(dt); __cost.push(__now() - q0); __t += dt; if (++n % 4 === 0) await __real(0); } await __real(30); };
