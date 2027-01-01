@@ -2839,7 +2839,7 @@ function drgTarget(uid) {
   const a = document.querySelector('#app .arena'), ar = a && a.getBoundingClientRect(); return ar && ar.width ? center(ar) : { x: innerWidth / 2, y: innerHeight / 2 };
 }
 const PHONE = () => Math.min(innerWidth, innerHeight) < 600;
-const DRAGON_FLIGHT_SCALE = 1; // Ken, Dec 31: half of what it was
+const DRAGON_FLIGHT_SCALE = 0.8; // Ken, Dec 31: half the size of the dragons that were live before (the painted picture is wider than the old drawing)
 const dragonRank = c => .5 + .4 * Math.min(1, Math.max(0, ((c && c.m) || 5) - 3) / 7); // 3 might .5, 10 might .9 (the Elder is 1)
 // ?debug&fxslow=N plays the Elder Dragon flight and the particle effects N times slower (for checking them frame by frame)
 const FX_SLOW = (/[?&]debug\b/.test(location.search) && +((/[?&]fxslow=(\d+)/.exec(location.search) || [])[1])) || 1;
