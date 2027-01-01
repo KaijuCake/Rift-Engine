@@ -11,10 +11,10 @@ def planes(g, key, rim1, rim2, seed=1, veins=True, spill=1.):
     val = .09 + .40 * direct * (.75 + .25 * lam) + .025 * tex + .10 * np.clip(.5 + .5 * n[..., 2], 0, 1); val = val + .40 * r1 + .24 * r2
     val = np.where(skin, .07 + .20 * direct + .30 * through + .30 * r1 + (.30 * np.clip(u, 0, 1) ** 1.5) * (.35 + .65 * np.clip(direct + through, 0, 1)) + .035 * tex, val)
     if veins: vv = np.abs(((v * 4 + .25 * np.sin(u * 9 + v * 5)) % 1) - .5) * 2; ve = sm(.86, 1., vv) * sm(.1, .5, u); val = np.where(skin, val * (1 - .28 * ve) - .06 * np.exp(-((v * (1 - v)) / .05)) , val)
-    val = np.where(horn, .22 + .56 * direct + .35 * r1 + .2 * u, val); val = np.where(belly, val * 1.12 + .07, val); val = np.where(flesh, .20 + .25 * direct, val)
-    val = np.where(glow, .95, val * (oc ** 1.15)); G = np.where(glow, 1., np.where(flesh, em, 0)); G = np.where(skin, .20 * sm(.80, 1., u) + .16 * through, G); G = np.where(horn, .30 * sm(.72, 1., u), G); G = G + np.where(skin, .34, .85) * r2 * (.5 + .5 * oc)
+    val = np.where(horn, .22 + .56 * direct + .35 * r1 + .2 * u, val); val = np.where(horn, val * np.clip(ao, 0, 1.15), val); val = np.where(belly, val * 1.12 + .07, val); val = np.where(flesh, .20 + .25 * direct, val)
+    val = np.where(glow, .34 + .62 * np.clip(em, 0, 1), val * (oc ** 1.15)); G = np.where(glow, np.clip(em, 0, 1), np.where(flesh, em, 0)); G = np.where(skin, .20 * sm(.80, 1., u) + .16 * through, G); G = np.where(horn, .22 * sm(.72, 1., u), G); G = G + np.where(glow | flesh, 0, em); G = G + np.where(skin, .34, .85) * r2 * (.5 + .5 * oc)
     # light spilling from the lit parts
-    src = np.where(glow | (flesh & (em > .2)), np.maximum(em, .4), 0).astype(np.float32); sp = sum(cv2.GaussianBlur(src, (0, 0), s) * w for s, w in ((6, .7), (18, 1.0), (46, 1.2))) * spill
+    src = np.where(glow | (flesh & (em > .2)), np.clip(em, 0, 1.2), 0).astype(np.float32); sp = sum(cv2.GaussianBlur(src, (0, 0), s) * w for s, w in ((6, .7), (18, 1.0), (46, 1.2))) * spill
     val = np.clip((val + sp * .22 * hit) * 1.22, 0, 1); G = np.clip(G + sp * .55, 0, 1)
     A = hit.astype(np.float32); return dict(V=(val * A).astype(np.float32), G=G.astype(np.float32), M=(skin * 1.).astype(np.float32), N=(horn * 1.).astype(np.float32), B=((belly) * 1.).astype(np.float32), A=A)
 
