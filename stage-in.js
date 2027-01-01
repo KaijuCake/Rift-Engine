@@ -35,6 +35,7 @@ let __seed = 7; window.__reseed = n => { __seed = n; Math.random = () => { __see
 const uidBf = (i, me) => Object.values(G.O).filter(o => o.zone === 'bf' && o.bf === i && o.ctl === me).map(o => o.uid);
 const ev = (e) => { G.vfxN = (G.vfxN || 0) + 1; G.vfx = (G.vfx || []).concat([Object.assign({ id: G.vfxN }, e)]).slice(-12); };
 const nameC = n => RB.cards().find(c => c.name === n);
+const say = (t, pi) => { const l = Object.assign({}, G.log[G.log.length - 1] || {}, { t, pi }); G.log.push(l); };
 const kill = u => { const o = G.O[u], p = G.P[o.own]; o.zone = 'trash'; delete o.bf; (p.trash = p.trash || []).push(u); };
 const SC = {
   drop: { setup: a => { window.eu = playCard(a.card || 'Elder Dragon', 'hand', 0); }, go: a => { const c = nameC(a.card || 'Elder Dragon'); landCard(eu, a.base ? 'base' : 'bf', +(a.bf || 0), c.fx.statics.some(s => s.k === 'anyDmgKills') ? 'elder' : (c.tags || []).includes('Dragon') ? 'dragon' : null); } },
@@ -48,7 +49,9 @@ const SC = {
   strike: { go: a => { ev({ k: 'strike', by: 0, from: U.b, tg: [U.d, U.e] }); __rift.renderGame(); } },
   burn: { go: a => { ev({ k: 'burn', uid: U.d, c: G.O[U.d].c, by: 1 }); __rift.renderGame(); } },
   save: { go: a => { ev({ k: a.k || 'save', uid: U.b, by: 0 }); __rift.renderGame(); } },
-  conq: { go: a => { G.P[0].pts = (G.P[0].pts || 0) + 1; G.bfs[1].ctrl = 0; __rift.renderGame(); } },
+conq: { go: a => { const n = RB.card(G.bfs[1].c).name; G.P[0].pts = (G.P[0].pts || 0) + 1; G.bfs[1].ctrl = 0; say(`You conquers ${n}.`, 0); __rift.renderGame(); } },
+  hold: { go: a => { const n = RB.card(G.bfs[0].c).name; say(`You holds ${n}.`, 0); __rift.renderGame(); } },
+  combat: { setup: a => { put(units0(3), 'bf', 0, 1); put(units0(8), 'bf', 0, 1); __rift.renderGame(); }, go: a => { say(a.card || `Combat at ${RB.card(G.bfs[1].c).name}.`, 0); __rift.renderGame(); } },
 ability: { go: a => { const q = u => document.querySelector(`#app .cd[data-u="${u}"]`).getBoundingClientRect(), r = q(U.b); __rift.abilityFx(a.card, { x: r.left + r.width / 2, y: r.top }, q(U.d)); } },
   baron: { setup: a => { window.eu = playCard('Baron Nashor', 'hand', 0); }, go: a => { G.bfs.push({ c: RB.cards().findIndex(c => c.name === 'Baron Pit'), owner: -1, ctrl: 0, token: true }); landCard(eu, 'bf', 2); } },
   tok: { setup: a => { window.eu = playCard(a.card || 'Recruit', 'hand', 0); }, go: a => landCard(eu, 'base', 0) },
@@ -59,7 +62,7 @@ const units0 = n => RB.cards().filter(c => c.type === 'U' && c.sup !== 'Token' &
 window.__run = async a => {
   __reseed(+(a.seed || 7)); if (a.old) RiftVFX.want = () => {};
   stage({ layout: a.layout, legends: a.leg ? a.leg.split(',').map(Number) : null }); const sc = SC[a.s];
-  if (sc.setup) sc.setup(a); if (!a.old) for (const g of (a.s === 'drop' ? ['core', 'arms', 'rise', 'storm', 'brute', 'drake', 'wyrm'] : ['core', 'arms', 'rise'])) await RiftVFX.load(g);
+  if (sc.setup) sc.setup(a); if (!a.old) for (const g of (a.s === 'drop' || a.s === 'baron' ? ['core', 'arms', 'rise', 'storm', 'brute', 'drake', 'wyrm'] : ['core', 'arms', 'rise'])) await RiftVFX.load(g);
   await new Promise(r => setTimeout(r, 1500)); document.querySelectorAll('.toast,.turnban').forEach(x => x.remove()); __freeze(); __reseed(+(a.seed || 7)); window.__t = -1; window.__a = a;
 };
 window.__to = async t => { const dt = 1000 / 30; if (__t < 0) { __step(dt); __step(dt); SC[__a.s].go(__a); __t = 0; await __real(__a.s === 'drop' ? 400 : 60); } let k = Math.round((t - __t) / dt), n = 0; while (k-- > 0) { __step(dt); __t += dt; if (++n % 4 === 0) await __real(0); } await __real(30); };
